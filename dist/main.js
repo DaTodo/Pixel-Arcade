@@ -236,7 +236,7 @@ async function start(){
   overlay('LOCAL PLAY','Online score unavailable',e.message+' You can still play and save your device best.','Play locally',()=>{if(runEpoch===epoch&&active===game&&mode==='localReady')playRun(null,'Local run only.')});
  }
 }
-function launch(id){let picked=games.find(g=>g.id===id);if(!picked)return;runEpoch++;cloudRun=null;view('game');active=picked;input.clear();model=null;mode='ready';$('gameTitle').textContent=active.title;$('gameSubtitle').textContent=active.genre;$('instructions').innerHTML=active.keys;$('cabinet').classList.toggle('firstPerson',!!active.firstPerson);$('cabinet').classList.toggle('oneButton',active.id==='sky');$('cabinet').classList.toggle('movementOnly',active.id==='coop'||active.id==='survive');const action=$('gameAction'),actionLabel=active.id==='sky'?'BOOST':active.id==='star'?'FIRE':active.firstPerson?'STRIKE':'SWORD';action.textContent=actionLabel;action.setAttribute('aria-label',actionLabel);$('focusTitle').textContent=active.title;$('touchHint').textContent=active.firstPerson?'Up/down walk; left/right turn. Hold STRIKE to attack or drag the playfield to look.':active.id==='sky'?'Tap the playfield or BOOST to fly.':active.id==='survive'||active.id==='coop'?'Tap or slide the pad to move in eight directions.':'Slide the pad to move; hold '+actionLabel+' with your other thumb.';$('stat1').textContent='SCORE 0';$('stat2').textContent='READY';$('stat3').textContent='';$('best').textContent='BEST '+best(id);setPauseLabel('Pause');drawArt(ctx,id,W,H);overlay(active.genre,active.title,active.help,'Start game',start)}
+function launch(id){let picked=games.find(g=>g.id===id);if(!picked)return;runEpoch++;cloudRun=null;view('game');active=picked;input.clear();model=null;mode='ready';$('gameTitle').textContent=active.title;$('gameSubtitle').textContent=active.genre;$('instructions').innerHTML=active.keys;$('cabinet').classList.toggle('firstPerson',!!active.firstPerson);$('cabinet').classList.toggle('oneButton',active.id==='sky');$('cabinet').classList.toggle('movementOnly',active.id==='coop'||active.id==='survive');const action=$('gameAction'),actionLabel=active.id==='sky'?'BOOST':active.id==='star'?'FIRE':active.firstPerson?'STRIKE':'SWORD';action.textContent=actionLabel;action.setAttribute('aria-label',actionLabel);$('focusTitle').textContent=active.title;$('touchHint').textContent=active.firstPerson?'Walk/turn with the pad; STRIKE to attack, GUARD to defend, USE for doors/chests. Drag to look.':active.id==='sky'?'Tap the playfield or BOOST to fly.':active.id==='survive'||active.id==='coop'?'Tap or slide the pad to move in eight directions.':'Slide the pad to move; hold '+actionLabel+' with your other thumb.';$('stat1').textContent='SCORE 0';$('stat2').textContent='READY';$('stat3').textContent='';$('best').textContent='BEST '+best(id);setPauseLabel('Pause');drawArt(ctx,id,W,H);overlay(active.genre,active.title,active.help,'Start game',start)}
 function pause(){if(mode==='running'){mode='paused';input.clear();setPauseLabel('Resume');overlay('PAUSED','Take a breather','Your game is right where you left it.','Resume',pause)}else if(mode==='paused'){mode='running';setPauseLabel('Pause');hideOverlay()}}
 document.addEventListener('click',e=>{let b=e.target.closest('[data-view],[data-play],.logo');if(!b)return;if(b.classList.contains('logo'))return;else if(b.dataset.play)location.assign(gamePath(b.dataset.play));else view(b.dataset.view)});
 function setPauseLabel(label){$('pause').textContent=label;$('focusPause').textContent=label}
@@ -274,15 +274,16 @@ document.addEventListener('fullscreenchange',()=>{
 });
 $('pause').onclick=pause;$('focusPause').onclick=pause;$('restart').onclick=()=>{if(active)start()};
 $('full').onclick=()=>void (isFocused()?exitGameView():enterGameView());$('focusExit').onclick=()=>void exitGameView();
-const playable=new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','Space','KeyZ','Escape','KeyP','Enter']);
+const playable=new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','Space','KeyZ','Escape','KeyP','Enter']);
 window.addEventListener('keydown',e=>{
- if(!active||!playable.has(e.code))return;
+ if(!active||!playable.has(e.code)||(!active.firstPerson&&['KeyQ','KeyE'].includes(e.code)))return;
  if(e.target instanceof HTMLButtonElement&&['Space','Enter'].includes(e.code)&&mode!=='running')return;
  if(e.code==='Enter'&&e.target instanceof HTMLButtonElement&&e.target.closest('.focusToolbar,.gameButtons'))return;
  e.preventDefault();
  if(!e.repeat&&(e.code==='Escape'||e.code==='KeyP')){pause();return}
  if(mode==='ready'&&e.code==='Enter'){start();return}
  if(mode==='running'){
+  if(active.firstPerson&&e.code==='KeyE'){if(!e.repeat)model.interact();return}
   if(active.id==='sky'&&['Space','ArrowUp','KeyW','KeyZ'].includes(e.code)){if(!e.repeat)model.pulse();return}
   input.keyDown(e.code)
  }
@@ -291,7 +292,7 @@ window.addEventListener('keyup',e=>input.keyUp(e.code));
 window.addEventListener('blur',()=>{input.clear();if(mode==='running')pause()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){input.clear();if(mode==='running')pause()}});
 window.addEventListener('pagehide',()=>input.clear());
-const pad=$('directionPad'),action=$('gameAction');
+const pad=$('directionPad'),action=$('gameAction'),guard=$('gameGuard'),use=$('gameUse');
 function capture(el,e){try{el.setPointerCapture(e.pointerId)}catch{}}
 function primaryPointer(e){return e.pointerType!=='mouse'||e.button===0}
 pad.addEventListener('pointerdown',e=>{
@@ -306,7 +307,9 @@ action.addEventListener('pointerdown',e=>{
  if(active.id==='sky')model.pulse()
  else input.setPointer(e.pointerId,['Space']);
 });
-for(const el of [pad,action])el.addEventListener('lostpointercapture',e=>input.releasePointer(e.pointerId));
+guard.addEventListener('pointerdown',e=>{if(mode!=='running'||!active?.firstPerson||!primaryPointer(e))return;e.preventDefault();capture(guard,e);input.setPointer(e.pointerId,['KeyQ'])});
+use.addEventListener('pointerdown',e=>{if(mode!=='running'||!active?.firstPerson||!primaryPointer(e))return;e.preventDefault();model.interact()});
+for(const el of [pad,action,guard,use])el.addEventListener('lostpointercapture',e=>input.releasePointer(e.pointerId));
 for(const event of ['pointerup','pointercancel'])window.addEventListener(event,e=>input.releasePointer(e.pointerId));
 canvas.addEventListener('pointerdown',e=>{if(mode==='running'&&active?.id==='sky'&&primaryPointer(e)){e.preventDefault();model.pulse()}});
 // Drag look is opt-in for first-person adventures. It does not lock the cursor.

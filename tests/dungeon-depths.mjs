@@ -45,8 +45,8 @@ for(let i=0;i<24000&&!victory;i++){
  const near=run.enemies.filter(e=>lineOfSight(run.map,run.p,e)&&gap(e,run.p)<1.56).sort((a,b)=>gap(a,run.p)-gap(b,run.p))[0];
  const potion=run.hp<run.maxHp-18&&run.items.find(o=>o.type==='potion');
  const target=near||potion||(run.floorIndex===0&&!run.sigil?run.items.find(o=>o.type==='sigil'):run.floorIndex===1&&!run.relic?run.items.find(o=>o.type==='relic'):run.floorIndex===1&&!run.wardenDefeated?run.enemies.find(o=>o.type==='warden'):run.exit);
- assert(target);const step=near||lineOfSight(run.map,run.p,target)?target:nextStep(run.map,run.p,target);assert(step);
- run.p.angle=Math.atan2(step.y-run.p.y,step.x-run.p.x);controls.clear();
+ assert(target);const step=near||lineOfSight(run.map,run.p,target)?target:nextStep(run.floor.map,run.p,target);assert(step);
+ run.p.angle=Math.atan2(step.y-run.p.y,step.x-run.p.x);controls.clear();if(run.interactionTarget())run.interact();
  if(!near||gap(near,run.p)>1.32)controls.add('ArrowUp');controls.add('Space');run.update(1/30);
 }
 assert(victory?.won,'Normal movement and combat must be able to complete Chapter I');
@@ -80,6 +80,16 @@ const actual=attackRoll(()=>.999,3,12,8,3);assert.equal(actual.roll,20);assert.d
 const miss=attackRoll(()=>0,3,12,8,3);assert.deepEqual(miss.damageDice,[]);assert.equal(miss.damage,0);
 const rolls=new DungeonDepths(api,()=>.75);
 const enemy=rolls.enemies[0];Object.assign(enemy,{x:rolls.p.x+.9,y:rolls.p.y,awake:true,cool:0});rolls.enemies=[enemy];rolls.strike();
-assert.equal(rolls.playerRoll.roll.roll,16);const saved=rolls.playerRoll;enemy.hp=100;rolls.update(0);assert(rolls.enemyRoll);assert.equal(rolls.playerRoll,saved,'Enemy roll must not overwrite player roll');
+assert.equal(rolls.playerRoll.roll.roll,16);const saved=rolls.playerRoll;enemy.hp=100;rolls.update(0);assert(!rolls.enemyRoll);for(let i=0;i<12;i++)rolls.update(.05);assert(rolls.enemyRoll);assert.equal(rolls.playerRoll,saved,'Enemy roll must not overwrite player roll');
 rolls.enterFloor(1);assert.equal(rolls.playerRoll,null);assert.equal(rolls.enemyRoll,null);
 console.log('Torch falloff, fog-of-war occlusion and memory, marker discovery, actual d20/damage dice and independent roll slots verified.');
+
+const room=new DungeonDepths(api,()=>.65);room.enemies=[];
+const door=room.doors[0];assert.equal(room.map[Math.floor(door.y)][Math.floor(door.x)],2);assert(!canOccupy(room.map,door.x,door.y));
+Object.assign(room.p,{x:door.x-1,y:door.y,angle:0});assert(room.interact());room.update(.05);assert(!door.open);
+for(let i=0;i<12;i++)room.update(.05);assert(door.open);assert(canOccupy(room.map,door.x,door.y));
+const chest=room.chests[0];Object.assign(room.p,{x:chest.x-1,y:chest.y,angle:0});room.hp=20;const gold=room.gold;assert(room.interact());assert(chest.opened);assert(room.gold>gold);assert(room.hp>20);assert(!room.interact());
+const guard=new DungeonDepths(api,()=>.65);const foe=guard.enemies[0];Object.assign(foe,{x:guard.p.x+.9,y:guard.p.y,awake:true,cool:0});guard.enemies=[foe];keys.add('KeyQ');guard.update(.05);assert(foe.windup>0);for(let i=0;i<12;i++)guard.update(.05);assert.equal(guard.enemyRoll.roll.armor,17);assert(!guard.enemyRoll.roll.hit);assert(guard.stamina<100);const stamina=guard.stamina;keys.clear();guard.update(.05);assert(guard.stamina>stamina);
+const swing=new DungeonDepths(api,()=>.65);const victim=swing.enemies[0];Object.assign(victim,{x:swing.p.x+.9,y:swing.p.y,awake:true,cool:10});swing.enemies=[victim];swing.cool=0;keys.add('Space');swing.update(.05);keys.clear();assert.equal(swing.playerRoll,null);assert(swing.attackDelay>0);for(let i=0;i<6;i++)swing.update(.05);assert(swing.playerRoll);assert(victim.hp<victim.maxHp);
+const evade=new DungeonDepths(api,()=>.65);const attacker=evade.enemies[0];Object.assign(attacker,{x:evade.p.x+.9,y:evade.p.y,awake:true,cool:0});evade.enemies=[attacker];evade.update(.05);assert(attacker.windup>0);Object.assign(evade.p,{x:attacker.x+3,y:attacker.y});for(let i=0;i<12;i++)evade.update(.05);assert.equal(evade.enemyRoll,null);assert.equal(evade.hp,evade.maxHp);
+console.log('Physical doors, one-time chests, delayed attack rolls, guard stamina, and enemy windup evasion verified.');
