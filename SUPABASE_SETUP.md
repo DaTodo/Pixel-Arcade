@@ -55,3 +55,7 @@ Apply `supabase/migrations/006_neutral_signup_age_screen.sql` before deploying t
 3. In Supabase Authentication settings, Bot and Abuse Protection, enable CAPTCHA, choose Turnstile and enter the private Secret Key directly. Save. Do not enable before a production-key deployment; it would prevent login/signup/reset and deletion verification.
 4. Test eligible signup and email confirmation, existing sign-in, reset password and deletion of a disposable account, and confirm guest games work. If account actions fail, disable CAPTCHA temporarily while troubleshooting rather than changing the age hook. Do not use Turnstile test keys in production.
 5. Review Cloudflare CAPTCHA processing and disclosures before publishing the privacy notice; Turnstile is not age verification.
+
+## Automatic retention (migration 007)
+
+The production database has applied `supabase/migrations/007_arcade_automatic_retention.sql`. Do not rerun it in production. Supabase Cron schedules `retroplayforge-retention-hourly` at minute 17 every hour. The private invoker-only function removes up to 5,000 expired signup tickets and 5,000 unscored unfinished runs older than 30 days per invocation. It excludes moderation-audited runs and all completed runs. Existing player accounts and progression remain intact. See `docs/RETENTION_PLAN.md` for monitoring and `tests/retention.sql` for rollback-only fixture tests (requires a player profile; use a test database for repeat runs). The job does not delete vendor logs or inactive accounts.
