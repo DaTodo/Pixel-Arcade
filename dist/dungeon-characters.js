@@ -13,11 +13,12 @@ export const characterClasses=Object.freeze([
  define('bard','Bard','Charisma-driven magic and resolve',[9,14,12,11,12,17],'CHA',34,0,'Resonant wand',6,2.55,'torch',.96,{name:'Rally',description:'Restore d6 + CHA HP; guard and focus.',heal:6,healBonus:0,rally:true,uses:2})
 ]);
 export const getClass=id=>characterClasses.find(c=>c.id===id)||characterClasses[0];
+export const classMovement=Object.freeze({warrior:3,rogue:4,mage:3,ranger:3.75,cleric:2.75,bard:3.5});
 export function deriveCharacter(template,scores=template.stats,level=1){
  const m=Object.fromEntries(attributes.map(key=>[key,mod(scores[key])]));
  const proficiency=2+Math.floor((level-1)/2);
  return {
-  modifiers:m,proficiency,attack:proficiency+m[template.primary],damage:Math.max(0,1+m[template.primary]),
+  modifiers:m,proficiency,movement:classMovement[template.id]??3,attack:proficiency+m[template.primary],damage:Math.max(0,1+m[template.primary]),
   defense:11+m.DEX+template.armor+Math.floor((level-1)/3),
   initiative:m.DEX,startingHP:template.baseHP+4*m.CON,hpGrowth:6+2*Math.max(0,m.CON),
   noise:Math.max(.62,Math.min(1.2,template.noise*(1-.065*(m.DEX-1)))),
@@ -30,3 +31,4 @@ export function describeCharacter(template,scores=template.stats,level=1){
  const d=deriveCharacter(template,scores,level);
  return {id:template.id,name:template.name,role:template.role,stats:{...scores},...d,weapon:template.weapon,sides:template.sides,reach:template.reach,light:template.light,skill:template.skill};
 }
+

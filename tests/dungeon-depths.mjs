@@ -43,7 +43,7 @@ const controls=new Set();let victory=null;
 const run=new DungeonDepths({keys:controls,fx(){},hud(){},finish(score,result){victory=result},chapter(){}},()=>.66);
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 for(let i=0;i<24000&&!victory;i++){
- controls.clear();if(run.hp<run.maxHp-17&&run.inventory.count('potion'))run.usePotion();if(run.encounter){if(run.encounter.phase==='player'){if(!run.canStrike(run.encounter.target))controls.add('KeyQ');else if(!run.actionHeld.strike)controls.add('Space')}run.update(1/30);continue}
+ controls.clear();if(run.hp<run.maxHp-17&&run.inventory.count('potion'))run.usePotion();if(run.encounter){if(run.encounter.phase==='player'){if(!run.canAct())run.endPlayerTurn();else if(!run.canStrike(run.encounter.target))controls.add('KeyQ');else if(!run.actionHeld.strike)controls.add('Space')}run.update(1/30);continue}
  const near=run.enemies.filter(e=>lineOfSight(run.map,run.p,e,run.doors)&&gap(e,run.p)<1.56).sort((a,b)=>gap(a,run.p)-gap(b,run.p))[0];
  const potion=run.hp<run.maxHp-18&&run.items.find(o=>o.type==='potion');
  const target=near||potion||(run.floorIndex===0&&!run.sigil?run.items.find(o=>o.type==='sigil'):run.floorIndex===1&&!run.relic?run.items.find(o=>o.type==='relic'):run.floorIndex===1&&!run.wardenDefeated?run.enemies.find(o=>o.type==='warden'):run.exit);
@@ -82,7 +82,7 @@ fog.enterFloor(1);assert(!fog.seenMarkers.has('sigil'));assert(!fog.seenMarkers.
 const actual=attackRoll(()=>.999,3,12,8,3);assert.equal(actual.roll,20);assert.deepEqual(actual.damageDice,[8,8]);assert.equal(actual.damage,19);assert.equal(actual.bonus,3);assert.equal(actual.armor,12);
 const miss=attackRoll(()=>0,3,12,8,3);assert.deepEqual(miss.damageDice,[]);assert.equal(miss.damage,0);
 const rolls=new DungeonDepths(api,()=>.75);
-const advance=(g,phase,max=400)=>{for(let i=0;i<max&&g.encounter?.phase!==phase;i++)g.update(.05);assert.equal(g.encounter?.phase,phase)};
+const advance=(g,phase,max=400)=>{for(let i=0;i<max&&(g.encounter?.phase!==phase||(phase==='player'&&!g.canAct()));i++){if(g.encounter?.phase==='player'&&!g.canAct())g.endPlayerTurn();g.update(.05)}assert.equal(g.encounter?.phase,phase)};
 const duel=(rng=()=>.65)=>{const game=new DungeonDepths(api,rng),e=game.enemies[0];Object.assign(e,{x:game.p.x+.9,y:game.p.y,awake:true,cool:0,hp:100,maxHp:100});game.enemies=[e];keys.clear();game.update(.05);assert.equal(game.encounter.phase,'initiative');return {game,e}};
 const {game:turn,e:enemy}=duel(()=>.75);
 const startPos={...turn.p};
@@ -103,8 +103,8 @@ Object.assign(room.p,{x:door.x-1,y:door.y,angle:0});assert(room.interact());room
 for(let i=0;i<20;i++)room.update(.05);assert(door.open);assert(canOccupy(room.map,door.x,door.y,.19,room.doors));
 const chest=room.chests[0];Object.assign(room.p,{x:chest.x-1,y:chest.y,angle:0});room.hp=20;const gold=room.gold;assert(room.interact());assert(chest.opened);assert(room.gold>gold);assert(room.hp>20);assert(!room.interact());
 const {game:guard,e:foe}=duel();advance(guard,'player');keys.add('KeyQ');guard.update(.05);keys.clear();assert(guard.guard);assert.equal(guard.encounter.phase,'guardResult');advance(guard,'enemyResult');assert.equal(guard.enemyRoll.roll.armor,17);assert(!guard.enemyRoll.roll.hit);advance(guard,'player');keys.add('Space');guard.update(.05);keys.clear();advance(guard,'playerResult');assert.equal(guard.playerRoll.roll.bonus,guard.derived.attack+2);
-const {game:retreat,e:attacker}=duel();advance(retreat,'player');keys.add('ArrowDown');retreat.update(.05);keys.clear();assert.equal(retreat.encounter.phase,'retreatResult');for(let i=0;i<24;i++)retreat.update(.05);assert.equal(retreat.encounter,null);assert.equal(retreat.hp,retreat.maxHp);assert(!retreat.enemyRoll);
-const {game:blocked,e:obstacle}=duel();advance(blocked,'player');Object.assign(blocked.p,{x:1.25,y:2.5,angle:0});Object.assign(obstacle,{x:2.15,y:2.5});keys.add('ArrowDown');blocked.update(.05);keys.clear();assert.equal(blocked.encounter.phase,'player');assert.equal(blocked.p.x,1.25);
+const {game:retreat,e:attacker}=duel();advance(retreat,'player');keys.add('ArrowDown');for(let i=0;i<12;i++)retreat.update(.05);keys.clear();assert(retreat.disengage());assert.equal(retreat.encounter.phase,'retreatResult');for(let i=0;i<24;i++)retreat.update(.05);assert.equal(retreat.encounter,null);assert.equal(retreat.hp,retreat.maxHp);assert(!retreat.enemyRoll);
+const {game:blocked,e:obstacle}=duel();advance(blocked,'player');Object.assign(blocked.p,{x:1.25,y:2.5,angle:0});Object.assign(obstacle,{x:2.15,y:2.5});keys.add('ArrowDown');blocked.update(.05);keys.clear();assert(!blocked.disengage());assert.equal(blocked.encounter.phase,'player');assert.equal(blocked.p.x,1.25);
 const {game:death}=duel(()=>.95);advance(death,'player');death.hp=1;keys.add('Space');death.update(.05);keys.clear();advance(death,'enemyResult');for(let i=0;i<25;i++)death.update(.05);assert(death.over);
 console.log('Physical one-cell doors, one-time chests, guard bonus, blocked/unblocked retreat, encounter defeat verified.');
 
@@ -212,7 +212,8 @@ for(const template of characterClasses){
   if(hero.hp<=hero.maxHp-18&&hero.inventory.count('potion'))hero.usePotion();
   if(!hero.encounter){for(const [id] of hero.inventory.items)if(id==='tempered-weapon'||id==='field-armor'||id==='iron-armor'||id==='swift-charm')hero.equipItem(id)}
   if(hero.encounter){
-   if(hero.encounter.phase==='player'){
+   if(hero.encounter.phase==='player'&&!hero.canAct())hero.endPlayerTurn();
+   else if(hero.encounter.phase==='player'){
     const wantSkill=hero.skillUses>0&&(!template.skill.heal||hero.hp<=hero.maxHp-10);
     if(!hero.canStrike(hero.encounter.target)&&!template.skill.heal)input.add('KeyQ');else if(wantSkill&&!hero.actionHeld.skill)input.add('KeyF');else if(!hero.actionHeld.strike)input.add('Space');
    }
@@ -300,7 +301,7 @@ const playerEntry=late.encounter.order[late.encounter.turnIndex];const originalR
 for(let i=0;i<200&&!late.encounter.foes.includes(patroller);i++)late.update(.05);
 assert(late.encounter.foes.includes(patroller),'Approaching guard must join without player movement');assert.equal(late.encounter.order[late.encounter.turnIndex],playerEntry,'Joining does not interrupt player turn');assert.equal(playerEntry.roll,originalRoll);
 assert.equal(late.encounter.order[0].enemy,patroller);assert.equal(late.encounter.reinforcement.round,2);
-assert(!late.joinEncounter(patroller),'Reinforcement rolls only once');keys.add('KeyQ');late.update(.05);keys.clear();advance(late,'enemyResult');assert.equal(late.encounter.enemy,primary);advance(late,'enemyRoll');assert.equal(late.encounter.enemy,patroller);assert.equal(late.encounter.round,2);late.draw(canvasStub);
+assert(!late.joinEncounter(patroller),'Reinforcement rolls only once');keys.add('KeyQ');late.update(.05);keys.clear();advance(late,'enemyResult');assert.equal(late.encounter.enemy,primary);for(let i=0;i<200&&late.encounter.enemy!==patroller;i++)late.update(.05);assert.equal(late.encounter.enemy,patroller);advance(late,'enemyResult');assert(late.encounter.moveLeft>=0);assert.equal(late.encounter.round,2);late.draw(canvasStub);
 
 // A lower initiative arrival may act later in the current round; no retroactive turn.
 const joinLow=new DungeonDepths(api,()=>.5);const [j1,j2]=joinLow.enemies;Object.assign(j1,{x:joinLow.p.x+1,y:joinLow.p.y,awake:true,cool:0,hp:100,maxHp:100});Object.assign(j2,{x:12.5,y:10.5,cool:0,hp:100,maxHp:100});joinLow.enemies=[j1,j2];joinLow.beginEncounter(j1);advance(joinLow,'player');Object.assign(j2,{x:joinLow.p.x,y:joinLow.p.y+1});joinLow.rng=()=>.05;assert(joinLow.joinEncounter(j2));assert.equal(joinLow.encounter.reinforcement.round,1);assert.equal(joinLow.encounter.order.at(-1).enemy,j2);
@@ -314,5 +315,39 @@ Object.assign(duelist,{x:3.5,y:3.5,awake:true,cool:0,hp:100,maxHp:100});
 Object.assign(soundGuard,{x:5.5,y:3.5,angle:0,awake:false,cool:0,patrol:[],patrolWait:0,hp:100,maxHp:100});heardFight.enemies=[duelist,soundGuard];
 heardFight.beginEncounter(duelist);advance(heardFight,'player');assert(!heardFight.encounter.foes.includes(soundGuard));assert.equal(soundGuard.suspicion,0);
 assert(heardFight.startStrike());heardFight.update(.05);assert(soundGuard.suspicion>0&&soundGuard.investigate);assert(!heardFight.encounter.foes.includes(soundGuard),'Hear without seeing does not immediately join');
-for(let i=0;i<700&&!heardFight.encounter.foes.includes(soundGuard);i++){keys.clear();if(heardFight.encounter.phase==='player'&&!heardFight.actionHeld.guard)keys.add('KeyQ');heardFight.update(.05)}
+for(let i=0;i<700&&!heardFight.encounter.foes.includes(soundGuard);i++){keys.clear();if(heardFight.encounter.phase==='player'&&!heardFight.canAct())heardFight.endPlayerTurn();else if(heardFight.encounter.phase==='player'&&!heardFight.actionHeld.guard)keys.add('KeyQ');heardFight.update(.05)}
 keys.clear();assert(heardFight.encounter.foes.includes(soundGuard),'Guard follows noise around cover and joins when clear');assert(lineOfSight(coverMap,heardFight.p,soundGuard,[]));console.log('Combat noise brings an investigating guard around cover into the encounter.');
+
+
+{
+// Each turn grants independent movement and a single action, and movement
+// can be split on either side of an attack without spilling into other turns.
+const tactical=new DungeonDepths(api,()=>.65,{classId:'warrior'});tactical.map=Array.from({length:9},(_,y)=>Array.from({length:12},(_,x)=>!x||!y||x===11||y===8?1:0));tactical.doors=[];tactical.torches=[];
+Object.assign(tactical.p,{x:4.5,y:4.5,angle:0});const opponent=tactical.enemies[0];Object.assign(opponent,{x:5.5,y:4.5,awake:true,cool:0,hp:100,maxHp:100});tactical.enemies=[opponent];tactical.beginEncounter(opponent);advance(tactical,'player');
+const allowance=tactical.derived.movement;assert.equal(allowance,3);assert.equal(tactical.encounter.moveLeft,allowance);assert(tactical.canAct());
+const initial={...tactical.p};keys.add('KeyD');for(let i=0;i<4;i++)tactical.update(.05);keys.clear();const beforeStrike=gap(initial,tactical.p);
+assert(beforeStrike>.45&&beforeStrike<.50);assert(Math.abs(tactical.encounter.moveLeft-(allowance-beforeStrike))<1e-7);
+const priorBudget=tactical.encounter.moveLeft;tactical.look(.2);assert.equal(tactical.encounter.moveLeft,priorBudget);
+assert(tactical.startStrike());const targetHP=opponent.hp;const frozen={...tactical.p};keys.add('ArrowUp');tactical.update(.05);keys.clear();assert.deepEqual(tactical.p,frozen,'No movement during dice animation');
+advance(tactical,'playerResult');assert(opponent.hp<targetHP);
+for(let i=0;i<30&&tactical.encounter.phase!=='player';i++)tactical.update(.05);
+assert.equal(tactical.encounter.phase,'player');assert(!tactical.canAct());assert.equal(tactical.encounter.moveLeft,priorBudget);
+assert(!tactical.startStrike());assert(!tactical.startSkill());assert(!tactical.usePotion());assert(!tactical.disengage());
+const afterStrike={...tactical.p};keys.add('ArrowDown');for(let i=0;i<100;i++)tactical.update(.05);keys.clear();
+assert(tactical.encounter.moveLeft<1e-6);assert(Math.abs(gap(afterStrike,tactical.p)-priorBudget)<1e-6);
+const spent={...tactical.p};keys.add('ArrowUp');tactical.update(.05);keys.clear();assert.deepEqual(tactical.p,spent);
+keys.add('KeyR');tactical.update(.05);keys.clear();assert(tactical.encounter.phase.startsWith('enemy'));assert.equal(tactical.encounter.moveLeft,opponent.movement);advance(tactical,'player');assert(tactical.canAct());assert.equal(tactical.encounter.moveLeft,allowance);
+
+// Turning or walking into terrain/body collision never consumes the budget.
+const wallMove=new DungeonDepths(api,()=>.65);const obstacleFoe=wallMove.enemies[0];Object.assign(wallMove.p,{x:1.20,y:2.5,angle:Math.PI});Object.assign(obstacleFoe,{x:2.2,y:2.5,awake:true,cool:0,hp:100,maxHp:100});wallMove.enemies=[obstacleFoe];wallMove.beginEncounter(obstacleFoe);advance(wallMove,'player');wallMove.p.angle=Math.PI;
+const blockedBudget=wallMove.encounter.moveLeft;keys.add('ArrowUp');wallMove.update(.05);keys.clear();assert.equal(wallMove.encounter.moveLeft,blockedBudget);
+wallMove.p.angle=0;keys.add('ArrowUp');for(let i=0;i<15;i++)wallMove.update(.05);keys.clear();assert(gap(wallMove.p,obstacleFoe)>=.38-1e-8);assert(wallMove.p.x<obstacleFoe.x);
+
+// An enemy cannot close a long distance in one turn or attack out of range.
+const distant=new DungeonDepths(api,()=>.65);distant.map=Array.from({length:7},(_,y)=>Array.from({length:12},(_,x)=>!x||!y||x===11||y===6?1:0));distant.doors=[];distant.torches=[];
+Object.assign(distant.p,{x:2.5,y:3.5,angle:0});const seeker=distant.enemies[0];Object.assign(seeker,{x:9.5,y:3.5,angle:Math.PI,awake:true,cool:0,hp:100,maxHp:100});distant.enemies=[seeker];distant.beginEncounter(seeker);advance(distant,'player');assert(distant.endPlayerTurn());
+const enemyStart={...seeker};assert.equal(distant.encounter.moveMax,seeker.movement);advance(distant,'enemyResult');assert(gap(seeker,enemyStart)<=seeker.movement+1e-7);assert(gap(seeker,enemyStart)>3);assert(gap(seeker,distant.p)>1.4);assert.equal(distant.enemyRoll,null);assert(distant.encounter.moveLeft<1e-6);advance(distant,'player');
+const agile=new DungeonDepths(api,()=>.65,{classId:'rogue'});assert(agile.derived.movement>tactical.derived.movement);agile.inventory.add('iron-armor');assert(agile.equipItem('iron-armor'));assert.equal(agile.derived.movement,3.5);
+tactical.draw(canvasStub);distant.draw(canvasStub);
+console.log('Split movement, one-action limit, explicit end turn, blocked movement, body collision, enemy distance caps, reset per turn and armor speed penalty verified.');
+}

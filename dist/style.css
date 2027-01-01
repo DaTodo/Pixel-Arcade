@@ -161,3 +161,6 @@ body.gameFocus{overflow:hidden;overscroll-behavior:none}
 .inventoryItem button,.gearSlot button{min-height:36px;white-space:nowrap;font-size:12px;padding:6px 12px}
 .equippedLabel{color:#b6d9a1;font-size:12px;font-weight:700}
 @media(max-width:480px){.gearSlots{grid-template-columns:1fr}.gearSlot{display:flex;flex-direction:row;align-items:center;justify-content:space-between}}
+
+
+.depthExtra button[hidden]{display:none!important}.depthExtra button#gameEndTurn{background:#b9df85;color:#182019;border-color:#b9df85;font-weight:800}.depthExtra button:disabled,.firstPerson .touch button:disabled{opacity:.45;cursor:not-allowed}
