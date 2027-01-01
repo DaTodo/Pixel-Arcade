@@ -1,2 +1,2 @@
-// Cloudflare Turnstile PUBLIC site key for retroplayforge.com. Never store the secret key here.
-export const turnstileSiteKey='0x4AAAAAAHMBBnucfcelOatM';
+// DEMO BRANCH ONLY: accounts are disabled, so no CAPTCHA provider is configured.
+export const turnstileSiteKey='';

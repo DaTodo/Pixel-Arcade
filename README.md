@@ -1,4 +1,4 @@
-# RetroPlayForge
+# Local demo branch\n\n**Start here:** [Demo setup and one-click launch](DEMO_README.md). This branch is guest-only and must not be merged wholesale into main.\n\n# RetroPlayForge
 An original retro browser arcade featuring seven original browser games (including a first-person RPG and a 3D horror adventure), guest play, optional accounts, cloud scores, levels and achievements.
 
 ## Run locally
