@@ -1,5 +1,5 @@
 // Perception and sound are independent of combat RNG. Distances are in map tiles.
-import {clamp,lineOfSight} from './raycast.js';
+import {clamp,lineOfSight,walkableTile} from './raycast.js';
 import {lightProfiles,lightStrength} from './dungeon-lighting.js';
 export const stealthRules=Object.freeze({
  range:3.6,halfAngle:Math.PI*50/180,peripheralAngle:Math.PI*77/180,
@@ -42,7 +42,7 @@ export function soundDistance(map,source,listener,doors=null,max=6){
   if(a.cost!==best.get(key(a.x,a.y)))continue;
   if(a.x===tx&&a.y===ty)return Math.max(d,a.cost);
   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
-   const x=a.x+dx,y=a.y+dy,tile=map[y]?.[x];if(tile!==0&&tile!==2)continue;
+   const x=a.x+dx,y=a.y+dy,tile=map[y]?.[x];if(!walkableTile(tile)&&tile!==2)continue;
    const cost=a.cost+1+(tile===2?2.4:0),k=key(x,y);
    if(cost<=max&&cost<(best.get(k)??Infinity)){best.set(k,cost);queue.push({x,y,cost})}
   }
@@ -64,7 +64,7 @@ export function updateAwareness(map,e,p,doors,profile,torches,noises,dt){
  for(const n of noises){
   const heardDist=soundDistance(map,n,e,doors,n.radius);if(heardDist>=n.radius)continue;
   const strength=1-heardDist/n.radius;
-  e.suspicion=Math.max(e.suspicion,Math.min(.83,e.suspicion+.16+strength*.43));heard=true;e.investigate={x:n.x,y:n.y};e.searchSweep=1.8;e.target=null;e.pathTime=0;
+  e.suspicion=Math.max(e.suspicion,Math.min(.83,e.suspicion+(n.kind==="combat"?.32:.16)+strength*.43));heard=true;e.investigate={x:n.x,y:n.y};e.searchSweep=1.8;e.target=null;e.pathTime=0;
  }
  if(v.signal>0){
   e.suspicion=clamp(e.suspicion+v.signal*dt,0,1);
@@ -73,3 +73,4 @@ export function updateAwareness(map,e,p,doors,profile,torches,noises,dt){
  if(e.suspicion>=1&&v.direct){alert();return}
  if(e.suspicion<.14){e.investigate=null;e.searchSweep=0}
 }
+

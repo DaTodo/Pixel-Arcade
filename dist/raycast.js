@@ -1,7 +1,13 @@
 // Small reusable grid raycaster: perpendicular distance, collision and projection.
 export const FOV_PLANE=.70;
 export const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
-export const wallAt=(map,x,y)=>!map[Math.floor(y)]||map[Math.floor(y)][Math.floor(x)]!==0;
+// 0 flat floor, 1 stone wall, 2 door, 3 pillar, 4 stacked crates,
+ // 5/6/7 walkable stone steps and landings.
+export const walkableTile=tile=>tile===0||tile===5||tile===6||tile===7;
+export const tileHeight=tile=>tile===5?.14:tile===6?.28:tile===7?.42:0;
+export const groundHeight=(map,x,y)=>tileHeight(map[Math.floor(y)]?.[Math.floor(x)]);
+export const wallAt=(map,x,y)=>!walkableTile(map[Math.floor(y)]?.[Math.floor(x)]);
+export const stepAllowed=(map,x,y,nx,ny)=>Math.abs(groundHeight(map,x,y)-groundHeight(map,nx,ny))<=.145;
 // A doorway is an independent piece of geometry. The two stone jambs and
 // lintel never move; the wooden slab rotates around its hinge.
 export function doorSegments(door){
@@ -37,8 +43,8 @@ export function canOccupy(map,x,y,r=.19,doors=[]){
  return true;
 }
 export function moveBody(map,p,dx,dy,r=.19,doors=[]){
- if(canOccupy(map,p.x+dx,p.y,r,doors))p.x+=dx;
- if(canOccupy(map,p.x,p.y+dy,r,doors))p.y+=dy;
+ if(stepAllowed(map,p.x,p.y,p.x+dx,p.y)&&canOccupy(map,p.x+dx,p.y,r,doors))p.x+=dx;
+ if(stepAllowed(map,p.x,p.y,p.x,p.y+dy)&&canOccupy(map,p.x,p.y+dy,r,doors))p.y+=dy;
 }
 // With a door list, grid tile 2 is metadata rather than a wall. Rays hit
 // the actual rotated slab/jambs, so visibility follows the swinging door.
@@ -58,7 +64,12 @@ export function castRay(map,x,y,rx,ry,visit=null,doors=null,backgroundOnly=false
 }
 export function lineOfSight(map,a,b,doors=null){
  const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);
- return d<.01||castRay(map,a.x,a.y,dx/d,dy/d,null,doors).distance>d-.03;
+ if(d<.01)return true;
+ if(castRay(map,a.x,a.y,dx/d,dy/d,null,doors).distance<=d-.03)return false;
+ // Raised ground can screen a low, crouching target behind a riser.
+ const az=groundHeight(map,a.x,a.y)+(a.crouched?.34:.5),bz=groundHeight(map,b.x,b.y)+(b.crouched?.34:.5);
+ for(let t=.10;t<d-.05;t+=.10){const f=t/d;if(groundHeight(map,a.x+dx*f,a.y+dy*f)>az+(bz-az)*f-.015)return false}
+ return true;
 }
 export function nextStep(map,start,target){
  const sx=Math.floor(start.x),sy=Math.floor(start.y),tx=Math.floor(target.x),ty=Math.floor(target.y);
@@ -68,7 +79,7 @@ export function nextStep(map,start,target){
   const [x,y,first]=queue[i];
   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
    const nx=x+dx,ny=y+dy,k=nx+','+ny;
-   if(seen.has(k)||wallAt(map,nx,ny))continue;
+   if(seen.has(k)||wallAt(map,nx,ny)||!stepAllowed(map,x,y,nx,ny))continue;
    const initial=first||{x:nx+.5,y:ny+.5};
    if(nx===tx&&ny===ty)return initial;
    seen.add(k);queue.push([nx,ny,initial]);
@@ -104,3 +115,4 @@ export function inSight(map,player,target,radius,doors=null){
  const cos=Math.cos(player.angle),sin=Math.sin(player.angle),depth=dx*cos+dy*sin,lateral=-dx*sin+dy*cos;
  return depth>0&&Math.abs(lateral)<=depth*FOV_PLANE&&lineOfSight(map,player,target,doors);
 }
+

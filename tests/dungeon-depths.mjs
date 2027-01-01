@@ -266,3 +266,53 @@ const ambush=new DungeonDepths(api,()=>.999);const [s1,s2]=ambush.enemies;Object
 const canvasGradient={addColorStop(){}};const canvasStub=new Proxy({createLinearGradient(){return canvasGradient},createRadialGradient(){return canvasGradient}},{get(t,p){return t[p]??(()=>{})}});
 ambush.draw(canvasStub);advance(ambush,'player');ambush.hp-=10;assert(ambush.usePotion());ambush.draw(canvasStub);guards.draw(canvasStub);
 console.log('Surprise kill with surviving foes and multi-enemy/potion HUD render paths verified.');
+
+
+// Solid cover must affect the same raycasts, collision, enemy vision, sound,
+// and fog-of-war used by the gameplay, rather than just decorating the view.
+import {groundHeight,walkableTile,stepAllowed} from '../dist/raycast.js';
+const coverMap=Array.from({length:7},(_,y)=>Array.from({length:9},(_,x)=>!x||!y||x===8||y===6?1:0));
+coverMap[3][4]=4;coverMap[2][6]=3;
+const behindCover={x:5.5,y:3.5,angle:Math.PI,crouched:true},inFront={x:2.5,y:3.5,angle:0};
+assert(!lineOfSight(coverMap,inFront,behindCover,[]));assert(!enemyCanSee(coverMap,inFront,behindCover,[]));assert(!canOccupy(coverMap,4.5,3.5));assert(!canOccupy(coverMap,6.5,2.5));
+assert.equal(castRay(coverMap,inFront.x,inFront.y,1,0).x,4);
+assert(!visibleCells(coverMap,inFront,3.8,161,[]).has(cellKey(5,3)));
+assert.equal(soundDistance(coverMap,inFront,behindCover,[],6),5,'Sound must take the detour around cover');
+assert(nextStep(coverMap,inFront,behindCover),'Cover leaves a path around it');
+const stairs=[[1,1,1,1,1,1,1],[1,0,5,6,5,0,1],[1,1,1,1,1,1,1]];
+assert(walkableTile(6));assert.equal(groundHeight(stairs,3.5,1.5),.28);assert(!stepAllowed(stairs,1.5,1.5,3.5,1.5));
+const climber={x:1.5,y:1.5};for(let i=0;i<40;i++)moveBody(stairs,climber,.05,0);assert(gap(climber,{x:3.5,y:1.5})<.01);assert.equal(groundHeight(stairs,climber.x,climber.y),.28);
+for(let i=0;i<40;i++)moveBody(stairs,climber,.05,0);assert.equal(groundHeight(stairs,climber.x,climber.y),0);assert(nextStep(stairs,{x:1.5,y:1.5},{x:5.5,y:1.5}));
+const cliff=[[1,1,1,1],[1,0,6,1],[1,1,1,1]];const blockedClimb={x:1.5,y:1.5};for(let i=0;i<20;i++)moveBody(cliff,blockedClimb,.05,0);assert(blockedClimb.x<2);assert.equal(nextStep(cliff,{x:1.5,y:1.5},{x:2.5,y:1.5}),null);
+const stairsGame=new DungeonDepths(api,()=>.65);
+Object.assign(stairsGame.p,{x:12.5,y:2.5,angle:0,elevation:0});stairsGame.enemies=[];for(let i=0;i<30;i++)stairsGame.update(.05);assert(stairsGame.p.elevation>.27&&stairsGame.p.elevation<=.28);stairsGame.draw(canvasStub);
+Object.assign(stairsGame.p,{x:11.5,y:2.5,angle:0});stairsGame.draw(canvasStub);console.log('Terrain collision, cover occlusion, fog, sound detour, stair climbing, pathfinding and elevated render verified.');
+
+// A guard initially too far away continues patrol during an encounter and
+// rolls initiative only when it investigates and enters the group.
+const lateDice=[.55,.30,.95];const late=new DungeonDepths(api,()=>lateDice.shift()??.65);
+late.map=Array.from({length:7},(_,y)=>Array.from({length:11},(_,x)=>!x||!y||x===10||y===6?1:0));late.doors=[];late.torches=[];late.items=[];
+Object.assign(late.p,{x:2.5,y:3.5,angle:0});const [primary,patroller]=late.enemies;
+Object.assign(primary,{x:3.5,y:3.5,awake:true,cool:0,hp:100,maxHp:100});
+Object.assign(patroller,{x:8.5,y:3.5,angle:Math.PI,awake:false,cool:0,patrol:[{x:8.5,y:3.5},{x:3.5,y:3.5}],patrolIndex:1,patrolWait:0,hp:100,maxHp:100});late.enemies=[primary,patroller];
+late.beginEncounter(primary);assert.equal(late.encounter.foes.length,1);advance(late,'player');assert.equal(late.encounter.foes.length,1);assert(patroller.x<8.5,'Outside patrol must move even during initiative');
+const playerEntry=late.encounter.order[late.encounter.turnIndex];const originalRoll=playerEntry.roll;
+for(let i=0;i<200&&!late.encounter.foes.includes(patroller);i++)late.update(.05);
+assert(late.encounter.foes.includes(patroller),'Approaching guard must join without player movement');assert.equal(late.encounter.order[late.encounter.turnIndex],playerEntry,'Joining does not interrupt player turn');assert.equal(playerEntry.roll,originalRoll);
+assert.equal(late.encounter.order[0].enemy,patroller);assert.equal(late.encounter.reinforcement.round,2);
+assert(!late.joinEncounter(patroller),'Reinforcement rolls only once');keys.add('KeyQ');late.update(.05);keys.clear();advance(late,'enemyResult');assert.equal(late.encounter.enemy,primary);advance(late,'enemyRoll');assert.equal(late.encounter.enemy,patroller);assert.equal(late.encounter.round,2);late.draw(canvasStub);
+
+// A lower initiative arrival may act later in the current round; no retroactive turn.
+const joinLow=new DungeonDepths(api,()=>.5);const [j1,j2]=joinLow.enemies;Object.assign(j1,{x:joinLow.p.x+1,y:joinLow.p.y,awake:true,cool:0,hp:100,maxHp:100});Object.assign(j2,{x:12.5,y:10.5,cool:0,hp:100,maxHp:100});joinLow.enemies=[j1,j2];joinLow.beginEncounter(j1);advance(joinLow,'player');Object.assign(j2,{x:joinLow.p.x,y:joinLow.p.y+1});joinLow.rng=()=>.05;assert(joinLow.joinEncounter(j2));assert.equal(joinLow.encounter.reinforcement.round,1);assert.equal(joinLow.encounter.order.at(-1).enemy,j2);
+console.log('Live patrols, late reinforcement initiative, current actor preservation, same/next-round placement and no duplicate turns verified.');
+
+// Hearing a fight behind solid cover is not telepathic aggro: the guard must
+// hear it along a corridor, investigate, and acquire a clear line of sight.
+const heardFight=new DungeonDepths(api,()=>.65);heardFight.map=coverMap.map(row=>row.slice());heardFight.doors=[];heardFight.torches=[];
+Object.assign(heardFight.p,{x:2.5,y:3.5,angle:0});const [duelist,soundGuard]=heardFight.enemies;
+Object.assign(duelist,{x:3.5,y:3.5,awake:true,cool:0,hp:100,maxHp:100});
+Object.assign(soundGuard,{x:5.5,y:3.5,angle:0,awake:false,cool:0,patrol:[],patrolWait:0,hp:100,maxHp:100});heardFight.enemies=[duelist,soundGuard];
+heardFight.beginEncounter(duelist);advance(heardFight,'player');assert(!heardFight.encounter.foes.includes(soundGuard));assert.equal(soundGuard.suspicion,0);
+assert(heardFight.startStrike());heardFight.update(.05);assert(soundGuard.suspicion>0&&soundGuard.investigate);assert(!heardFight.encounter.foes.includes(soundGuard),'Hear without seeing does not immediately join');
+for(let i=0;i<700&&!heardFight.encounter.foes.includes(soundGuard);i++){keys.clear();if(heardFight.encounter.phase==='player'&&!heardFight.actionHeld.guard)keys.add('KeyQ');heardFight.update(.05)}
+keys.clear();assert(heardFight.encounter.foes.includes(soundGuard),'Guard follows noise around cover and joins when clear');assert(lineOfSight(coverMap,heardFight.p,soundGuard,[]));console.log('Combat noise brings an investigating guard around cover into the encounter.');

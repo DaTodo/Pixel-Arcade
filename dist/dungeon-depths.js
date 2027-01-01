@@ -1,5 +1,5 @@
 import {chapters} from './dungeon-chapters.js';
-import {FOV_PLANE,clamp,castRay,moveBody,lineOfSight,nextStep,cameraPoint,visibleCells,inSight,cellKey,doorHits,doorSegments} from './raycast.js';
+import {FOV_PLANE,clamp,castRay,moveBody,lineOfSight,nextStep,cameraPoint,visibleCells,inSight,cellKey,doorHits,doorSegments,groundHeight,tileHeight,walkableTile} from './raycast.js';
 import {lightProfiles,lightStrength,lightColor,lightFlicker,VOID} from './dungeon-lighting.js';
 import {getClass,deriveCharacter,describeCharacter} from './dungeon-characters.js';
 import {Inventory,itemInfo,withEquipment} from './dungeon-inventory.js';
@@ -34,7 +34,7 @@ const rect=(g,x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(Math.floor(x),Math.floor(y),
 const label=(g,s,x,y,color='#e9e5db',size=14)=>{g.fillStyle=color;g.font='bold '+size+'px monospace';g.fillText(s,x,y)};
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const signedAngle=a=>Math.atan2(Math.sin(a),Math.cos(a));
-function drawSprite(g,s,player,depth,w,h,profile,flicker,t,masks=[]){
+function drawSprite(g,s,player,depth,w,h,profile,flicker,t,masks=[],map){
  const spec=sprites[s.sprite];if(!spec)return;
  const p=cameraPoint(player,s.x,s.y,w,h),strength=lightStrength(distance(s,player),profile);if(!p||strength<=.015)return;
  const back=s.hp!=null&&Number.isFinite(s.angle)&&Math.cos(Math.atan2(player.y-s.y,player.x-s.x)-s.angle)<-.2;
@@ -43,7 +43,7 @@ function drawSprite(g,s,player,depth,w,h,profile,flicker,t,masks=[]){
  const sh=Math.min(h*3,p.scale*spec.h*pulse),sw=Math.min(w*3,p.scale*spec.w*pulse);
  const bob=s.hp!=null?Math.sin((s.walkPhase||0)*7)*Math.min(7,p.scale*.025)*(s.moving?1:.16):0;
  const recoil=s.hurt>0?Math.sin(s.hurt*28)*Math.min(8,p.scale*.035):0;
- const bottom=h*.5+p.scale*(player.eyeHeight??.5)+bob,top=bottom-sh,left=p.x-sw*.5+recoil;
+ const bottom=h*.5+p.scale*((player.eyeHeight??.5)-groundHeight(map,s.x,s.y))+bob,top=bottom-sh,left=p.x-sw*.5+recoil;
  const shade=clamp(strength*flicker,0,1);
  for(let x=Math.max(0,Math.floor(left/STEP)*STEP);x<Math.min(w,left+sw);x+=STEP){
   if(p.depth>depth[Math.floor(x/STEP)]+.03)continue;
@@ -71,7 +71,8 @@ function drawSprite(g,s,player,depth,w,h,profile,flicker,t,masks=[]){
  }
 }
 export function renderWorld(g,map,player,entities,theme='slate',w=W,h=VH,profile=lightProfiles.torch,t=0,doors=[]){
- const pal=palettes[theme]||palettes.slate,mid=h/2,flicker=lightFlicker(t,profile),eye=player.eyeHeight??.5;
+ const pal=palettes[theme]||palettes.slate,mid=h/2,flicker=lightFlicker(t,profile),eye=(player.eyeHeight??.5)+(player.elevation??groundHeight(map,player.x,player.y));
+ player={...player,eyeHeight:eye};const elevations=[...new Set([0,...map.flat().map(tileHeight)])].sort((a,b)=>a-b);
  const cos=Math.cos(player.angle),sin=Math.sin(player.angle),depth=[],masks=[];
  rect(g,0,0,w,h,'rgb('+VOID.join(',')+')');
  // A perspective floor and ceiling illuminated by the player's light, not
@@ -79,23 +80,28 @@ export function renderWorld(g,map,player,entities,theme='slate',w=W,h=VH,profile
  const bases=[pal.floor.map(v=>v*1.02),pal.floor.map(v=>v*1.35),pal.floor.map(v=>v*.56),pal.ceiling.map(v=>v*1.24),pal.ceiling.map(v=>v*.92)];
   // Quantized shade palettes reduce string creation on low-end devices.
   const shades=bases.map(base=>Array.from({length:21},(_,i)=>lightColor(base,i/20,profile,flicker)));
- for(const floor of [true,false])for(let offset=5;offset<mid;offset+=5){
-  const y=floor?mid+offset:mid-offset-5,rowDistance=h*(floor?eye:1-eye)/offset;if(rowDistance>=profile.radius)continue;
+ for(let y=0;y<h;y+=5){
+  const offset=y+2.5-mid;if(Math.abs(offset)<2)continue;
   for(let x=0;x<w;x+=8){
-   const cx=2*(x+4)/w-1,range=rowDistance*Math.hypot(1,cx*FOV_PLANE),light=lightStrength(range,profile);
-   if(light<=0)continue;
-   const fx=player.x+rowDistance*(cos-sin*FOV_PLANE*cx),fy=player.y+rowDistance*(sin+cos*FOV_PLANE*cx);
+   const cx=2*(x+4)/w-1,rx=cos-sin*FOV_PLANE*cx,ry=sin+cos*FOV_PLANE*cx;
+   let best=Infinity,fx=0,fy=0,floor=true;
+   for(const z of elevations){const d=h*(eye-z)/offset;if(d<=0||d>=best||d>=profile.radius)continue;const xx=player.x+d*rx,yy=player.y+d*ry;if(groundHeight(map,xx,yy)!==z||!walkableTile(map[Math.floor(yy)]?.[Math.floor(xx)]))continue;best=d;fx=xx;fy=yy}
+   if(offset<0){const d=h*(eye-1)/offset;if(d>0&&d<best){best=d;fx=player.x+d*rx;fy=player.y+d*ry;floor=false}}
+   const range=best*Math.hypot(rx,ry),light=lightStrength(range,profile);if(light<=0)continue;
    const u=fx-Math.floor(fx),v=fy-Math.floor(fy),odd=(Math.floor(fx)+Math.floor(fy))%2!==0,q=Math.round(light*20);
-   rect(g,x,y,8,5,shades[floor?((u<.035||v<.035)?2:odd?1:0):(odd?3:4)][q]);
+   const shade=shades[floor?((u<.035||v<.035)?2:odd?1:0):(odd?3:4)][q];
+   rect(g,x,y,8,5,shade);
   }
  }
  for(let x=0;x<w;x+=STEP){
   const cx=2*(x+STEP/2)/w-1,rx=cos-sin*FOV_PLANE*cx,ry=sin+cos*FOV_PLANE*cx;
-  const hit=castRay(map,player.x,player.y,rx,ry,null,doors,true),d=hit.distance,range=d*Math.hypot(rx,ry);
+  const risers=[];let prior=groundHeight(map,player.x,player.y);
+  const hit=castRay(map,player.x,player.y,rx,ry,(x,y,t)=>{const tile=map[y]?.[x];if(!walkableTile(tile)&&tile!==2)return;const z=tileHeight(tile);if(z!==prior){risers.push({kind:'riser',distance:Math.max(.035,t),bottom:Math.min(z,prior),top:Math.max(z,prior)});prior=z}},doors,true),d=hit.distance,range=d*Math.hypot(rx,ry);
   depth.push(d);
   const strength=lightStrength(range,profile);
   if(strength>0){
   const height=h/d,top=mid-height*(1-eye),low=Math.max(0,top),high=Math.min(h,top+height);
+  const material=map[hit.y]?.[hit.x],wallBase=material===4?[116,76,43]:material===3?[123,122,127]:pal.wall;
   const variation=.9+((hit.x*17+hit.y*37+1000)%5)*.035;
   const light=(hit.side?.76:1)*variation;
   for(let j=0;j<5;j++){
@@ -105,17 +111,20 @@ export function renderWorld(g,map,player,entities,theme='slate',w=W,h=VH,profile
    const chip=grain===0||((hit.x+hit.y+j)%5===0&&seam>.7&&seam<.76);
    const tone=brick?.50:chip?.76:((Math.floor((hit.u+(j%2)*.5)*2)+j)%3===0?1.13:.98)+(grain-5)*.018;
    const y=Math.max(low,a),end=Math.min(high,b);
-   rect(g,x,y,STEP,end-y+.6,lightColor(pal.wall.map(v=>v*light*tone),strength,profile,flicker));
+   rect(g,x,y,STEP,end-y+.6,lightColor(wallBase.map(v=>v*light*tone),strength,profile,flicker));
    const mortar=Math.max(1,Math.min(4,height*.012));
-   if(a>=0&&a<h)rect(g,x,a,STEP,mortar,lightColor(pal.wall.map(v=>v*light*.43),strength,profile,flicker));
-   if(a+mortar<h&&a>=0)rect(g,x,a+mortar,STEP,Math.max(1,Math.min(2,height*.009)),lightColor(pal.wall.map(v=>v*light*1.28),strength,profile,flicker));
-   const fleck=a+(b-a)*(.25+(grain%5)*.11);if(!brick&&grain%3===0&&fleck>=0&&fleck<h)rect(g,x,fleck,STEP,1,lightColor(pal.wall.map(v=>v*light*(grain%2?.8:1.13)),strength,profile,flicker));
+   if(a>=0&&a<h)rect(g,x,a,STEP,mortar,lightColor(wallBase.map(v=>v*light*.43),strength,profile,flicker));
+   if(a+mortar<h&&a>=0)rect(g,x,a+mortar,STEP,Math.max(1,Math.min(2,height*.009)),lightColor(wallBase.map(v=>v*light*1.28),strength,profile,flicker));
+   const fleck=a+(b-a)*(.25+(grain%5)*.11);if(!brick&&grain%3===0&&fleck>=0&&fleck<h)rect(g,x,fleck,STEP,1,lightColor(wallBase.map(v=>v*light*(grain%2?.8:1.13)),strength,profile,flicker));
   }
+  if(material===4){for(const f of [.12,.44,.56,.88]){const sy=top+height*f;if(sy>=0&&sy<h)rect(g,x,sy,STEP,Math.max(2,height*.025),lightColor([57,39,27],strength,profile,flicker))}if(hit.u<.09||hit.u>.91)rect(g,x,low,STEP,high-low,lightColor([65,44,29],strength,profile,flicker));}
+  if(material===3){for(const f of [.10,.20,.80,.90]){const sy=top+height*f;if(sy>=0&&sy<h)rect(g,x,sy,STEP,Math.max(2,height*.025),lightColor([160,155,149],strength,profile,flicker));}}
   }
   // Paint the distant room first, then individual hinged surfaces in depth
   // order. Lintels occlude only the upper part of each ray, never the opening.
-  const surfaces=doorHits(doors,player.x,player.y,rx,ry).filter(v=>v.distance<d).reverse(),column=[];
+  const surfaces=[...doorHits(doors,player.x,player.y,rx,ry),...risers].filter(v=>v.distance<d).sort((a,b)=>b.distance-a.distance),column=[];
   for(const hit of surfaces){
+   if(hit.kind==='riser'){const scale=h/hit.distance,lo=Math.max(0,mid+(eye-hit.top)*scale),hi=Math.min(h,mid+(eye-hit.bottom)*scale);if(hi>lo){column.push({d:hit.distance,lo,hi});const amt=lightStrength(hit.distance*Math.hypot(rx,ry),profile);rect(g,x,lo,STEP,hi-lo+.5,lightColor(pal.wall.map(v=>v*.72),amt,profile,flicker));rect(g,x,lo,STEP,Math.min(2,hi-lo),lightColor(pal.wall.map(v=>v*1.25),amt,profile,flicker));}continue;}
    const dh=h/hit.distance,top=mid-dh*(1-eye),lintel=top+dh*.22,bot=top+dh,lo=hit.kind==='panel'?lintel:top,hi=hit.kind==='lintel'?lintel:bot;
    const start=Math.max(0,lo),end=Math.min(h,hi);if(end<=start)continue;
    column.push({d:hit.distance,lo:start,hi:end});
@@ -137,7 +146,7 @@ export function renderWorld(g,map,player,entities,theme='slate',w=W,h=VH,profile
   masks.push(column);
 
  }
- for(const entity of entities.slice().sort((a,b)=>distance(b,player)-distance(a,player)))drawSprite(g,entity,player,depth,w,h,profile,flicker,t,masks);
+ for(const entity of entities.slice().sort((a,b)=>distance(b,player)-distance(a,player)))drawSprite(g,entity,player,depth,w,h,profile,flicker,t,masks,map);
 }
 function miniMap(g,game){
  const tile=7,map=game.map,x=W-map[0].length*tile-12,y=24;
@@ -146,7 +155,7 @@ function miniMap(g,game){
  for(let yy=0;yy<map.length;yy++)for(let xx=0;xx<map[yy].length;xx++){
   const k=cellKey(xx,yy);if(!game.explored.has(k))continue;
   const live=game.visible.has(k);
-  rect(g,x+xx*tile,y+yy*tile,tile-1,tile-1,map[yy][xx]===2?'#a97844':map[yy][xx]?(live?'#8c7862':'#51493f'):(live?'#514439':'#302e32'));
+  rect(g,x+xx*tile,y+yy*tile,tile-1,tile-1,map[yy][xx]===2?'#a97844':map[yy][xx]===3?'#777b87':map[yy][xx]===4?'#9a6a37':tileHeight(map[yy][xx])?(live?'#b6a27b':'#6e604d'):map[yy][xx]?(live?'#8c7862':'#51493f'):(live?'#514439':'#302e32'));
  }
  for(const door of game.doors)if(game.visible.has(cellKey(door.x,door.y))){
   const seg=doorSegments(door).find(s=>s.kind==='panel');g.strokeStyle='#d9a561';g.lineWidth=1.5;g.beginPath();g.moveTo(x+seg.a.x*tile,y+seg.a.y*tile);g.lineTo(x+seg.b.x*tile,y+seg.b.y*tile);g.stroke();
@@ -264,7 +273,7 @@ export class DungeonDepths {
   this.enterFloor(0);this.message=this.light===lightProfiles.orb?'Find the bronze sigil. Explore by orb light.':'Find the bronze sigil. Explore by torchlight.';
  }
  enterFloor(index){
-  this.floorIndex=index;const f=this.chapter.floors[index];this.floor=f;this.map=f.map.map(row=>row.slice());this.p={...f.spawn,crouched:false,eyeHeight:.5,stealthFactor:this.derived.noise};this.skillUses=this.template.skill.uses;this.api.stance?.(false);this.noises=[];this.stepTravel=0;this.noiseLevel=0;
+  this.floorIndex=index;const f=this.chapter.floors[index];this.floor=f;this.map=f.map.map(row=>row.slice());this.p={...f.spawn,crouched:false,eyeHeight:.5,elevation:groundHeight(this.map,f.spawn.x,f.spawn.y),stealthFactor:this.derived.noise};this.skillUses=this.template.skill.uses;this.api.stance?.(false);this.noises=[];this.stepTravel=0;this.noiseLevel=0;
   this.doors=f.doors.map(d=>{const x=Math.floor(d.x),y=Math.floor(d.y);return {...d,axis:!f.map[y][x-1]&&!f.map[y][x+1]?'x':'y',swing:1,progress:0,opening:false,open:false}});for(const d of this.doors)this.map[Math.floor(d.y)][Math.floor(d.x)]=2;
   this.chests=f.chests.map(o=>({...o,sprite:'chest',opened:false}));
   this.encounter=null;this.swing=0;this.guard=false;this.combatEffects=[];
@@ -272,7 +281,7 @@ export class DungeonDepths {
   this.items=f.items.map(i=>({...i,sprite:i.type}));this.exit={...f.exit};
   this.sigil=false;this.relic=false;this.wardenDefeated=false;
   this.lastExplored=null;this.explored=new Set();this.visible=new Set();this.seenMarkers=new Set();this.playerRoll=null;this.enemyRoll=null;
-  this.torches=[];for(let y=1;y<this.map.length-1;y++)for(let x=1;x<this.map[0].length-1;x++)if(!this.map[y][x]&&this.map[y-1][x]===1&&(x*7+y*11)%5===0)this.torches.push({x:x+.5,y:y+.16,sprite:'torch'});
+  this.torches=[];for(let y=1;y<this.map.length-1;y++)for(let x=1;x<this.map[0].length-1;x++)if(walkableTile(this.map[y][x])&&this.map[y-1][x]===1&&(x*7+y*11)%5===0)this.torches.push({x:x+.5,y:y+.16,sprite:'torch'});
   this.message=f.goal;this.cool=.35;this.explore();this.notifyCharacter();
  }
  characterSheet(){return {...describeCharacter(this.template,this.stats,this.level),...this.derived,weapon:itemInfo(this.inventory.equipped.weapon,this.template).name,inventory:this.inventory.sheet(),level:this.level,xp:this.xp,hp:this.hp,maxHp:this.maxHp,skillUses:this.skillUses}}
@@ -365,7 +374,7 @@ export class DungeonDepths {
   this.moveEnemy(e,goal,dt,e.speed*.60);
  }
  addEffect(target,text,color){this.combatEffects.push({x:target.x,y:target.y,text,color,at:this.t});if(this.combatEffects.length>12)this.combatEffects.shift()}
- // Combat group is fixed at initiative; nearby foes who can see the player join.
+ // Unengaged foes continue patrol and awareness; each reinforcement rolls once.
  // Each participant takes one action per round, and dead entries are skipped.
  sneakTarget(){
   if(!this.p.crouched)return null;
@@ -381,8 +390,39 @@ export class DungeonDepths {
   this.p.crouched=false;this.api.stance?.(false);this.stepTravel=0;this.noises=[];this.faceEnemy(enemy);
   const foes=[enemy,...this.enemies.filter(e=>e!==enemy&&e.hp>0&&e.cool<=0&&distance(e,this.p)<=3.2&&lineOfSight(this.map,e,this.p,this.doors)&&(e.awake||distance(e,enemy)<=1.8))];
   foes.slice(1).forEach(e=>this.alertEnemy(e));if(!surprise)this.alertEnemy(enemy);
-  this.encounter={enemy,target:enemy,foes,order:[],turnIndex:0,phase:surprise?'sneakRoll':'initiative',timer:surprise?combatTiming.attack:combatTiming.initiative,round:1,first:null,initiative:null,focus:false};
+  this.encounter={enemy,target:enemy,foes,order:[],turnIndex:0,phase:surprise?'sneakRoll':'initiative',timer:surprise?combatTiming.attack:combatTiming.initiative,round:1,first:null,initiative:null,focus:false,noiseTimer:0,reinforcement:null};
   this.guard=false;this.playerRoll=null;this.enemyRoll=null;this.message=surprise?'Sneak attack · Advantage + d6':foes.length+' foe'+(foes.length===1?'':'s')+' · Roll initiative';this.api.fx(surprise?'shoot':'pop');
+ }
+ joinEncounter(enemy){
+  const c=this.encounter;if(!c||c.foes.includes(enemy)||enemy.hp<=0||c.phase==='retreatResult')return false;
+  c.foes.push(enemy);this.alertEnemy(enemy);
+  if(c.order.length){
+   const active=c.order[c.turnIndex],roll=die(20,this.rng),bonus=enemy.initiative||0;
+   const entry={enemy,roll,bonus,total:roll+bonus,index:c.foes.length};
+   c.order.push(entry);c.order.sort((a,b)=>b.total-a.total||a.index-b.index);
+   // No actor has the turn until the initial results finish revealing.
+   if(c.phase==='initiativeResult'){c.turnIndex=0;c.first=c.order[0].player?'player':'enemy'}
+   else c.turnIndex=c.order.indexOf(active);
+   c.reinforcement={name:enemy.name,total:entry.total,round:c.round+(c.order.indexOf(entry)<c.turnIndex?1:0),until:this.t+4};
+  }else c.reinforcement={name:enemy.name,total:null,round:c.round,until:this.t+4};
+  this.api.fx('pop');return true;
+ }
+ updateOutsideCombatants(dt){
+  const c=this.encounter;if(!c)return;
+  c.noiseTimer-=dt;
+  // A sneak attack remains quiet until it resolves. Combat sounds travel
+  // through the same corridor/door/cover model as footsteps.
+  if(!['sneakRoll','player','initiative','initiativeResult','retreatResult'].includes(c.phase)&&c.noiseTimer<=0){
+   this.noises.push({x:this.p.x,y:this.p.y,radius:5.2,kind:"combat"});c.noiseTimer=1.35;
+  }
+  for(const e of this.enemies){
+   if(e.hp<=0||c.foes.includes(e))continue;
+   e.cool-=dt;e.pathTime-=dt;if(e.cool>0)continue;
+   updateAwareness(this.map,e,this.p,this.doors,this.light,this.torches,this.noises,dt);
+   this.updateEnemyMovement(e,dt);
+   if(distance(e,this.p)<=3.15&&lineOfSight(this.map,e,this.p,this.doors)&&(e.awake||e.suspicion>=stealthRules.investigate))this.joinEncounter(e);
+  }
+  this.noises=[];
  }
  endEncounter(){this.encounter=null;this.guard=false;this.enemies=this.enemies.filter(e=>e.hp>0);this.message+=' · Explore'}
  beginPlayerTurn(){const c=this.encounter;if(!c)return;this.guard=false;c.phase='player';c.timer=0;const foes=this.livingFoes(c);const reachable=foes.filter(e=>this.canStrike(e));const target=reachable.includes(c.target)?c.target:reachable[0]||foes[0];c.target=target;c.enemy=target;this.faceEnemy(target);this.message='Your turn · Choose an action'}
@@ -438,7 +478,7 @@ export class DungeonDepths {
    return;
   }
   if(c.phase==='enemyApproach'){
-   c.timer-=dt;this.moveEnemy(e,this.p,dt,2.5);this.faceEnemy(e);
+   c.timer-=dt;e.pathTime-=dt;this.moveEnemy(e,this.p,dt,2.5);this.faceEnemy(e);
    if(distance(e,this.p)<=1.4&&lineOfSight(this.map,e,this.p,this.doors)){this.startEnemyRoll();return}
    if(c.timer<=0){c.phase='enemyResult';c.timer=combatTiming.result;this.message='Foe cannot reach you'}
    return;
@@ -498,14 +538,14 @@ export class DungeonDepths {
   else this.api.finish(this.score,{title:'The depths claimed you',description:this.template.name+' · Your expedition ended in '+this.floor.name+'. Level '+this.level+' · Gold '+this.gold+' · Score '+this.score});
  }
  update(dt){
-  if(this.over)return;dt=clamp(dt,0,.05);this.t+=dt;this.cool-=dt;this.noiseLevel=Math.max(0,this.noiseLevel-dt*1.35);this.p.eyeHeight+=( (this.p.crouched?.34:.5)-this.p.eyeHeight )*Math.min(1,dt*10);this.swing=Math.max(0,this.swing-dt);this.hitFlash=Math.max(0,this.hitFlash-dt);
+  if(this.over)return;dt=clamp(dt,0,.05);this.t+=dt;this.cool-=dt;this.noiseLevel=Math.max(0,this.noiseLevel-dt*1.35);this.p.eyeHeight+=( (this.p.crouched?.34:.5)-this.p.eyeHeight )*Math.min(1,dt*10);this.p.elevation+=(groundHeight(this.map,this.p.x,this.p.y)-this.p.elevation)*Math.min(1,dt*10);this.swing=Math.max(0,this.swing-dt);this.hitFlash=Math.max(0,this.hitFlash-dt);
   this.combatEffects=this.combatEffects.filter(e=>this.t-e.at<1.05);
   for(const door of this.doors)if(door.opening){door.progress=Math.min(1,door.progress+dt*1.35);this.lastExplored=null;if(door.progress>=1){door.opening=false;door.open=true;this.map[Math.floor(door.y)][Math.floor(door.x)]=0;this.lastExplored=null}}
   const held={strike:this.down('Space','KeyZ'),guard:this.down('KeyQ'),skill:this.down('KeyF'),target:this.down('KeyT'),potion:this.down('KeyH'),retreat:this.down('ArrowDown','KeyS')};
   const pressed=Object.fromEntries(Object.keys(held).map(k=>[k,held[k]&&!this.actionHeld[k]]));this.actionHeld=held;
   for(const e of this.enemies){e.hurt=Math.max(0,e.hurt-dt);e.lunge=Math.max(0,e.lunge-dt);e.moving=false}
   if(this.encounter){
-   this.updateEncounter(dt,pressed);this.api.hud('HP '+Math.max(0,this.hp)+'/'+this.maxHp,'LV '+this.level+' · GOLD '+this.gold,'SCORE '+this.score);return;
+   this.updateOutsideCombatants(dt);this.updateEncounter(dt,pressed);this.api.hud('HP '+Math.max(0,this.hp)+'/'+this.maxHp,'LV '+this.level+' · GOLD '+this.gold,'SCORE '+this.score);return;
   }
   if(pressed.potion)this.usePotion();
   const turn=+this.down('ArrowRight')-+this.down('ArrowLeft');this.look(turn*2.2*dt);
@@ -571,6 +611,7 @@ export class DungeonDepths {
   }
   rect(g,0,0,280,45,'#11131bd9');label(g,c?'ENCOUNTER  ·  ROUND '+c.round:this.template.name.toUpperCase()+' · CHAPTER I / '+(this.floorIndex+1),12,17,'#e6b86e',13);label(g,c?c.enemy.name+' #'+(c.foes.indexOf(c.enemy)+1)+' · HP '+Math.max(0,c.enemy.hp)+'/'+c.enemy.maxHp:this.floor.name,12,36,'#f3ebdb',c?13:16);
   if(c){const rows=c.order.length?c.order:[{player:true},...c.foes.map(enemy=>({enemy}))];rect(g,0,46,280,22+rows.length*16,'#11131be8');label(g,'INITIATIVE ORDER',12,61,'#e6b86e',11);rows.forEach((entry,i)=>{const active=c.order.length&&i===c.turnIndex,dead=entry.enemy&&entry.enemy.hp<=0;const name=entry.player?'YOU':entry.enemy.name+' #'+(c.foes.indexOf(entry.enemy)+1);label(g,(active?'▶ ':'  ')+hudLine(name,23),12,78+i*16,dead?'#777986':active?'#f8d38a':'#e3dfd5',11);label(g,dead?'OUT':entry.total==null?'…':entry.roll+'+'+entry.bonus+'='+entry.total,205,78+i*16,dead?'#777986':'#d5c0a0',10)})}
+  if(c?.reinforcement&&this.t<c.reinforcement.until){const r=c.reinforcement;rect(g,292,48,218,31,'#39291ddd');label(g,'REINFORCEMENT',301,60,'#f4bb70',11);label(g,hudLine(r.name+(r.total==null?' joins':' · INIT '+r.total+' R'+r.round),33),301,73,'#e5ddd0',10)}
   rect(g,0,VH,W,H-VH,'#141722');rect(g,0,VH,W,2,'#c49b65');label(g,hudLine(this.message,44),12,VH+20,'#f7e1b6',14);
   label(g,'HP '+Math.max(0,this.hp)+'/'+this.maxHp,12,VH+43,'#b8ddb1',14);rect(g,105,VH+32,85,10,'#383b45');rect(g,105,VH+32,85*clamp(this.hp/this.maxHp,0,1),10,'#9dbd78');
   label(g,'LV '+this.level+' GOLD '+this.gold+' H:'+this.inventory.count('potion'),12,VH+61,'#e7c990',13);
@@ -579,7 +620,7 @@ export class DungeonDepths {
    const visible=this.enemies.filter(e=>inSight(this.map,this.p,e,this.light.radius,this.doors)&&lightStrength(distance(e,this.p),this.light)>.08);
    const danger=visible.reduce((max,e)=>Math.max(max,e.awake?1:e.suspicion||0),0);
    const color=danger>=1?'#f18c7d':danger>=stealthRules.suspicious?'#f3cd81':'#a9d7a2';
-   label(g,this.p.crouched?'CROUCHED · C':'WALKING · C',211,VH+35,this.p.crouched?'#a9d7a2':'#b5bac9',11);
+   label(g,(this.p.crouched?'CROUCHED':'WALKING')+(groundHeight(this.map,this.p.x,this.p.y)>0?' · STEPS':' · C'),211,VH+35,this.p.crouched?'#a9d7a2':'#b5bac9',11);
    label(g,'NOISE',211,VH+47,'#a3acbd',10);rect(g,251,VH+40,137,7,'#343744');rect(g,251,VH+40,137*this.noiseLevel,7,'#e3ba78');
    label(g,danger>=1?'DETECTED':danger>=stealthRules.investigate?'INVESTIGATING':danger>=stealthRules.suspicious?'SUSPICIOUS':visible.length?'UNAWARE':'NO FOE IN VIEW',211,VH+62,color,10);
    rect(g,304,VH+55,84,7,'#343744');rect(g,304,VH+55,84*danger,7,color);
@@ -599,4 +640,5 @@ export function drawDepthsArt(g,w,h){
  renderWorld(g,f.map,p,[{x:10.0,y:8.5,sprite:'warden',type:'warden',hp:35,maxHp:35},{x:11.8,y:7.1,sprite:'relic'},{x:9.5,y:7.1,sprite:'torch'},{x:9.5,y:9.3,sprite:'torch'},{x:12.5,y:11.5,sprite:'gate'}],'ember',W,H,lightProfiles.torch,0);
  carriedLight(g,lightProfiles.torch,0,H);sword(g,0,0,H);rect(g,0,0,W,28,'#11131bd9');label(g,'CHAPTER I  ·  THE EMBER SEAL',12,20,'#f5d3a1',16);g.restore();
 }
+
 
