@@ -2,8 +2,8 @@
 // adventurer's default; orb is ready for a future mage class.
 import {clamp} from './raycast.js';
 export const lightProfiles=Object.freeze({
- torch:Object.freeze({radius:4.65,inner:1.10,tint:[1.16,.99,.79],color:'#ffc56f',flicker:.07}),
- orb:Object.freeze({radius:5.25,inner:1.35,tint:[.83,1.03,1.24],color:'#a9d8ff',flicker:.025})
+ torch:Object.freeze({radius:3.15,inner:.65,tint:[1.16,.99,.79],color:'#ffc56f',flicker:.13}),
+ orb:Object.freeze({radius:3.85,inner:.85,tint:[.83,1.03,1.24],color:'#a9d8ff',flicker:.025})
 });
 export const VOID=[5,5,8];
 export function lightStrength(distance,profile=lightProfiles.torch){

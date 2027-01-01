@@ -2,6 +2,7 @@ import {chapters} from './dungeon-chapters.js';
 import {FOV_PLANE,clamp,castRay,moveBody,lineOfSight,nextStep,cameraPoint,visibleCells,inSight,cellKey} from './raycast.js';
 import {lightProfiles,lightStrength,lightColor,lightFlicker,VOID} from './dungeon-lighting.js';
 const W=640,H=384,VH=300,STEP=4;
+export const combatTiming=Object.freeze({initiative:1.65,initiativeResult:1.10,attack:1.40,result:1.05,guard:.70,retreat:1.0});
 const enemyStats={
  shade:{name:'Hollow shade',hp:11,ac:10,attack:1,damage:4,speed:1.02,xp:20,score:120,sprite:'shade'},
  sentinel:{name:'Stone sentinel',hp:16,ac:12,attack:2,damage:5,speed:.83,xp:30,score:200,sprite:'sentinel'},
@@ -89,19 +90,31 @@ export function renderWorld(g,map,player,entities,theme='slate',w=W,h=VH,profile
   const light=(hit.side?.76:1)*variation;
   const door=doorByCell.get(cellKey(hit.x,hit.y));
   if(map[hit.y]?.[hit.x]===2&&door){
-   const lift=door.progress||0,doorTop=top-height*lift,doorBottom=doorTop+height;
-   for(let j=0;j<12;j++){
-    const a=doorTop+height*j/12,b=doorTop+height*(j+1)/12;if(b<0||a>=h)continue;
-    const seam=(hit.u*7)%1<.09,band=j===2||j===9,edge=hit.u<.08||hit.u>.92;
-    const grain=((Math.floor(hit.u*91)+j*3)%7)*.035;
-    const base=edge?[71,61,53]:band?[91,87,78]:seam?[46,32,26]:[112+grain*75,73+grain*45,41+grain*30];
-    rect(g,x,Math.max(0,a),STEP,Math.min(h,b)-Math.max(0,a)+.6,lightColor(base,strength,profile,flicker));
+   const u=hit.u,frame=u<.18||u>.82,lift=door.progress||0;
+   const stone=lightColor(pal.wall.map(v=>v*light*.82),strength,profile,flicker),trim=lightColor(pal.wall.map(v=>v*light*1.24),strength,profile,flicker);
+   const lintel=top+height*.22;
+   rect(g,x,low,STEP,high-low,stone);
+   if(!frame){
+    const openingTop=Math.max(0,lintel),openingBottom=Math.min(h,top+height);
+    if(openingBottom>openingTop)rect(g,x,openingTop,STEP,openingBottom-openingTop,lightColor([18,15,15],strength,profile,flicker));
+    const panelH=height*.78,panelTop=lintel-panelH*lift,panelBottom=panelTop+panelH,uu=(u-.18)/.64;
+    for(let j=0;j<12;j++){
+     const a=Math.max(lintel,panelTop+panelH*j/12),b=Math.min(panelBottom,panelTop+panelH*(j+1)/12);
+     if(b<=a||b<=0||a>=h)continue;
+     const seam=(uu*5)%1<.07,band=j===3||j===9,grain=((Math.floor(uu*71)+j*3)%7)*.035;
+     const base=band?[82,81,77]:seam?[45,30,25]:[101+grain*75,66+grain*45,39+grain*30];
+     rect(g,x,Math.max(0,a),STEP,Math.min(h,b)-Math.max(0,a)+.6,lightColor(base,strength,profile,flicker));
+    }
+    if(uu>.75&&uu<.85){const cy=panelTop+panelH*.60;if(cy>Math.max(0,lintel)&&cy<h&&cy<panelBottom)rect(g,x,cy,STEP,Math.max(2,height*.022),lightColor([211,166,90],strength,profile,flicker))}
    }
-   if(hit.u>.70&&hit.u<.80){const cy=doorTop+height*.57;if(cy>0&&cy<h&&cy<doorBottom)rect(g,x,cy,STEP,Math.max(2,height*.035),lightColor([231,177,82],strength,profile,flicker))}
+   // One tile of stone with a narrow inset timber panel, visibly framed on every side.
+   for(let j=1;j<6;j++){const y=top+height*j/6;if(y>low&&y<high&&(frame||y<lintel))rect(g,x,y,STEP,Math.max(1,height*.009),lightColor([40,39,38],strength,profile,flicker))}
+   if((u>.15&&u<.19)||(u>.81&&u<.85))rect(g,x,Math.max(low,lintel),STEP,Math.max(0,high-Math.max(low,lintel)),trim);
+   if(lintel>low&&lintel<high)rect(g,x,lintel-2,STEP,Math.min(4,height*.025),trim);
    continue;
   }
-  for(let j=0;j<7;j++){
-   const a=top+height*j/7,b=top+height*(j+1)/7;if(b<0||a>=h)continue;
+  for(let j=0;j<5;j++){
+   const a=top+height*j/5,b=top+height*(j+1)/5;if(b<0||a>=h)continue;
    const seam=((hit.u+(j%2)*.5)*2)%1,brick=seam<.075;
    const grain=((Math.floor(hit.u*113)*13+j*17+hit.x*11+hit.y*19)%11+11)%11;
    const chip=grain===0||((hit.x+hit.y+j)%5===0&&seam>.7&&seam<.76);
@@ -171,11 +184,12 @@ function diceFace(g,x,y,n,color,age){
  g.beginPath();g.moveTo(x,cy-r);g.lineTo(x+r*.62,cy+r*.34);g.lineTo(x-r*.62,cy+r*.34);g.closePath();g.strokeStyle=color+'77';g.lineWidth=1;g.stroke();
  label(g,String(n??'–'),x-(n>=10?10:5),cy+6,color,18);
 }
-function rollPanel(g,entry,y,t,side,rolling=false){
+function rollPanel(g,entry,y,t,side,rolling=false,initiative=false,remaining=0){
  const x=404,roll=entry?.roll,color=side==='YOU'?'#f3d095':'#e8a2aa';
  rect(g,x,y,230,40,rolling?'#332a2a':'#1c202d');
- if(rolling){diceFace(g,x+23,y+20,1+Math.floor(t*75)%20,color,0);label(g,side+' · ROLLING D20',x+47,y+15,color,12);label(g,'Attack in progress…',x+47,y+30,'#b8a992',11);return}
+ if(rolling){diceFace(g,x+23,y+20,1+Math.floor(t*(remaining<.35?8:17)+(side==='FOE'?7:0))%20,color,0);label(g,side+' · ROLLING D20',x+47,y+15,color,12);label(g,initiative?'Initiative…':'Attack roll…',x+47,y+30,'#b8a992',11);return}
  diceFace(g,x+23,y+20,roll?.roll,color,entry?t-entry.at:1);
+ if(initiative&&roll){label(g,side+' · INITIATIVE',x+47,y+15,color,12);label(g,'d20 = '+roll.roll,x+47,y+30,'#d5d0c7',12);return}
  if(!roll){label(g,side+' · D20',x+47,y+15,color,12);label(g,'No attack rolled',x+47,y+30,'#7d8494',11);return}
  const sign=n=>n>=0?'+'+n:String(n);
  const result=roll.critical?'CRIT':roll.hit?'HIT':'MISS';
@@ -203,14 +217,14 @@ function hudLine(s,max){return s.length>max?s.slice(0,max-1)+'…':s}
 export class DungeonDepths {
  constructor(api,rng=Math.random,light='torch'){
   this.api=api;this.keys=api.keys;this.rng=rng;this.light=lightProfiles[light]||lightProfiles.torch;this.chapter=chapters[0];this.floorIndex=0;this.score=0;
-  this.level=1;this.xp=0;this.gold=0;this.maxHp=48;this.hp=48;this.t=0;this.swing=0;this.cool=0;this.hitFlash=0;this.over=false;this.stamina=100;this.guard=false;this.guardExhausted=false;this.attackDelay=null;this.combatEffects=[];
+  this.level=1;this.xp=0;this.gold=0;this.maxHp=48;this.hp=48;this.t=0;this.swing=0;this.cool=0;this.hitFlash=0;this.over=false;this.guard=false;this.encounter=null;this.actionHeld={};this.combatEffects=[];
   this.enterFloor(0);this.message=this.light===lightProfiles.orb?'Find the bronze sigil. Explore by orb light.':'Find the bronze sigil. Explore by torchlight.';
  }
  enterFloor(index){
   this.floorIndex=index;const f=this.chapter.floors[index];this.floor=f;this.map=f.map.map(row=>row.slice());this.p={...f.spawn};
   this.doors=f.doors.map(d=>({...d,progress:0,opening:false,open:false}));for(const d of this.doors)this.map[Math.floor(d.y)][Math.floor(d.x)]=2;
   this.chests=f.chests.map(o=>({...o,sprite:'chest',opened:false}));
-  this.attackDelay=null;this.swing=0;this.guard=false;this.combatEffects=[];
+  this.encounter=null;this.swing=0;this.guard=false;this.combatEffects=[];
   this.enemies=f.enemies.map(e=>({...e,...enemyStats[e.type],maxHp:enemyStats[e.type].hp,cool:1.3,pathTime:0,target:null,awake:false,windup:0,lunge:0,hurt:0,walkPhase:0,moving:false}));
   this.items=f.items.map(i=>({...i,sprite:i.type}));this.exit={...f.exit};
   this.sigil=false;this.relic=false;this.wardenDefeated=false;
@@ -240,7 +254,7 @@ export class DungeonDepths {
   return door?{kind:'door',object:door}:chest?{kind:'chest',object:chest}:null;
  }
  interact(){
-  if(this.over)return false;
+  if(this.over||this.encounter)return false;
   const target=this.interactionTarget();if(!target){this.message='No door or chest in reach';return false}
   const o=target.object;
   if(target.kind==='door'){o.opening=true;this.message='The iron-bound door rises';this.api.fx('pop');return true}
@@ -249,22 +263,76 @@ export class DungeonDepths {
   this.message='Chest opened · +'+o.gold+' gold'+(heal?' · +'+heal+' HP':'');this.api.fx('pop');this.addEffect(o,'+'+o.gold+' GOLD','#f3c776');return true;
  }
  addEffect(target,text,color){this.combatEffects.push({x:target.x,y:target.y,text,color,at:this.t});if(this.combatEffects.length>12)this.combatEffects.shift()}
+ // Real-time movement pauses for a one-on-one encounter. The other enemies
+ // wait until the duel ends; no inputs or RNG can skip an encounter phase.
+ beginEncounter(enemy){
+  this.p.angle=Math.atan2(enemy.y-this.p.y,enemy.x-this.p.x);this.explore();
+  this.encounter={enemy,phase:'initiative',timer:combatTiming.initiative,round:1,first:null,initiative:null,focus:false};
+  this.guard=false;this.playerRoll=null;this.enemyRoll=null;this.message=enemy.name+' · Roll initiative';this.api.fx('pop');
+ }
  startStrike(){
-  if(this.cool>0||this.attackDelay!==null||this.guard||this.over)return false;
-  this.attackDelay=.24;this.cool=.72;this.swing=.44;this.api.fx('shoot');return true;
+  const c=this.encounter;if(!c||c.phase!=='player'||this.over)return false;
+  c.phase='playerRoll';c.timer=combatTiming.attack;this.guard=false;this.message='Your attack · Rolling d20';this.api.fx('shoot');return true;
  }
  down(...codes){return codes.some(c=>this.keys.has(c))}
- look(delta){if(!this.over&&Number.isFinite(delta))this.p.angle=signedAngle(this.p.angle+clamp(delta,-.6,.6))}
+ look(delta){if(!this.over&&!this.encounter&&Number.isFinite(delta))this.p.angle=signedAngle(this.p.angle+clamp(delta,-.6,.6))}
+ startEnemyTurn(){
+  const c=this.encounter;c.phase='enemyRoll';c.timer=combatTiming.attack;c.enemy.windup=1;this.message=c.enemy.name+' · Rolling d20';
+ }
+ advanceTurn(side){
+  const c=this.encounter;
+  if(side!==c.first)c.round++;
+  if(side==='player')this.startEnemyTurn();
+  else{c.phase='player';c.timer=0;this.guard=false;this.message='Your turn · Choose an action'}
+ }
+ updateEncounter(dt,pressed){
+  const c=this.encounter,e=c.enemy;
+  if(c.phase==='player'){
+   if(pressed.strike)this.startStrike();
+   else if(pressed.guard){this.guard=true;c.focus=true;c.phase='guardResult';c.timer=combatTiming.guard;this.message='Guard · +4 defense, next strike +2'}
+   else if(pressed.retreat){
+    const a=this.p.angle,old={...this.p};
+    for(let i=0;i<16;i++)moveBody(this.map,this.p,-Math.cos(a)*.085,-Math.sin(a)*.085);
+    if(distance(this.p,e)>1.9&&distance(this.p,old)>.3){this.explore();e.cool=2.8;e.awake=false;this.guard=false;c.phase='retreatResult';c.timer=combatTiming.retreat;this.message='You disengage from '+e.name}
+    else{Object.assign(this.p,old);this.lastExplored=null;this.explore();this.message='No room to retreat · Choose another action'}
+   }
+   return;
+  }
+  c.timer-=dt;if(c.timer>1e-8)return;
+  switch(c.phase){
+   case 'initiative':{
+    const you=die(20,this.rng),foe=die(20,this.rng);c.initiative={you,foe};c.first=you>=foe?'player':'enemy';c.phase='initiativeResult';c.timer=combatTiming.initiativeResult;this.message=c.first==='player'?'You win initiative':'Foe wins initiative';break;
+   }
+   case 'initiativeResult':
+    if(c.first==='player'){c.phase='player';this.message='Your turn · Choose an action'}else this.startEnemyTurn();break;
+   case 'playerRoll':
+    this.strike(e,c.focus?2:0);c.focus=false;c.phase='playerResult';c.timer=combatTiming.result;break;
+   case 'playerResult':
+    if(e.hp<=0){this.encounter=null;this.guard=false;this.enemies=this.enemies.filter(o=>o.hp>0);this.message+=' · Explore';}
+    else this.advanceTurn('player');break;
+   case 'guardResult':this.advanceTurn('player');break;
+   case 'enemyRoll':{
+    e.windup=0;e.lunge=.3;
+    const roll=attackRoll(this.rng,e.attack,12+this.level+(this.guard?4:0),e.damage,1);this.enemyRoll={roll,at:this.t};
+    if(roll.hit){this.hp-=roll.damage;this.hitFlash=.32;this.message=e.name+' hits · −'+roll.damage+' HP';this.api.fx('hit')}
+    else{this.message=this.guard?'Guard deflects the attack':'Enemy misses · d20 '+roll.roll;this.addEffect(e,this.guard?'GUARDED':'MISS','#b4d4c7');this.api.fx('pop')}
+    c.phase='enemyResult';c.timer=combatTiming.result;break;
+   }
+   case 'enemyResult':
+    if(this.hp<=0){this.finish(false);return}this.advanceTurn('enemy');break;
+   case 'retreatResult':this.encounter=null;this.guard=false;break;
+  }
+ }
  unlocked(){return this.floorIndex===0?this.sigil:this.relic&&this.wardenDefeated}
  awardXP(n){
   this.xp+=n;
   while(this.xp>=this.level*55&&this.level<6){this.level++;this.maxHp+=8;this.hp=Math.min(this.maxHp,this.hp+12);this.message+=' · Level '+this.level+'!';this.api.fx('pop')}
  }
- strike(){
-  this.cool=Math.max(this.cool,.34);this.swing=.22;
-  const target=this.enemies.filter(e=>e.hp>0&&distance(e,this.p)<1.62&&Math.abs(signedAngle(Math.atan2(e.y-this.p.y,e.x-this.p.x)-this.p.angle))<.47&&lineOfSight(this.map,this.p,e)).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0];
+ strike(target=null,bonus=0){
+  this.swing=.30;
+  target=target||this.enemies.filter(e=>e.hp>0&&distance(e,this.p)<1.62&&Math.abs(signedAngle(Math.atan2(e.y-this.p.y,e.x-this.p.x)-this.p.angle))<.47&&lineOfSight(this.map,this.p,e)).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0];
   if(!target){this.message='Swing · No enemy in reach';return}
-  const roll=attackRoll(this.rng,2+this.level,target.ac,8,2+this.level);this.playerRoll={roll,at:this.t};
+  const roll=attackRoll(this.rng,2+this.level+bonus,target.ac,8,2+this.level);this.playerRoll={roll,at:this.t};
   if(!roll.hit){this.message='d20 '+roll.roll+' · Missed '+target.name;this.addEffect(target,'MISS','#bac1d2');return}
   target.hp-=roll.damage;target.hurt=.24;if(target.windup>0)target.windup=Math.min(.8,target.windup+.12);this.addEffect(target,(roll.critical?'CRIT ':'−')+roll.damage,roll.critical?'#ffda80':'#f4a69a');this.api.fx('hit');this.message='d20 '+roll.roll+(roll.critical?' CRITICAL':' HIT')+' · '+roll.damage+' damage';
   if(target.hp<=0){this.score+=target.score;this.gold+=target.type==='warden'?40:8;this.message=target.name+' defeated · +'+target.xp+' XP';if(target.type==='warden')this.wardenDefeated=true;this.awardXP(target.xp);this.api.fx('pop')}
@@ -278,42 +346,29 @@ export class DungeonDepths {
   if(this.over)return;dt=clamp(dt,0,.05);this.t+=dt;this.cool-=dt;this.swing=Math.max(0,this.swing-dt);this.hitFlash=Math.max(0,this.hitFlash-dt);
   this.combatEffects=this.combatEffects.filter(e=>this.t-e.at<1.05);
   for(const door of this.doors)if(door.opening){door.progress=Math.min(1,door.progress+dt*2.1);if(door.progress>=1){door.opening=false;door.open=true;this.map[Math.floor(door.y)][Math.floor(door.x)]=0;this.lastExplored=null}}
-  const guarding=this.down('KeyQ');if(!guarding)this.guardExhausted=false;
-  this.guard=guarding&&!this.guardExhausted&&this.stamina>0&&this.attackDelay===null;
-  if(this.guard){this.stamina=Math.max(0,this.stamina-22*dt);if(this.stamina===0){this.guardExhausted=true;this.guard=false;this.message='Guard exhausted · release to recover'}}else if(!guarding)this.stamina=Math.min(100,this.stamina+26*dt);
+  const held={strike:this.down('Space','KeyZ'),guard:this.down('KeyQ'),retreat:this.down('ArrowDown','KeyS')};
+  const pressed=Object.fromEntries(Object.keys(held).map(k=>[k,held[k]&&!this.actionHeld[k]]));this.actionHeld=held;
+  for(const e of this.enemies){e.hurt=Math.max(0,e.hurt-dt);e.lunge=Math.max(0,e.lunge-dt);e.moving=false}
+  if(this.encounter){
+   this.updateEncounter(dt,pressed);this.api.hud('HP '+Math.max(0,this.hp)+'/'+this.maxHp,'LV '+this.level+' · GOLD '+this.gold,'SCORE '+this.score);return;
+  }
   const turn=+this.down('ArrowRight')-+this.down('ArrowLeft');this.look(turn*2.2*dt);
   const forward=+this.down('ArrowUp','KeyW')-+this.down('ArrowDown','KeyS'),strafe=+this.down('KeyD')-+this.down('KeyA'),l=Math.hypot(forward,strafe)||1;
-  const cos=Math.cos(this.p.angle),sin=Math.sin(this.p.angle),speed=2.45*dt/l*(this.guard?.56:1);
+  const cos=Math.cos(this.p.angle),sin=Math.sin(this.p.angle),speed=2.45*dt/l;
   moveBody(this.map,this.p,(cos*forward-sin*strafe)*speed,(sin*forward+cos*strafe)*speed);
-  this.explore();
-  if(this.attackDelay!==null){this.attackDelay-=dt;if(this.attackDelay<=0){this.attackDelay=null;this.strike()}}
-  if(this.down('Space','KeyZ')&&this.cool<=0)this.startStrike();
-  this.enemies=this.enemies.filter(e=>e.hp>0);
+  this.explore();this.enemies=this.enemies.filter(e=>e.hp>0);
   for(const e of this.enemies){
-   const d=distance(e,this.p),visible=lineOfSight(this.map,e,this.p);
-   e.hurt=Math.max(0,e.hurt-dt);e.lunge=Math.max(0,e.lunge-dt);e.moving=false;
-   if(d<this.light.radius&&visible)e.awake=true;if(!e.awake)continue;
    e.cool-=dt;e.pathTime-=dt;
-   if(e.windup>0){
-    e.windup-=dt;
-    if(e.windup>0)continue;
-    e.windup=0;e.lunge=.22;e.cool=e.type==='warden'?1.38:1.26;
-    if(d>1.55||!visible){this.message='You evade '+e.name;this.addEffect(e,'EVADED','#b3dbce');continue}
-    const defense=12+this.level+(this.guard?4:0);
-    const roll=attackRoll(this.rng,e.attack,defense,e.damage,1);this.enemyRoll={roll,at:this.t};
-    if(roll.hit){this.hp-=roll.damage;this.hitFlash=.24;this.message=e.name+' hits · −'+roll.damage+' HP';this.api.fx('hit');if(this.hp<=0){this.finish(false);return}}
-    else{this.message=this.guard?'Guard deflects the attack':'Enemy misses · d20 '+roll.roll;this.addEffect(e,this.guard?'GUARDED':'MISS','#b4d4c7');this.api.fx('pop')}
-    continue;
-   }
-   if(d<=1.1&&visible&&e.cool<=0){e.windup=e.type==='warden'?.62:.48;this.message=e.name+' prepares an attack';continue}
-   if(d>1.02){
-    if(visible)e.target=this.p;else if(e.pathTime<=0){e.target=nextStep(this.map,e,this.p);e.pathTime=.35}
-    if(e.target){const dx=e.target.x-e.x,dy=e.target.y-e.y,len=Math.hypot(dx,dy)||1;
-     let vx=dx/len*e.speed*dt,vy=dy/len*e.speed*dt;
-     for(const other of this.enemies)if(other!==e&&distance(other,e)<.55){vx+=(e.x-other.x)*dt;vy+=(e.y-other.y)*dt}
-     const oldX=e.x,oldY=e.y;moveBody(this.map,e,vx,vy,.19);
-     const moved=Math.hypot(e.x-oldX,e.y-oldY);e.moving=moved>.001;e.walkPhase+=moved*3;
-    }
+   const d=distance(e,this.p),visible=lineOfSight(this.map,e,this.p);
+   if(e.cool>0&&!e.awake)continue;
+   if(d<this.light.radius&&visible)e.awake=true;if(!e.awake)continue;
+   if(d<=1.4&&visible){this.beginEncounter(e);return}
+   if(visible)e.target=this.p;else if(e.pathTime<=0){e.target=nextStep(this.map,e,this.p);e.pathTime=.35}
+   if(e.target){const dx=e.target.x-e.x,dy=e.target.y-e.y,len=Math.hypot(dx,dy)||1;
+    let vx=dx/len*e.speed*dt,vy=dy/len*e.speed*dt;
+    for(const other of this.enemies)if(other!==e&&distance(other,e)<.55){vx+=(e.x-other.x)*dt;vy+=(e.y-other.y)*dt}
+    const oldX=e.x,oldY=e.y;moveBody(this.map,e,vx,vy,.19);
+    const moved=Math.hypot(e.x-oldX,e.y-oldY);e.moving=moved>.001;e.walkPhase+=moved*3;
    }
   }
   for(const i of this.items){
@@ -335,28 +390,41 @@ export class DungeonDepths {
   this.api.hud('HP '+this.hp+'/'+this.maxHp,'LV '+this.level+' · GOLD '+this.gold,'SCORE '+this.score);
  }
  draw(g){
-  const entities=[...this.torches,...this.items,...this.chests,...this.enemies,{...this.exit,sprite:this.unlocked()?'openGate':'gate'}];
+  const entities=[...this.torches,...this.items,...this.chests,...this.enemies.filter(e=>e.hp>0),{...this.exit,sprite:this.unlocked()?'openGate':'gate'}];
   renderWorld(g,this.map,this.p,entities,this.floor.theme,W,VH,this.light,this.t,this.doors);
   drawCombatEffects(g,this);
-  carriedLight(g,this.light,this.t);sword(g,this.swing,this.t,VH,this.guard);if(this.attackDelay!==null||this.swing>.04)drawSlash(g,this.swing,this.attackDelay!==null);
+  carriedLight(g,this.light,this.t);sword(g,this.swing,this.t,VH,this.guard);if(this.swing>.04)drawSlash(g,this.swing,false);
   const attackable=this.enemies.some(e=>distance(e,this.p)<1.62&&inSight(this.map,this.p,e,1.62)&&Math.abs(signedAngle(Math.atan2(e.y-this.p.y,e.x-this.p.x)-this.p.angle))<.47);
   const cross=attackable?'#ffcf82':'#f6dfb9';rect(g,W/2-8,VH/2,16,1,cross);rect(g,W/2,VH/2-8,1,16,cross);miniMap(g,this);
-  if(this.enemies.some(e=>e.windup>0&&distance(e,this.p)<1.8&&inSight(this.map,this.p,e,1.8))){rect(g,152,VH-64,336,24,'#402518ed');label(g,'INCOMING ATTACK · GUARD OR RETREAT',166,VH-47,'#ffcb89',13)}
-  const target=this.interactionTarget();if(target){rect(g,184,VH-36,272,24,'#131723e8');label(g,target.kind==='door'?'E / USE · OPEN DOOR':'E / USE · OPEN CHEST',194,VH-19,'#ffdb91',13)}
-  rect(g,0,0,280,45,'#11131bd9');label(g,'CHAPTER I  /  '+(this.floorIndex+1)+' OF '+this.chapter.floors.length,12,17,'#e6b86e',13);label(g,this.floor.name,12,36,'#f3ebdb',16);
+  const c=this.encounter;
+  if(c){
+   const phase=c.phase,initiative=phase==='initiative'||phase==='initiativeResult';
+   const title=initiative?'INITIATIVE':phase==='player'?'YOUR TURN':phase.startsWith('enemy')?'ENEMY TURN':phase==='retreatResult'?'DISENGAGING':'YOUR TURN';
+   const subtitle=phase==='player'?'SPACE / STRIKE   Q / GUARD   BACK / RETREAT':initiative?(c.initiative?'YOU '+c.initiative.you+'  vs  FOE '+c.initiative.foe+'  ·  '+(c.first==='player'?'YOU FIRST':'FOE FIRST'):'Rolling to determine who acts first…'):phase.endsWith('Roll')?'Rolling d20…':this.message;
+   rect(g,104,VH-62,432,52,'#17151fee');rect(g,104,VH-62,432,2,phase.startsWith('enemy')?'#d78778':'#d5ae69');
+   label(g,title+'  ·  ROUND '+c.round,118,VH-43,'#f3d095',15);if(c.initiative)label(g,'INIT '+c.initiative.you+'/'+c.initiative.foe,414,VH-43,'#c1b3a2',11);label(g,hudLine(subtitle,60),118,VH-23,'#e2dccb',11);
+   const max=phase==='initiative'?combatTiming.initiative:phase.endsWith('Roll')?combatTiming.attack:0;
+   if(max){rect(g,118,VH-16,404,2,'#443d38');rect(g,118,VH-16,404*clamp(1-c.timer/max,0,1),2,'#edc37c')}
+  }else{
+   const target=this.interactionTarget();if(target){rect(g,184,VH-36,272,24,'#131723e8');label(g,target.kind==='door'?'E / USE · OPEN DOOR':'E / USE · OPEN CHEST',194,VH-19,'#ffdb91',13)}
+  }
+  rect(g,0,0,280,45,'#11131bd9');label(g,c?'ENCOUNTER  ·  ROUND '+c.round:'CHAPTER I  /  '+(this.floorIndex+1)+' OF '+this.chapter.floors.length,12,17,'#e6b86e',13);label(g,c?c.enemy.name+' · HP '+Math.max(0,c.enemy.hp)+'/'+c.enemy.maxHp:this.floor.name,12,36,'#f3ebdb',c?13:16);
   rect(g,0,VH,W,H-VH,'#141722');rect(g,0,VH,W,2,'#c49b65');label(g,hudLine(this.message,44),12,VH+20,'#f7e1b6',14);
-  label(g,'HP '+this.hp+'/'+this.maxHp,12,VH+43,'#b8ddb1',14);rect(g,105,VH+32,85,10,'#383b45');rect(g,105,VH+32,85*clamp(this.hp/this.maxHp,0,1),10,'#9dbd78');
+  label(g,'HP '+Math.max(0,this.hp)+'/'+this.maxHp,12,VH+43,'#b8ddb1',14);rect(g,105,VH+32,85,10,'#383b45');rect(g,105,VH+32,85*clamp(this.hp/this.maxHp,0,1),10,'#9dbd78');
   label(g,'LV '+this.level+'  XP '+this.xp+'  GOLD '+this.gold,12,VH+61,'#e7c990',13);
-  label(g,'GUARD',211,VH+43,this.guard?'#d2ffb3':'#9aa9bb',11);rect(g,260,VH+33,128,9,'#383b45');rect(g,260,VH+33,128*this.stamina/100,9,this.guard?'#afd88b':'#8298ad');
+  if(c)label(g,this.guard?'GUARD ACTIVE':c.focus?'FOCUSED +2':'ROUND '+c.round,211,VH+43,this.guard?'#d2ffb3':'#c1b2a0',12);
   const goal=this.unlocked()?(this.seenMarkers.has('exit')?'EXIT OPEN · GREEN MARKER':'EXIT OPEN · EXPLORE TO FIND IT'):this.floor.goal.toUpperCase();
   label(g,hudLine(goal,50),12,H-7,'#b5bac9',12);
-  rect(g,398,VH+2,1,H-VH-2,'#54483e');rollPanel(g,this.playerRoll,VH+2,this.t,'YOU',this.attackDelay!==null);rollPanel(g,this.enemyRoll,VH+42,this.t,'FOE',this.enemies.some(e=>e.windup>0&&distance(e,this.p)<1.8));
+  rect(g,398,VH+2,1,H-VH-2,'#54483e');const initiative=c?.phase==='initiative'||c?.phase==='initiativeResult';
+  const initEntry=n=>n==null?null:{roll:{roll:n},at:this.t};
+  rollPanel(g,initiative?initEntry(c.initiative?.you):this.playerRoll,VH+2,this.t,'YOU',c?.phase==='initiative'||c?.phase==='playerRoll',initiative,c?.timer);
+  rollPanel(g,initiative?initEntry(c.initiative?.foe):this.enemyRoll,VH+42,this.t,'FOE',c?.phase==='initiative'||c?.phase==='enemyRoll',initiative,c?.timer);
   if(this.hitFlash>0)rect(g,0,0,W,VH,'rgba(184,37,57,'+this.hitFlash*.8+')');
  }
 }
 export function drawDepthsArt(g,w,h){
  const f=chapters[0].floors[1],p={x:8.5,y:8.5,angle:0};
  g.save();g.scale(w/W,h/H);
- renderWorld(g,f.map,p,[{x:10.7,y:8.5,sprite:'warden',type:'warden',hp:35,maxHp:35},{x:11.8,y:7.1,sprite:'relic'},{x:9.5,y:7.1,sprite:'torch'},{x:9.5,y:9.3,sprite:'torch'},{x:12.5,y:11.5,sprite:'gate'}],'ember',W,H,lightProfiles.torch,0);
+ renderWorld(g,f.map,p,[{x:10.0,y:8.5,sprite:'warden',type:'warden',hp:35,maxHp:35},{x:11.8,y:7.1,sprite:'relic'},{x:9.5,y:7.1,sprite:'torch'},{x:9.5,y:9.3,sprite:'torch'},{x:12.5,y:11.5,sprite:'gate'}],'ember',W,H,lightProfiles.torch,0);
  carriedLight(g,lightProfiles.torch,0,H);sword(g,0,0,H);rect(g,0,0,W,28,'#11131bd9');label(g,'CHAPTER I  ·  THE EMBER SEAL',12,20,'#f5d3a1',16);g.restore();
 }
