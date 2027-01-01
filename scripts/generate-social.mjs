@@ -20,7 +20,9 @@ function wrap(ctx,text,x,y,max,line){
  if(lineText)ctx.fillText(lineText,x,y);
  return y+line;
 }
+const wanted=process.argv.slice(2);
 for(const game of [null,...gamePages]){
+ if(wanted.length&&!wanted.includes(game?.slug||'arcade'))continue;
  const c=createCanvas(1200,630),g=c.getContext('2d');
  const bg=g.createLinearGradient(0,0,1200,630);bg.addColorStop(0,'#11131f');bg.addColorStop(1,'#28223d');g.fillStyle=bg;g.fillRect(0,0,1200,630);
  g.fillStyle='#d2ff55';g.fillRect(0,0,1200,8);g.fillRect(54,53,42,42);
@@ -29,7 +31,7 @@ for(const game of [null,...gamePages]){
  g.fillStyle='#d2ff55';g.font='bold 24px monospace';g.fillText(game?game.genre.toUpperCase():'INDEPENDENT BROWSER ARCADE',54,151);
  g.fillStyle='#f5f5fa';g.font='bold 64px sans-serif';
  let y=wrap(g,game?game.name:'Free retro arcade games',54,230,485,72);
- g.font='28px sans-serif';g.fillStyle='#bfc4d8';wrap(g,game?'Play free in your browser.':'Five original games. No downloads, no installs.',54,y+18,450,37);
+ g.font='28px sans-serif';g.fillStyle='#bfc4d8';wrap(g,game?'Play free in your browser.':'Six original games. No downloads, no installs.',54,y+18,450,37);
  g.fillStyle='#d2ff55';g.fillRect(54,520,285,58);g.fillStyle='#151820';g.font='bold 23px sans-serif';g.fillText('PLAY NOW',89,557);
  g.fillStyle='#d6d8e8';g.font='20px monospace';g.fillText('retroplayforge.com',54,608);
  const x=552,top=118,w=600,h=338;

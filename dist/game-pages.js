@@ -74,6 +74,9 @@ export const gamePages=[
       "Use purple safe coops to escape approaching foxes.",
       "Getting caught costs a life and returns carried eggs to their original locations."
     ]
+  },
+  {
+    "id":"depths","slug":"dungeon-depths","name":"Dungeon Depths","genre":"First-person RPG","title":"Dungeon Depths – Free First-Person Dungeon RPG","desc":"Explore an original first-person dungeon adventure, roll d20 attacks, find relics and defeat the Hollow Warden in Chapter I of Dungeon Depths. Play free in Chrome.","summary":"Chapter I: The Ember Seal is the first adventure in Dungeon Depths. Explore two linked dungeon floors, gather treasure and healing draughts, gain character levels through battle, retrieve the Ember Seal and defeat the Hollow Warden.","controls":"Arrow keys move forward/backward and turn; W/S move, A/D strafe, and Space strikes. Drag across the playfield to look around. On touchscreens, use the directional pad to walk and turn, and hold STRIKE to attack.","tips":["The minimap marks your position in cream, quest items in gold and the exit in green once unlocked.","Walk over healing draughts when injured. Aim the crosshair at a nearby enemy and hold STRIKE; each swing rolls a d20 against its defense.","Clear the first floor by retrieving the bronze sigil, then recover the Ember Seal and defeat the Hollow Warden to complete Chapter I."],"localOnly":true
   }
 ];
 export const gamePath=id=>{const game=gamePages.find(g=>g.id===id);return game?'/games/'+game.slug+'/':'/'};

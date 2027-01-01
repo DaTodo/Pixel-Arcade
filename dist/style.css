@@ -106,3 +106,6 @@ body.gameFocus{overflow:hidden;overscroll-behavior:none}
  .cabinet.focusMode.movementOnly{grid-template-columns:124px minmax(0,1fr)}
  .cabinet.focusMode.oneButton{grid-template-columns:minmax(0,1fr) 76px}
 }
+
+/* Drag to look in the first-person adventure without pointer lock. */
+.firstPerson .screen canvas{touch-action:none;cursor:grab}.firstPerson .screen canvas:active{cursor:grabbing}

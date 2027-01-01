@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import {chapters} from '../dist/dungeon-chapters.js';
+import {castRay,canOccupy,moveBody,lineOfSight,nextStep,cameraPoint} from '../dist/raycast.js';
+import {DungeonDepths,attackRoll} from '../dist/dungeon-depths.js';
+import {games} from '../dist/games.js';
+assert.equal(games.find(g=>g.id==='depths').ranked,false);
+for(const f of chapters[0].floors){
+ const map=f.map;assert(map[0].every(x=>x===1));assert(map.at(-1).every(x=>x===1));assert(map.every(r=>r[0]===1&&r.at(-1)===1));
+ for(const target of [...f.enemies,...f.items,f.exit]){assert(canOccupy(map,target.x,target.y));assert(nextStep(map,f.spawn,target),'unreachable '+f.name)}
+}
+const map=[[1,1,1,1],[1,0,0,1],[1,0,0,1],[1,1,1,1]];
+assert.equal(castRay(map,1.5,1.5,1,0).distance,1.5);
+assert.equal(castRay(map,1.5,1.5,-1,0).distance,.5);
+assert(lineOfSight(map,{x:1.5,y:1.5},{x:2.5,y:2.5}));
+const p={x:1.5,y:1.5};moveBody(map,p,-1,0);assert.equal(p.x,1.5);moveBody(map,p,.2,0);assert.equal(p.x,1.7);
+assert.equal(cameraPoint({x:1,y:1,angle:0},2,1,640,310).x,320);
+assert(!attackRoll(()=>0,99,1,8).hit);assert(attackRoll(()=>.999,0,99,8).critical);
+assert.equal(attackRoll(()=>.999,0,99,8,2).damage,18);
+let finished=null,story=0,hud=0;
+const keys=new Set(), api={keys,fx(){},hud(){hud++},finish(score,result){finished={score,result}},chapter(){story++}};
+const d=new DungeonDepths(api,()=>.75);
+d.update(0);assert(hud>0);
+const start={...d.p};keys.add('ArrowUp');d.update(.05);keys.clear();assert(d.p.x>start.x);
+d.look(.25);assert(d.p.angle>.2);
+d.enemies=[];Object.assign(d.p,d.exit);d.update(0);assert.equal(d.floorIndex,0,'Locked exit must not advance');
+Object.assign(d.p,d.items.find(i=>i.type==='sigil'));d.update(0);assert(d.sigil);
+Object.assign(d.p,d.exit);d.update(0);assert.equal(d.floorIndex,1);assert.equal(story,1);
+let boss=d.enemies.find(e=>e.type==='warden');Object.assign(d.p,{x:boss.x-1,y:boss.y,angle:0});
+const initial=boss.hp;d.strike();assert(boss.hp<initial);
+while(boss.hp>0)d.strike();
+assert(d.wardenDefeated);assert(d.xp>0);
+d.enemies=[];Object.assign(d.p,d.exit);d.update(0);assert(!finished,'Relic needed for victory');
+Object.assign(d.p,d.items.find(i=>i.type==='relic'));d.update(0);assert(d.relic);
+Object.assign(d.p,d.exit);d.update(0);assert(finished.result.won);assert(d.score>1000);
+const healer=new DungeonDepths(api,()=>.75);healer.enemies=[];healer.hp=9;Object.assign(healer.p,healer.items.find(i=>i.type==='potion'));healer.update(0);assert.equal(healer.hp,29);assert(!healer.items.some(i=>i.taken));
+healer.finish(false);assert(!finished.result.won);
+console.log('Dungeon Depths: ray intersections, solid walls, reachable original maps, d20 rules, player movement, sigil, chapter transition, boss combat, healing and victory/death verified.');
+
+// Follow the map using normal movement, strike and pickup rules from spawn
+// all the way to the final exit under reproducible rolls.
+const controls=new Set();let victory=null;
+const run=new DungeonDepths({keys:controls,fx(){},hud(){},finish(score,result){victory=result},chapter(){}},()=>.66);
+const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+for(let i=0;i<24000&&!victory;i++){
+ const near=run.enemies.filter(e=>lineOfSight(run.map,run.p,e)&&gap(e,run.p)<1.56).sort((a,b)=>gap(a,run.p)-gap(b,run.p))[0];
+ const potion=run.hp<run.maxHp-18&&run.items.find(o=>o.type==='potion');
+ const target=near||potion||(run.floorIndex===0&&!run.sigil?run.items.find(o=>o.type==='sigil'):run.floorIndex===1&&!run.relic?run.items.find(o=>o.type==='relic'):run.floorIndex===1&&!run.wardenDefeated?run.enemies.find(o=>o.type==='warden'):run.exit);
+ assert(target);const step=near||lineOfSight(run.map,run.p,target)?target:nextStep(run.map,run.p,target);assert(step);
+ run.p.angle=Math.atan2(step.y-run.p.y,step.x-run.p.x);controls.clear();
+ if(!near||gap(near,run.p)>1.32)controls.add('ArrowUp');controls.add('Space');run.update(1/30);
+}
+assert(victory?.won,'Normal movement and combat must be able to complete Chapter I');
+console.log('Full campaign simulation completed through the final boss and exit.');

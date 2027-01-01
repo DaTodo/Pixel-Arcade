@@ -1,7 +1,5 @@
-import fs from 'node:fs';
 import assert from 'node:assert/strict';
-const source=fs.readFileSync(new URL('../dist/games.js',import.meta.url),'utf8');
-const {games,drawArt}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+import {games,drawArt} from '../dist/games.js';
 const grad={addColorStop(){}};
 const ctx=new Proxy({createLinearGradient(){return grad},createRadialGradient(){return grad}},{get(t,p){return t[p]??(()=>{})}});
 for(const game of games){

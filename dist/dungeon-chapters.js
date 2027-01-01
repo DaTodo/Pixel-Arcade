@@ -1,0 +1,23 @@
+// Original, data-driven campaign content. Add more chapters/floors here.
+const room=(map,x,y,w,h)=>{for(let yy=y;yy<y+h;yy++)for(let xx=x;xx<x+w;xx++)map[yy][xx]=0};
+const point=(x,y)=>({x:x+.5,y:y+.5});
+function floor({name,story,rooms,spawn,angle,enemies,items,exit,theme,goal}){
+ const map=Array.from({length:13},()=>Array(15).fill(1));
+ for(const r of rooms)room(map,...r);
+ return {name,story,map,spawn:{...point(...spawn),angle},enemies:enemies.map(([type,x,y])=>({type,...point(x,y)})),items:items.map(([type,x,y])=>({type,...point(x,y)})),exit:point(...exit),theme,goal};
+}
+export const chapters=[{
+ id:'ember-seal',title:'Chapter I: The Ember Seal',
+ opening:'A fire beneath the old watchtower has gone silent. The village needs the Ember Seal before the darkness spreads.',
+ ending:'The Ember Seal warms in your hand. Far below, a sealed passage answers its light. Your story is only beginning.',
+ floors:[
+  floor({name:'Lost Watchtower',story:'Find the bronze sigil to open the stairwell. The old watchmen no longer answer to the living.',
+   rooms:[[1,1,5,4],[7,1,7,4],[5,2,3,1],[2,4,1,5],[1,8,5,4],[4,9,7,1],[10,7,4,5],[11,4,1,4],[7,5,3,3],[8,4,1,2],[8,7,1,3]],
+   spawn:[2,2],angle:0,enemies:[['shade',4,3],['shade',9,2],['sentinel',4,10],['shade',11,9]],
+   items:[['potion',2,3],['coins',7,2],['sigil',2,10],['potion',8,6],['coins',12,2]],exit:[12,10],theme:'slate',goal:'Find the bronze sigil'}),
+  floor({name:'Ember Vault',story:'Recover the Ember Seal and defeat the Hollow Warden. The escape arch lies beyond the vault.',
+   rooms:[[1,1,5,4],[1,4,2,6],[1,9,5,3],[5,10,6,1],[6,1,8,4],[5,2,2,1],[10,4,2,3],[7,6,7,6],[5,6,3,1],[4,6,2,3],[2,7,3,1]],
+   spawn:[2,2],angle:0,enemies:[['sentinel',4,2],['shade',9,2],['sentinel',2,10],['warden',10,8],['shade',12,10]],
+   items:[['potion',3,3],['coins',7,2],['potion',2,9],['potion',8,7],['relic',12,8]],exit:[12,11],theme:'ember',goal:'Recover the Seal and defeat the Warden'})
+ ]
+}];

@@ -12,4 +12,4 @@ for(const g of gamePages){
  assert(fs.existsSync(new URL('../dist/social/'+g.slug+'.png',import.meta.url)));
 }
 assert(map.includes('<loc>'+origin+'/</loc>'));assert(!map.includes('admin'));assert(read('dist/admin.html').includes('noindex'));assert(read('dist/robots.txt').includes('Sitemap: '+origin+'/sitemap.xml'));
-console.log('SEO: all 5 game pages, static links, metadata, sitemap, asset paths and admin noindex verified.');
+console.log('SEO: all '+gamePages.length+' game pages, static links, metadata, sitemap, asset paths and admin noindex verified.');

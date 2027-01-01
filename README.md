@@ -1,5 +1,5 @@
 # RetroPlayForge
-An original retro browser arcade featuring five Canvas 2D games, guest play, optional accounts, cloud scores, levels and achievements.
+An original retro browser arcade featuring six Canvas browser games (including an original first-person RPG), guest play, optional accounts, cloud scores, levels and achievements.
 
 ## Run locally
 Serve the committed `dist` folder:
@@ -22,3 +22,6 @@ After editing the template or game metadata, run `npm run build:seo` and commit 
 
 ## Online accounts and scores
 See SUPABASE_SETUP.md and the ordered migrations under supabase/migrations. Never rerun already applied migrations. Run `node tests/cloud.mjs` for the mocked cloud client checks.
+
+## Dungeon Depths
+See [chapter and engine documentation](docs/DUNGEON_DEPTHS.md). Chapter I is an unranked local adventure. Run `node tests/dungeon-depths.mjs` for campaign checks.
