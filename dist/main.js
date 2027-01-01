@@ -249,7 +249,10 @@ function syncDepthControls(){
  $('depthStrike').disabled=!act;$('depthGuard').disabled=!c||!act;$('depthUse').textContent=c?model.template.skill.name+' ('+model.skillUses+')':'Use';$('depthUse').disabled=b.disabled;$('depthCrouch').disabled=!!c;$('depthCrouch').textContent=model.p.crouched?'Stand':'Crouch';$('depthCrouch').setAttribute('aria-pressed',String(model.p.crouched));
  for(const id of ['depthDash','depthBonus','depthWithdraw'])$(id).hidden=!c;
  $('depthDash').disabled=!c||!act;$('depthWithdraw').disabled=!c||!act;$('depthBonus').disabled=!c||!turn||!c.bonusAvailable;$('depthBonus').textContent=model.bonusName+' (B)';
- $('gameEndTurn').hidden=!c;$('gameEndTurn').disabled=!turn;$('gameDisengage').hidden=!c;$('gameDisengage').disabled=!act;
+ $('gameEndTurn').hidden=!c;$('gameEndTurn').disabled=!turn;
+ // One thumb button: a quick potion while exploring, the other turn actions in combat.
+ cabinet.classList.toggle('inCombat',!!c);if(!c||!turn)setDepthMenu(false);
+ const more=$('gameMore'),moreLabel=c?'MORE':'POTION '+n;if(more.textContent!==moreLabel)more.textContent=moreLabel;more.disabled=c?!turn:$('gamePotion').disabled;$('gameDisengage').hidden=!c;$('gameDisengage').disabled=!act;
 }
 function renderCharacterSheet(){
  const c=model.characterSheet(),bag=c.inventory,combat=!!model.encounter;
@@ -265,6 +268,9 @@ function openCharacterSheet(){
 $('sheetContent').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!model||mode!=='sheet')return;
  if(b.dataset.equip)model.equipItem(b.dataset.equip);else if(b.dataset.unequip)model.unequipItem(b.dataset.unequip);else if(b.dataset.drink&&model.usePotion()&&model.encounter){$('characterDialog').close();return}renderCharacterSheet();syncDepthControls();
 });
+function setDepthMenu(open){if(cabinet.classList.contains('menuOpen')!==open)cabinet.classList.toggle('menuOpen',open);if($('gameMore').getAttribute('aria-expanded')!==String(open))$('gameMore').setAttribute('aria-expanded',String(open))}
+$('gameMore').onclick=()=>{if(mode!=='running'||active?.id!=='depths'||!model)return;if(model.encounter)setDepthMenu(!cabinet.classList.contains('menuOpen'));else{model.usePotion();syncDepthControls()}};
+$('depthMenu').addEventListener('click',e=>{if(e.target.closest('button'))setDepthMenu(false)});
 function depthAction(fn){return ()=>{if(mode==='running'&&active?.id==='depths'&&model){fn(model);syncDepthControls()}}}
  $('depthStrike').onclick=depthAction(m=>m.requestStrike());$('depthUse').onclick=depthAction(m=>m.encounter?m.startSkill():m.interact());
  $('depthGuard').onclick=depthAction(m=>m.startGuard());$('depthCrouch').onclick=depthAction(m=>m.toggleCrouch());

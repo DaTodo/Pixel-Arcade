@@ -158,21 +158,49 @@ body.gameFocus{overflow:hidden;overscroll-behavior:none}
  .cabinet.focusMode .touch .action{position:absolute;z-index:2;right:var(--thumb);bottom:calc(var(--edgeB) + 12px);width:92px;min-width:0;height:92px;padding:0;border-radius:50%;font-size:15px;opacity:.85}
  .cabinet.focusMode.oneButton .touch .action{width:120px;height:120px}
  .cabinet.focusMode.overlaid .stickZone,.cabinet.focusMode.overlaid .action,.cabinet.focusMode.overlaid .actionStack,.cabinet.focusMode.overlaid .depthExtra{display:none}
- /* Dungeon Depths draws its own status panel along the bottom fifth: keep controls above it. */
+}
+
+/* Dungeon Depths: show only the buttons that do something right now. */
+.depthMenu{display:contents}
+.firstPerson:not(.inCombat) .touch .guardAction,.firstPerson.inCombat .touch .crouchAction,.firstPerson .touch .moreAction{display:none}
+@media (any-pointer:coarse),(max-width:849px){
+ .firstPerson .actionStack{width:118px;gap:12px}.firstPerson .touch .action{height:60px}.firstPerson .touch .rpgAction{height:48px}
+ .firstPerson .touchHint{order:1}
+ .firstPerson .depthExtra{width:100%;gap:10px;padding-top:6px}
+ .firstPerson .depthExtra button{flex:1 1 30%;min-height:48px;font-size:13px}
+ .firstPerson .depthExtra #gameTarget:disabled{display:none}
+ .cabinet.focusMode.firstPerson .touchHint{display:none}
+}
+@media (orientation:landscape) and (max-height:600px) and (any-pointer:coarse){
+ /* The game draws its status panel along the bottom fifth: thumb controls stay above it.
+    STRIKE is the large button; the others keep a fixed place around it. */
+ .cabinet.focusMode.firstPerson{--big:84px;--small:62px;--gap:14px;--base:calc(22vh + 10px);--base:calc(22dvh + 10px)}
  .cabinet.focusMode.firstPerson .hud{display:none}
- .cabinet.focusMode.firstPerson .stickZone{top:60px}
- .cabinet.focusMode.firstPerson .stickBase{left:var(--sideL);bottom:calc(22vh + 6px);bottom:calc(22dvh + 6px)}
- .cabinet.focusMode.firstPerson .actionStack{position:absolute;z-index:2;right:var(--sideR);bottom:8px;width:88px;gap:5px}
- .cabinet.focusMode.firstPerson .touch .action{position:static;width:100%;height:50px;border-radius:7px}
- .cabinet.focusMode.firstPerson .touch .rpgAction{padding:0;font-size:12px;opacity:.9}
- /* Turn buttons replace the keyboard prompt on your turn and step aside for the rolls. */
- .cabinet.focusMode.firstPerson .depthExtra{--stack:104px;position:absolute;z-index:3;bottom:calc(22vh + 6px);bottom:calc(22dvh + 6px);left:calc(var(--sideL) + var(--pad) + 4px);right:calc(var(--sideR) + var(--stack) - 8px);gap:4px}
- .cabinet.focusMode.firstPerson .depthExtra:has(#gameEndTurn:disabled:not([hidden])){visibility:hidden}
- .cabinet.focusMode.firstPerson .depthExtra button{background:#202434e6;min-height:44px;padding:4px 8px}.cabinet.focusMode.firstPerson .depthExtra button#gameEndTurn{background:#b9df85;box-shadow:none}
- .cabinet.focusMode.firstPerson .depthExtra #gameTarget:disabled{display:none}
+ .cabinet.focusMode.firstPerson .focusToolbar,.cabinet.focusMode.firstPerson .actionStack,.cabinet.focusMode.firstPerson .depthExtra{display:contents}
+ .cabinet.focusMode.firstPerson .focusToolbar button{position:absolute;z-index:4;top:8px;left:var(--topL)}
+ .cabinet.focusMode.firstPerson .focusToolbar #focusExit{top:62px}
+ .cabinet.focusMode.firstPerson .focusToolbar #focusSheet{left:auto;right:var(--topR)}
+ .cabinet.focusMode.firstPerson .stickZone{top:120px}
+ .cabinet.focusMode.firstPerson .stickBase{left:var(--sideL);bottom:var(--base)}
+ .cabinet.focusMode.firstPerson .actionStack button{position:absolute;z-index:2;padding:0;border-radius:50%;opacity:.9}
+ .cabinet.focusMode.firstPerson .touch .action{right:var(--sideR);bottom:var(--base);width:var(--big);height:var(--big);font-size:14px}
+ .cabinet.focusMode.firstPerson .touch .rpgAction{width:var(--small);height:var(--small);min-height:0;font-size:11px;letter-spacing:0;white-space:normal;line-height:1.15}
+ .cabinet.focusMode.firstPerson .touch .useAction{right:calc(var(--sideR) + (var(--big) - var(--small))/2);bottom:calc(var(--base) + var(--big) + var(--gap))}
+ .cabinet.focusMode.firstPerson .touch :is(.guardAction,.crouchAction){right:calc(var(--sideR) + var(--big) + var(--gap));bottom:var(--base)}
+ .cabinet.focusMode.firstPerson .touch .moreAction{display:block;right:calc(var(--sideR) + var(--big) + var(--gap));bottom:calc(var(--base) + var(--small) + var(--gap))}
+ .cabinet.focusMode.firstPerson.menuOpen .moreAction{border-color:var(--acid);color:var(--acid)}
+ .cabinet.focusMode.firstPerson #gameEndTurn{position:absolute;z-index:3;flex:none;right:calc(var(--sideR) + var(--big) + var(--small) + var(--gap)*2);bottom:var(--base);width:96px;height:48px;padding:0;box-shadow:none}
+ .cabinet.focusMode.firstPerson #gameEndTurn:disabled{display:none}
+ .cabinet.focusMode.firstPerson .depthMenu{display:none}
+ .cabinet.focusMode.firstPerson.menuOpen:not(.overlaid) .depthMenu{position:absolute;z-index:4;display:grid;grid-template-columns:1fr 1fr;gap:12px;right:calc(var(--sideR) + var(--big) + var(--small) + var(--gap)*2);bottom:calc(var(--base) + 60px);width:270px;padding:12px;border:1px solid #50586e;border-radius:12px;background:#11141ef2}
+ .cabinet.focusMode.firstPerson .depthMenu button{min-height:44px}
+ .cabinet.focusMode.firstPerson.overlaid :is(.actionStack button,#gameEndTurn){display:none}
 }
 @media (orientation:landscape) and (max-height:370px) and (any-pointer:coarse){
- .cabinet.focusMode.firstPerson .focusToolbar{top:6px;gap:4px}.cabinet.focusMode.firstPerson .focusToolbar button{min-height:40px}
- .cabinet.focusMode.firstPerson .actionStack{display:grid;grid-template-columns:1fr 1fr;width:150px;bottom:calc(22vh + 6px);bottom:calc(22dvh + 6px)}
- .cabinet.focusMode.firstPerson .depthExtra{--stack:162px}
+ .cabinet.focusMode.firstPerson{--big:74px;--small:56px;--gap:10px;--base:calc(22vh + 6px);--base:calc(22dvh + 6px)}
+ .cabinet.focusMode.firstPerson canvas{object-position:80%}
+ .cabinet.focusMode.firstPerson .focusToolbar button{min-height:40px;padding:4px 8px;font-size:12px}
+ .cabinet.focusMode.firstPerson .focusToolbar #focusExit{top:56px}
+ .cabinet.focusMode.firstPerson .stickZone{top:100px}
+ .cabinet.focusMode.firstPerson.menuOpen:not(.overlaid) .depthMenu{gap:8px;padding:8px;width:240px;bottom:calc(var(--base) + 54px)}
 }
