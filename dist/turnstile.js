@@ -1,20 +1,31 @@
 // Turnstile loads only after a player requests an account action.
 // A token is never persisted or reused. Empty configuration leaves existing auth intact.
 export function createTurnstileLoader(win=window,doc=document){
- let pending=null;
+ let pending=null,loaded=null,attempt=0;
  return ()=>{
-  if(win.turnstile?.render&&win.turnstile?.ready)return new Promise(resolve=>win.turnstile.ready(()=>resolve(win.turnstile)));
+  if(loaded)return Promise.resolve(loaded);
   if(pending)return pending;
-  pending=new Promise((resolve,reject)=>{
+  const name='rpfTurnstileLoaded'+(++attempt);
+  const job=new Promise((resolve,reject)=>{
    const script=doc.createElement('script');
-   script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+   // Cloudflare explicit rendering: when using an async script, let the API's
+   // onload callback signal readiness; turnstile.ready() is not supported.
+   script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload='+name;
    script.async=true;
-   const timeout=setTimeout(()=>fail(),15000);
-   function fail(){clearTimeout(timeout);script.remove();pending=null;reject(Error('Security check could not load. Try again.'))}
+   let settled=false;
+   const timeout=setTimeout(fail,15000);
+   function finish(){if(settled)return false;settled=true;clearTimeout(timeout);delete win[name];return true}
+   function fail(){if(!finish())return;script.remove();reject(Error('Security check could not load. Try again.'))}
+   win[name]=()=>{
+    if(!win.turnstile?.render){fail();return}
+    if(!finish())return;
+    loaded=win.turnstile;
+    resolve(loaded);
+   };
    script.onerror=fail;
-   script.onload=()=>{if(win.turnstile?.ready)win.turnstile.ready(()=>{clearTimeout(timeout);resolve(win.turnstile)});else fail()};
-   doc.head.appendChild(script);
+   try{doc.head.appendChild(script)}catch{fail()}
   });
+  pending=job.catch(error=>{pending=null;throw error});
   return pending;
  };
 }
@@ -43,7 +54,7 @@ export class CaptchaGate{
     'expired-callback':()=>{if(generation===this.generation){this.reset();this.status('Security check expired. Please try again.');}},
     'error-callback':()=>{if(generation===this.generation){this.reset();this.status('Security check failed. Please try again.');}}
    });
-   if(generation===this.generation&&!this.token)this.status('Complete the security check, then continue.');
+   if(generation===this.generation){if(!this.token)this.status('Complete the security check, then continue.');}
    else{try{api.remove(this.widget)}catch{}this.widget=null}
   }catch{if(generation===this.generation){this.reset();this.status('Security check could not load. Try again. Guest play is still available.')}}
   finally{if(generation===this.generation)this.loading=false}

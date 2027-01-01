@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {CaptchaGate,captchaOptions} from '../dist/turnstile.js';
+import {CaptchaGate,captchaOptions,createTurnstileLoader} from '../dist/turnstile.js';
 let callbacks,removed=0,status='',loads=0;
 const container={hidden:true,replaceChildren(){}};
 const api={render:(el,opts)=>{callbacks=opts;return 'widget'},remove:()=>removed++};
@@ -20,3 +20,30 @@ assert.equal(gate.take(),null);await Promise.resolve();await Promise.resolve();c
 let resolve;const pendingGate=new CaptchaGate({siteKey:'test',container,status:()=>{},load:()=>new Promise(r=>resolve=r)});
 pendingGate.take();pendingGate.reset();resolve(api);await Promise.resolve();await Promise.resolve();assert.equal(pendingGate.widget,null);
 console.log('Turnstile: lazy load, one-use token, disabled config, expiration and stale callbacks verified.');
+
+let scripts=[];
+const win={};
+const doc={createElement:()=>({remove(){this.removed=true}}),head:{appendChild:s=>scripts.push(s)}};
+const loader=createTurnstileLoader(win,doc);
+const first=loader(),same=loader();
+assert.equal(first,same);
+assert.equal(scripts.length,1);
+assert.equal(scripts[0].async,true);
+assert.match(scripts[0].src,/render=explicit&onload=rpfTurnstileLoaded1$/);
+assert.equal(typeof win.rpfTurnstileLoaded1,'function');
+let resolved=false;first.then(()=>resolved=true);
+await Promise.resolve();assert.equal(resolved,false);
+win.turnstile={render(){},ready(){throw Error('async script must not call ready()')}};
+win.rpfTurnstileLoaded1();
+assert.equal(await first,win.turnstile);
+assert.equal(await loader(),win.turnstile);
+assert.equal(scripts.length,1);
+assert.equal(win.rpfTurnstileLoaded1,undefined);
+const retryWin={};scripts=[];
+const retryLoader=createTurnstileLoader(retryWin,doc);
+const failure=retryLoader();scripts[0].onerror();await assert.rejects(failure,/could not load/);
+assert.equal(scripts[0].removed,true);
+const retry=retryLoader();assert.equal(scripts.length,2);
+retryWin.turnstile={render(){}};retryWin.rpfTurnstileLoaded2();
+assert.equal(await retry,retryWin.turnstile);
+console.log('Turnstile loader: async provider callback, no ready() call, shared load, error and retry verified.');
