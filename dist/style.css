@@ -286,3 +286,16 @@ body.gameFocus{overflow:hidden;overscroll-behavior:none}
   visibility:hidden;pointer-events:none;
  }
 }
+
+/* After the Bell uses a native-resolution WebGL canvas behind the normal hit
+   surface. Neither renderer stretches the original game aspect ratio. */
+#bellQuality[hidden],#focusBellQuality[hidden]{display:none!important}
+.bell3D .screen{background:#05090c}
+.bell3D .screen canvas{position:absolute;inset:0;margin:auto;display:block;width:100%;height:100%;object-fit:contain;image-rendering:auto}
+.bell3D .screen #bellScene{z-index:0;pointer-events:none}
+.bell3D .screen #playfield{z-index:1;background:transparent;touch-action:none}
+.bell3D .screen #overlay{z-index:2}
+.bell3D .screen:after{display:none}
+@media (orientation:landscape) and (max-height:600px) and (any-pointer:coarse){
+ @supports (width:1cqw){.cabinet.focusMode.bell3D .screen canvas{width:min(100cqw,166.6667cqh);height:auto;aspect-ratio:5/3}}
+}
