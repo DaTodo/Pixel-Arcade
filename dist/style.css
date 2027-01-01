@@ -142,3 +142,22 @@ body.gameFocus{overflow:hidden;overscroll-behavior:none}
 .characterDialog::backdrop{background:#03050acb}.sheetHeader{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:12px}.sheetHeader h2{color:#f3d39a;margin:0;font-size:25px}.sheetBody{display:flex;flex-direction:column;gap:12px}.sheetBody p{margin:0;color:#bdc1ce;line-height:1.45;font-size:14px}
 @media(max-width:760px){.classSelect{padding:12px}.classGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.classCard{padding:10px}.classCard strong{font-size:18px}.classCard .classRole{font-size:12px;min-height:0}.classStats span{padding:5px}.classStats b{font-size:14px}}
 @media(max-width:480px){.classGrid{grid-template-columns:1fr}.classStats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+
+/* Dungeon inventory and accessible combat controls. */
+.depthExtra[hidden]{display:none!important}
+.depthExtra{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.depthExtra button{min-height:42px;font-size:12px;padding:6px 10px}
+.depthExtra button:disabled,.inventoryItem button:disabled,.gearSlot button:disabled{opacity:.45;cursor:not-allowed}
+.characterDialog{width:min(680px,calc(100% - 24px))}
+.sheetBody h3{font-size:16px;margin:8px 0 0;color:#f3d39a;border-bottom:1px solid #585044;padding-bottom:7px}
+.gearSlots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.gearSlot{display:flex;flex-direction:column;gap:6px;padding:10px;background:#242a36;border:1px solid #444b58;border-radius:6px;min-width:0}
+.gearSlot small,.inventoryItem small{color:#b6bccc;font-size:12px;line-height:1.4}
+.gearSlot strong,.inventoryItem strong{font-size:14px;overflow-wrap:anywhere;color:#f4dfbb}
+.inventoryList{display:grid;gap:6px}
+.inventoryItem{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#20242f;padding:10px;border:1px solid #353b48;border-radius:6px}
+.inventoryItem>div{display:flex;flex-direction:column;gap:3px;min-width:0}
+.inventoryItem button,.gearSlot button{min-height:36px;white-space:nowrap;font-size:12px;padding:6px 12px}
+.equippedLabel{color:#b6d9a1;font-size:12px;font-weight:700}
+@media(max-width:480px){.gearSlots{grid-template-columns:1fr}.gearSlot{display:flex;flex-direction:row;align-items:center;justify-content:space-between}}

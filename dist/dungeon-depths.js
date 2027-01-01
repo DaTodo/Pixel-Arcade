@@ -2,6 +2,7 @@ import {chapters} from './dungeon-chapters.js';
 import {FOV_PLANE,clamp,castRay,moveBody,lineOfSight,nextStep,cameraPoint,visibleCells,inSight,cellKey,doorHits,doorSegments} from './raycast.js';
 import {lightProfiles,lightStrength,lightColor,lightFlicker,VOID} from './dungeon-lighting.js';
 import {getClass,deriveCharacter,describeCharacter} from './dungeon-characters.js';
+import {Inventory,itemInfo,withEquipment} from './dungeon-inventory.js';
 import {stealthRules,enemyCanSee,updateAwareness} from './dungeon-stealth.js';
 export {stealthRules,enemyCanSee} from './dungeon-stealth.js';
 const W=640,H=384,VH=300,STEP=4;
@@ -229,6 +230,7 @@ function rollPanel(g,entry,y,t,side,rolling=false,initiative=false,remaining=0,s
  rect(g,x,y,230,40,rolling?'#332a2a':'#1c202d');
  if(rolling){const face=1+Math.floor(t*(remaining<.35?8:17)+(side==='FOE'?7:0))%(healSides||20);if(sneak){diceFace(g,x+13,y+20,face,color,0,.62);diceFace(g,x+35,y+20,1+Math.floor(t*(remaining<.35?6:21)+11)%20,color,0,.62)}else diceFace(g,x+23,y+20,face,color,0);label(g,healSides?'YOU · ROLLING D'+healSides:sneak?'YOU · ROLLING 2D20':side+' · ROLLING D20',x+49,y+15,color,11);label(g,initiative?'Initiative…':healSides?'Healing roll…':sneak?'Keep highest':'Attack roll…',x+49,y+30,'#b8a992',11);return}
  if(roll?.advantage){for(let i=0;i<2;i++)diceFace(g,x+13+i*22,y+20,roll.attackDice[i],roll.attackDice[i]===roll.roll?color:'#93919e',t-entry.at,.62)}else diceFace(g,x+23,y+20,roll?.roll,color,entry?t-entry.at:1);
+ if(entry?.kind==='potion'){label(g,'YOU · HEALING DRAUGHT',x+49,y+15,'#a5d9ac',11);label(g,'+'+roll.healed+' HP · no dice',x+49,y+30,'#d5d0c7',11);return}
  if(entry?.kind==='heal'){label(g,'YOU · D'+roll.sides+' HEAL',x+49,y+15,'#a5d9ac',12);label(g,roll.roll+'+'+roll.bonus+' → +'+roll.healed+' HP',x+49,y+30,'#d5d0c7',11);return}
  if(initiative&&roll){label(g,side+' · INITIATIVE',x+47,y+15,color,12);label(g,'d20 '+roll.roll+(roll.bonus>=0?'+':'')+roll.bonus+' = '+(roll.roll+roll.bonus),x+47,y+30,'#d5d0c7',12);return}
  if(!roll){label(g,side+' · D20',x+47,y+15,color,12);label(g,'No attack rolled',x+47,y+30,'#7d8494',11);return}
@@ -257,7 +259,7 @@ function hudLine(s,max){return s.length>max?s.slice(0,max-1)+'…':s}
 
 export class DungeonDepths {
  constructor(api,rng=Math.random,options={}){
-  this.api=api;this.keys=api.keys;this.rng=rng;this.template=getClass(options?.classId);this.stats={...this.template.stats};this.derived=deriveCharacter(this.template,this.stats,1);this.light=lightProfiles[typeof options==='string'?options:this.template.light]||lightProfiles.torch;this.chapter=chapters[0];this.floorIndex=0;this.score=0;
+  this.api=api;this.keys=api.keys;this.rng=rng;this.template=getClass(options?.classId);this.stats={...this.template.stats};this.inventory=new Inventory(this.template);this.derived=withEquipment(deriveCharacter(this.template,this.stats,1),this.inventory);this.light=lightProfiles[typeof options==='string'?options:this.template.light]||lightProfiles.torch;this.chapter=chapters[0];this.floorIndex=0;this.score=0;
   this.level=1;this.xp=0;this.gold=0;this.maxHp=this.derived.startingHP;this.hp=this.maxHp;this.skillUses=this.template.skill.uses;this.t=0;this.swing=0;this.cool=0;this.hitFlash=0;this.over=false;this.guard=false;this.encounter=null;this.actionHeld={};this.combatEffects=[];
   this.enterFloor(0);this.message=this.light===lightProfiles.orb?'Find the bronze sigil. Explore by orb light.':'Find the bronze sigil. Explore by torchlight.';
  }
@@ -273,9 +275,16 @@ export class DungeonDepths {
   this.torches=[];for(let y=1;y<this.map.length-1;y++)for(let x=1;x<this.map[0].length-1;x++)if(!this.map[y][x]&&this.map[y-1][x]===1&&(x*7+y*11)%5===0)this.torches.push({x:x+.5,y:y+.16,sprite:'torch'});
   this.message=f.goal;this.cool=.35;this.explore();this.notifyCharacter();
  }
- characterSheet(){return {...describeCharacter(this.template,this.stats,this.level),level:this.level,xp:this.xp,hp:this.hp,maxHp:this.maxHp,skillUses:this.skillUses}}
+ characterSheet(){return {...describeCharacter(this.template,this.stats,this.level),...this.derived,weapon:itemInfo(this.inventory.equipped.weapon,this.template).name,inventory:this.inventory.sheet(),level:this.level,xp:this.xp,hp:this.hp,maxHp:this.maxHp,skillUses:this.skillUses}}
  notifyCharacter(){this.api.character?.(this.characterSheet())}
- recalculate(){this.derived=deriveCharacter(this.template,this.stats,this.level);this.p.stealthFactor=this.derived.noise;this.notifyCharacter()}
+ recalculate(){this.derived=withEquipment(deriveCharacter(this.template,this.stats,this.level),this.inventory);this.p.stealthFactor=this.derived.noise;this.notifyCharacter()}
+ equipItem(id){if(this.over||this.encounter||!this.inventory.equip(id))return false;this.recalculate();this.message="Equipped "+itemInfo(id,this.template).name;return true}
+ unequipItem(slot){if(this.over||this.encounter||!this.inventory.unequip(slot))return false;this.recalculate();return true}
+ usePotion(){
+  if(this.over||(this.encounter&&this.encounter.phase!=="player")||this.hp>=this.maxHp||!this.inventory.consume("potion"))return false;
+  const heal=Math.min(20+this.derived.healingBonus,this.maxHp-this.hp);this.hp+=heal;this.playerRoll={kind:"potion",roll:{healed:heal},at:this.t};this.message="Healing draught · +"+heal+" HP";this.api.fx("pop");this.notifyCharacter();
+  if(this.encounter){this.guard=false;this.encounter.phase="playerResult";this.encounter.timer=combatTiming.result;}return true;
+ }
  attackTarget(){
   return this.enemies.filter(e=>e.hp>0&&e.cool<=0&&inSight(this.map,this.p,e,Math.min(this.template.reach+.01,this.light.radius),this.doors)&&Math.abs(signedAngle(Math.atan2(e.y-this.p.y,e.x-this.p.x)-this.p.angle))<.47).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0]||null;
  }
@@ -307,7 +316,7 @@ export class DungeonDepths {
   if(target.kind==='door'){o.swing=(o.axis==='x'?this.p.x<o.x:this.p.y<o.y)?1:-1;o.opening=true;this.message='The iron-bound door swings open';this.emitNoise(o,this.p.crouched?stealthRules.crouchDoorNoise:stealthRules.doorNoise);this.api.fx('pop');return true}
   this.emitNoise(o,this.p.crouched?stealthRules.crouchChestNoise:stealthRules.chestNoise);o.opened=true;o.sprite='openChest';this.gold+=o.gold;this.score+=o.gold*3;
   const heal=Math.min(o.heal+this.derived.healingBonus,this.maxHp-this.hp);this.hp+=heal;
-  this.message='Chest opened · +'+o.gold+' gold'+(heal?' · +'+heal+' HP':'');this.api.fx('pop');this.addEffect(o,'+'+o.gold+' GOLD','#f3c776');return true;
+  this.inventory.add('potion');const loot=o.loot&&this.inventory.add(o.loot)?itemInfo(o.loot,this.template).name:null;this.message='Chest · '+(loot||'Healing draught')+' · +'+o.gold+' gold'+(heal?' · +'+heal+' HP':'');this.notifyCharacter();this.api.fx('pop');this.addEffect(o,'+'+o.gold+' GOLD','#f3c776');return true;
  }
  emitNoise(at,radius){
   radius*=this.derived.noise;this.noises.push({x:at.x,y:at.y,radius});this.noiseLevel=Math.max(this.noiseLevel,clamp(radius/stealthRules.doorNoise,0,1));
@@ -329,7 +338,7 @@ export class DungeonDepths {
   e.angle=signedAngle(e.angle+clamp(delta,-2.9*dt,2.9*dt));
   if(Math.abs(delta)>.65)return;
   let vx=dx/len*Math.min(len,speed*dt),vy=dy/len*Math.min(len,speed*dt);
-  for(const other of this.enemies)if(other!==e&&distance(other,e)<.45){vx+=(e.x-other.x)*dt*.5;vy+=(e.y-other.y)*dt*.5}
+  for(const other of this.enemies)if(other!==e&&other.hp>0&&distance(other,e)<.45){vx+=(e.x-other.x)*dt*.5;vy+=(e.y-other.y)*dt*.5}
   const oldX=e.x,oldY=e.y;moveBody(this.map,e,vx,vy,.19,this.doors);
   const moved=Math.hypot(e.x-oldX,e.y-oldY);e.moving=moved>.001;e.walkPhase+=moved*3;
  }
@@ -356,26 +365,36 @@ export class DungeonDepths {
   this.moveEnemy(e,goal,dt,e.speed*.60);
  }
  addEffect(target,text,color){this.combatEffects.push({x:target.x,y:target.y,text,color,at:this.t});if(this.combatEffects.length>12)this.combatEffects.shift()}
- // Real-time movement pauses for a one-on-one encounter. The other enemies
- // wait until the duel ends; no inputs or RNG can skip an encounter phase.
+ // Combat group is fixed at initiative; nearby foes who can see the player join.
+ // Each participant takes one action per round, and dead entries are skipped.
  sneakTarget(){
   if(!this.p.crouched)return null;
   return this.enemies.filter(e=>e.hp>0&&!e.awake&&e.suspicion<stealthRules.sneakLimit&&e.cool<=0&&distance(e,this.p)<=stealthRules.reach&&!enemyCanSee(this.map,e,this.p,this.doors)&&inSight(this.map,this.p,e,stealthRules.reach+.01,this.doors)&&Math.abs(signedAngle(Math.atan2(e.y-this.p.y,e.x-this.p.x)-this.p.angle))<.47).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0]||null;
  }
+ livingFoes(c=this.encounter){return c?c.foes.filter(e=>e.hp>0):[]}
+ canStrike(e){return !!e&&e.hp>0&&distance(e,this.p)<=Math.min(this.template.reach+.01,this.light.radius)&&lineOfSight(this.map,this.p,e,this.doors)}
+ faceEnemy(e){if(!e)return;this.p.angle=Math.atan2(e.y-this.p.y,e.x-this.p.x);this.lastExplored=null;this.explore()}
+ selectTarget(e){const c=this.encounter;if(!c||c.phase!=='player'||!this.livingFoes(c).includes(e))return false;c.target=e;c.enemy=e;this.faceEnemy(e);this.message=e.name+' · '+(this.canStrike(e)?'In reach':'Out of reach · Guard or heal');return true}
+ cycleTarget(){const c=this.encounter;if(!c||c.phase!=='player')return false;const foes=this.livingFoes(c);return this.selectTarget(foes[(foes.indexOf(c.target)+1)%foes.length])}
+ alertEnemy(e){e.awake=true;e.suspicion=1;e.lastSeen={x:this.p.x,y:this.p.y};e.alertTime=stealthRules.search;e.angle=Math.atan2(this.p.y-e.y,this.p.x-e.x)}
  beginEncounter(enemy,surprise=false){
-  this.p.angle=Math.atan2(enemy.y-this.p.y,enemy.x-this.p.x);this.p.crouched=false;this.api.stance?.(false);this.stepTravel=0;this.noises=[];this.explore();
-  this.encounter={enemy,phase:surprise?'sneakRoll':'initiative',timer:surprise?combatTiming.attack:combatTiming.initiative,round:1,first:null,initiative:null,focus:false};
-  if(!surprise){enemy.awake=true;enemy.suspicion=1;enemy.lastSeen={x:this.p.x,y:this.p.y};enemy.alertTime=stealthRules.search;enemy.angle=Math.atan2(this.p.y-enemy.y,this.p.x-enemy.x)}
-  this.guard=false;this.playerRoll=null;this.enemyRoll=null;this.message=surprise?'Sneak attack · Advantage + d6':enemy.name+' · Roll initiative';this.api.fx(surprise?'shoot':'pop');
+  this.p.crouched=false;this.api.stance?.(false);this.stepTravel=0;this.noises=[];this.faceEnemy(enemy);
+  const foes=[enemy,...this.enemies.filter(e=>e!==enemy&&e.hp>0&&e.cool<=0&&distance(e,this.p)<=3.2&&lineOfSight(this.map,e,this.p,this.doors)&&(e.awake||distance(e,enemy)<=1.8))];
+  foes.slice(1).forEach(e=>this.alertEnemy(e));if(!surprise)this.alertEnemy(enemy);
+  this.encounter={enemy,target:enemy,foes,order:[],turnIndex:0,phase:surprise?'sneakRoll':'initiative',timer:surprise?combatTiming.attack:combatTiming.initiative,round:1,first:null,initiative:null,focus:false};
+  this.guard=false;this.playerRoll=null;this.enemyRoll=null;this.message=surprise?'Sneak attack · Advantage + d6':foes.length+' foe'+(foes.length===1?'':'s')+' · Roll initiative';this.api.fx(surprise?'shoot':'pop');
  }
+ endEncounter(){this.encounter=null;this.guard=false;this.enemies=this.enemies.filter(e=>e.hp>0);this.message+=' · Explore'}
+ beginPlayerTurn(){const c=this.encounter;if(!c)return;this.guard=false;c.phase='player';c.timer=0;const foes=this.livingFoes(c);const reachable=foes.filter(e=>this.canStrike(e));const target=reachable.includes(c.target)?c.target:reachable[0]||foes[0];c.target=target;c.enemy=target;this.faceEnemy(target);this.message='Your turn · Choose an action'}
  startStrike(){
   const c=this.encounter;if(!c||c.phase!=='player'||this.over)return false;
+  if(!this.canStrike(c.target)){this.message='Target out of reach · T to switch or Q to guard';return false}c.enemy=c.target;
   c.phase='playerRoll';c.timer=combatTiming.attack;this.guard=false;this.message='Your attack · Rolling d20';this.api.fx('shoot');return true;
  }
  startSkill(){
   const c=this.encounter;if(!c||c.phase!=='player'||this.over)return false;
   if(this.skillUses<=0){this.message='No ability uses left on this floor';return false}
-  const skill=this.template.skill;if(skill.heal&&this.hp===this.maxHp&&!skill.rally){this.message='Already at full health';return false}
+  const skill=this.template.skill;if(!skill.heal&&!this.canStrike(c.target)){this.message='Target out of reach';return false}c.enemy=c.target;if(skill.heal&&this.hp===this.maxHp&&!skill.rally){this.message='Already at full health';return false}
   this.skillUses--;this.guard=false;c.phase='skillRoll';c.timer=combatTiming.attack;this.message=skill.name+' · Rolling '+(skill.heal?'healing':'attack');this.notifyCharacter();this.api.fx('shoot');return true;
  }
  resolveSkill(){
@@ -391,31 +410,35 @@ export class DungeonDepths {
  down(...codes){return codes.some(c=>this.keys.has(c))}
  look(delta){if(!this.over&&!this.encounter&&Number.isFinite(delta))this.p.angle=signedAngle(this.p.angle+clamp(delta,-.6,.6))}
  startEnemyTurn(){
-  const c=this.encounter;if(distance(c.enemy,this.p)>1.4){c.phase='enemyApproach';c.timer=2.25;c.enemy.windup=0;this.message=c.enemy.name+' closes the distance';return}this.startEnemyRoll();
+  const c=this.encounter;this.faceEnemy(c.enemy);if(distance(c.enemy,this.p)>1.4||!lineOfSight(this.map,c.enemy,this.p,this.doors)){c.phase='enemyApproach';c.timer=2.25;c.enemy.windup=0;this.message=c.enemy.name+' closes the distance';return}this.startEnemyRoll();
  }
  startEnemyRoll(){const c=this.encounter;c.phase='enemyRoll';c.timer=combatTiming.attack;c.enemy.windup=1;this.message=c.enemy.name+' · Rolling d20'}
- advanceTurn(side){
-  const c=this.encounter;
-  if(side!==c.first)c.round++;
-  if(side==='player')this.startEnemyTurn();
-  else{c.phase='player';c.timer=0;this.guard=false;this.message='Your turn · Choose an action'}
+ startTurn(){const c=this.encounter;if(!c)return;if(!this.livingFoes(c).length){this.endEncounter();return}
+  const entry=c.order[c.turnIndex];if(entry.player)this.beginPlayerTurn();else{c.enemy=entry.enemy;this.startEnemyTurn()}
+ }
+ advanceTurn(){
+  const c=this.encounter;if(!this.livingFoes(c).length){this.endEncounter();return}
+  do{c.turnIndex++;if(c.turnIndex>=c.order.length){c.turnIndex=0;c.round++}}while(!c.order[c.turnIndex].player&&c.order[c.turnIndex].enemy.hp<=0);
+  this.startTurn();
  }
  updateEncounter(dt,pressed){
   const c=this.encounter,e=c.enemy;
   if(c.phase==='player'){
-   if(pressed.strike)this.startStrike();
+   if(pressed.target)this.cycleTarget();
+   else if(pressed.potion)this.usePotion();
+   else if(pressed.strike)this.startStrike();
    else if(pressed.skill)this.startSkill();
    else if(pressed.guard){this.guard=true;c.focus=true;c.phase='guardResult';c.timer=combatTiming.guard;this.message='Guard · +4 defense, next strike +2'}
    else if(pressed.retreat){
     const a=this.p.angle,old={...this.p};
     for(let i=0;i<16;i++)moveBody(this.map,this.p,-Math.cos(a)*.085,-Math.sin(a)*.085,.19,this.doors);
-    if(distance(this.p,e)>1.9&&distance(this.p,old)>.3){this.explore();e.cool=2.8;e.awake=true;e.lastSeen={x:this.p.x,y:this.p.y};e.alertTime=stealthRules.search;this.guard=false;c.phase='retreatResult';c.timer=combatTiming.retreat;this.message='You disengage from '+e.name}
+    if(this.livingFoes(c).every(foe=>distance(this.p,foe)>1.9)&&distance(this.p,old)>.3){this.explore();for(const foe of this.livingFoes(c)){foe.cool=2.8;this.alertEnemy(foe)}this.guard=false;c.phase='retreatResult';c.timer=combatTiming.retreat;this.message='You disengage from the group'}
     else{Object.assign(this.p,old);this.lastExplored=null;this.explore();this.message='No room to retreat · Choose another action'}
    }
    return;
   }
   if(c.phase==='enemyApproach'){
-   c.timer-=dt;this.moveEnemy(e,this.p,dt,2.5);
+   c.timer-=dt;this.moveEnemy(e,this.p,dt,2.5);this.faceEnemy(e);
    if(distance(e,this.p)<=1.4&&lineOfSight(this.map,e,this.p,this.doors)){this.startEnemyRoll();return}
    if(c.timer<=0){c.phase='enemyResult';c.timer=combatTiming.result;this.message='Foe cannot reach you'}
    return;
@@ -425,31 +448,33 @@ export class DungeonDepths {
    case 'sneakRoll':
     this.strike(e,0,true);e.awake=true;e.suspicion=1;e.lastSeen={x:this.p.x,y:this.p.y};e.alertTime=stealthRules.search;e.angle=Math.atan2(this.p.y-e.y,this.p.x-e.x);c.phase='sneakResult';c.timer=combatTiming.result;break;
    case 'sneakResult':
-    if(e.hp<=0){this.encounter=null;this.enemies=this.enemies.filter(o=>o.hp>0);this.message+=' · Explore'}
+    if(!this.livingFoes(c).length){this.endEncounter()}
     else{c.phase='initiative';c.timer=combatTiming.initiative;this.message='Surprise ends · Roll initiative'}
     break;
    case 'initiative':{
-    const you=die(20,this.rng),foe=die(20,this.rng),youMod=this.derived.initiative,foeMod=e.initiative||0,youTotal=you+youMod,foeTotal=foe+foeMod;c.initiative={you,foe,youMod,foeMod,youTotal,foeTotal};c.first=youTotal>=foeTotal?'player':'enemy';c.phase='initiativeResult';c.timer=combatTiming.initiativeResult;this.message=c.first==='player'?'You win initiative':'Foe wins initiative';break;
+    const you=die(20,this.rng),youMod=this.derived.initiative,youTotal=you+youMod;
+    const foes=this.livingFoes(c);const ranks=foes.map((enemy,index)=>{const roll=die(20,this.rng),bonus=enemy.initiative||0;return {enemy,roll,bonus,total:roll+bonus,index:index+1}});
+    const firstFoe=ranks[0];c.initiative={you,foe:firstFoe.roll,youMod,foeMod:firstFoe.bonus,youTotal,foeTotal:firstFoe.total};
+    c.order=[{player:true,roll:you,bonus:youMod,total:youTotal,index:0},...ranks].sort((a,b)=>b.total-a.total||a.index-b.index);
+    c.first=c.order[0].player?'player':'enemy';c.turnIndex=0;c.phase='initiativeResult';c.timer=combatTiming.initiativeResult;this.message=c.first==='player'?'You win initiative':c.order[0].enemy.name+' wins initiative';break;
    }
-   case 'initiativeResult':
-    if(c.first==='player'){c.phase='player';this.message='Your turn · Choose an action'}else this.startEnemyTurn();break;
+   case 'initiativeResult':this.startTurn();break;
    case 'playerRoll':
     this.strike(e,c.focus?2:0);c.focus=false;c.phase='playerResult';c.timer=combatTiming.result;break;
    case 'skillRoll':
     this.resolveSkill();c.phase='playerResult';c.timer=combatTiming.result;break;
    case 'playerResult':
-    if(e.hp<=0){this.encounter=null;this.guard=false;this.enemies=this.enemies.filter(o=>o.hp>0);this.message+=' · Explore';}
-    else this.advanceTurn('player');break;
-   case 'guardResult':this.advanceTurn('player');break;
+    this.advanceTurn();break;
+   case 'guardResult':this.advanceTurn();break;
    case 'enemyRoll':{
     e.windup=0;e.lunge=.3;
-    const roll=attackRoll(this.rng,e.attack,this.derived.defense+(this.guard?4:0),e.damage,1);this.enemyRoll={roll,at:this.t};
+    const roll=attackRoll(this.rng,e.attack,this.derived.defense+(this.guard?4:0),e.damage,1);this.enemyRoll={roll,at:this.t,enemy:e.name};
     if(roll.hit){this.hp-=roll.damage;this.hitFlash=.32;this.message=e.name+' hits · −'+roll.damage+' HP';this.api.fx('hit')}
     else{this.message=this.guard?'Guard deflects the attack':'Enemy misses · d20 '+roll.roll;this.addEffect(e,this.guard?'GUARDED':'MISS','#b4d4c7');this.api.fx('pop')}
     c.phase='enemyResult';c.timer=combatTiming.result;break;
    }
    case 'enemyResult':
-    if(this.hp<=0){this.finish(false);return}this.advanceTurn('enemy');break;
+    if(this.hp<=0){this.finish(false);return}this.advanceTurn();break;
    case 'retreatResult':this.encounter=null;this.guard=false;break;
   }
  }
@@ -461,11 +486,11 @@ export class DungeonDepths {
  strike(target=null,bonus=0,advantage=false,skill=null){
   this.swing=.30;
   target=target||this.attackTarget();
-  if(!target){this.message='Swing · No enemy in reach';return}
+  if(!target||target.hp<=0){this.message='Swing · No enemy in reach';return}
   const roll=attackRoll(this.rng,this.derived.attack+bonus,target.ac,skill?.sides||this.template.sides,this.derived.damage+(skill?.damage||0),advantage);this.playerRoll={roll,at:this.t};
   if(!roll.hit){this.message=(skill?skill.name+' missed · d20 ':advantage?'Sneak missed · d20 ':'d20 ')+roll.roll+(advantage||skill?'':' · Missed '+target.name);this.addEffect(target,'MISS','#bac1d2');return}
   target.hp-=roll.damage;target.hurt=.24;if(target.windup>0)target.windup=Math.min(.8,target.windup+.12);this.addEffect(target,(roll.critical?'CRIT ':'−')+roll.damage,roll.critical?'#ffda80':'#f4a69a');this.api.fx('hit');this.message=(skill?skill.name+' · d20 ':advantage?'Sneak · d20 ':'d20 ')+roll.roll+(roll.critical?' CRITICAL':' HIT')+' · '+roll.damage+' damage';
-  if(target.hp<=0){this.score+=target.score;this.gold+=target.type==='warden'?40:8;this.message=target.name+' defeated · +'+target.xp+' XP';if(target.type==='warden')this.wardenDefeated=true;this.awardXP(target.xp);this.api.fx('pop')}
+  if(target.hp<=0){this.score+=target.score;this.gold+=target.type==='warden'?40:8;this.message=target.name+' defeated · +'+target.xp+' XP';if(target.type==='warden'){this.wardenDefeated=true;this.inventory.add('ember-charm');}this.awardXP(target.xp);this.api.fx('pop')}
  }
  finish(won){
   if(this.over)return;this.over=true;this.hp=Math.max(0,this.hp);
@@ -476,12 +501,13 @@ export class DungeonDepths {
   if(this.over)return;dt=clamp(dt,0,.05);this.t+=dt;this.cool-=dt;this.noiseLevel=Math.max(0,this.noiseLevel-dt*1.35);this.p.eyeHeight+=( (this.p.crouched?.34:.5)-this.p.eyeHeight )*Math.min(1,dt*10);this.swing=Math.max(0,this.swing-dt);this.hitFlash=Math.max(0,this.hitFlash-dt);
   this.combatEffects=this.combatEffects.filter(e=>this.t-e.at<1.05);
   for(const door of this.doors)if(door.opening){door.progress=Math.min(1,door.progress+dt*1.35);this.lastExplored=null;if(door.progress>=1){door.opening=false;door.open=true;this.map[Math.floor(door.y)][Math.floor(door.x)]=0;this.lastExplored=null}}
-  const held={strike:this.down('Space','KeyZ'),guard:this.down('KeyQ'),skill:this.down('KeyF'),retreat:this.down('ArrowDown','KeyS')};
+  const held={strike:this.down('Space','KeyZ'),guard:this.down('KeyQ'),skill:this.down('KeyF'),target:this.down('KeyT'),potion:this.down('KeyH'),retreat:this.down('ArrowDown','KeyS')};
   const pressed=Object.fromEntries(Object.keys(held).map(k=>[k,held[k]&&!this.actionHeld[k]]));this.actionHeld=held;
   for(const e of this.enemies){e.hurt=Math.max(0,e.hurt-dt);e.lunge=Math.max(0,e.lunge-dt);e.moving=false}
   if(this.encounter){
    this.updateEncounter(dt,pressed);this.api.hud('HP '+Math.max(0,this.hp)+'/'+this.maxHp,'LV '+this.level+' · GOLD '+this.gold,'SCORE '+this.score);return;
   }
+  if(pressed.potion)this.usePotion();
   const turn=+this.down('ArrowRight')-+this.down('ArrowLeft');this.look(turn*2.2*dt);
   const forward=+this.down('ArrowUp','KeyW')-+this.down('ArrowDown','KeyS'),strafe=+this.down('KeyD')-+this.down('KeyA'),l=Math.hypot(forward,strafe)||1;
   const cos=Math.cos(this.p.angle),sin=Math.sin(this.p.angle),speed=(this.p.crouched?this.derived.crouchSpeed:stealthRules.walkSpeed)*dt/l,old={x:this.p.x,y:this.p.y};
@@ -506,7 +532,7 @@ export class DungeonDepths {
   for(const e of this.enemies)this.updateEnemyMovement(e,dt);
   for(const i of this.items){
    if(distance(i,this.p)>.48)continue;
-   if(i.type==='potion'){if(this.hp===this.maxHp)continue;const heal=Math.min(20+this.derived.healingBonus,this.maxHp-this.hp);this.hp+=heal;this.message='Healing draught · +'+heal+' HP'}
+   if(i.type==='potion'){this.inventory.add('potion');this.message='Healing draught added · H to drink';this.notifyCharacter()}
    if(i.type==='coins'){this.gold+=15;this.score+=50;this.message='Found 15 gold'}
    if(i.type==='sigil'){this.sigil=true;this.score+=250;this.message='Bronze sigil found · gate unlocked'}
    if(i.type==='relic'){this.relic=true;this.score+=400;this.message='Ember Seal recovered'}
@@ -527,27 +553,28 @@ export class DungeonDepths {
   renderWorld(g,this.map,this.p,entities,this.floor.theme,W,VH,this.light,this.t,this.doors);
   drawCombatEffects(g,this);
   carriedLight(g,this.light,this.t);heldWeapon(g,this.template,this.swing,this.t,this.guard);attackMotion(g,this.template,this.swing);
-  const attackable=!!this.attackTarget();
+  const attackable=this.encounter?this.canStrike(this.encounter.target):!!this.attackTarget();
   const sneak=!this.encounter&&this.sneakTarget();
   const cross=sneak?'#addcb0':attackable?'#ffcf82':'#f6dfb9';rect(g,W/2-8,VH/2,16,1,cross);rect(g,W/2,VH/2-8,1,16,cross);miniMap(g,this);
   const c=this.encounter;
   if(c){
    const phase=c.phase,initiative=phase==='initiative'||phase==='initiativeResult';
    const title=phase.startsWith('sneak')?'SNEAK ATTACK':initiative?'INITIATIVE':phase==='skillRoll'?this.template.skill.name.toUpperCase():phase==='player'?'YOUR TURN':phase.startsWith('enemy')?'ENEMY TURN':phase==='retreatResult'?'DISENGAGING':'YOUR TURN';
-   const subtitle=phase==='player'?'SPACE STRIKE  F SKILL '+this.skillUses+'  Q GUARD  BACK RETREAT':initiative?(c.initiative?'YOU '+c.initiative.youTotal+'  vs  FOE '+c.initiative.foeTotal+'  ·  '+(c.first==='player'?'YOU FIRST':'FOE FIRST'):'Rolling to determine who acts first…'):phase==='sneakRoll'?'Rolling two d20 · keep highest · bonus d6':phase==='skillRoll'?this.template.skill.description:phase.endsWith('Roll')?'Rolling d20…':this.message;
+   const subtitle=phase==='player'?'SPACE STRIKE · T TARGET · F SKILL · H POTION · Q GUARD':initiative?(c.initiative?'Initiative totals shown above · '+(c.first==='player'?'YOU FIRST':'FOE FIRST'):'Rolling to determine who acts first…'):phase==='sneakRoll'?'Rolling two d20 · keep highest · bonus d6':phase==='skillRoll'?this.template.skill.description:phase.endsWith('Roll')?'Rolling d20…':this.message;
    rect(g,104,VH-62,432,52,'#17151fee');rect(g,104,VH-62,432,2,phase.startsWith('enemy')?'#d78778':'#d5ae69');
-   label(g,title+'  ·  ROUND '+c.round,118,VH-43,'#f3d095',15);if(c.initiative)label(g,'INIT '+c.initiative.youTotal+'/'+c.initiative.foeTotal,414,VH-43,'#c1b3a2',11);label(g,hudLine(subtitle,60),118,VH-23,'#e2dccb',11);
+   label(g,title+'  ·  ROUND '+c.round,118,VH-43,'#f3d095',15);if(c.initiative)label(g,this.livingFoes(c).length+' FOES',447,VH-43,'#c1b3a2',11);label(g,hudLine(subtitle,60),118,VH-23,'#e2dccb',11);
    const max=phase==='initiative'?combatTiming.initiative:phase.endsWith('Roll')?combatTiming.attack:0;
    if(max){rect(g,118,VH-16,404,2,'#443d38');rect(g,118,VH-16,404*clamp(1-c.timer/max,0,1),2,'#edc37c')}
   }else{
    if(sneak){rect(g,142,VH-36,356,24,'#19352aef');label(g,'SPACE / STRIKE · SNEAK ATTACK',158,VH-19,'#b7e5a8',13)}
    const target=this.interactionTarget();if(!sneak&&target){rect(g,184,VH-36,272,24,'#131723e8');label(g,target.kind==='door'?'E / USE · OPEN DOOR':'E / USE · OPEN CHEST',194,VH-19,'#ffdb91',13)}
   }
-  rect(g,0,0,280,45,'#11131bd9');label(g,c?'ENCOUNTER  ·  ROUND '+c.round:this.template.name.toUpperCase()+' · CHAPTER I / '+(this.floorIndex+1),12,17,'#e6b86e',13);label(g,c?c.enemy.name+' · HP '+Math.max(0,c.enemy.hp)+'/'+c.enemy.maxHp:this.floor.name,12,36,'#f3ebdb',c?13:16);
+  rect(g,0,0,280,45,'#11131bd9');label(g,c?'ENCOUNTER  ·  ROUND '+c.round:this.template.name.toUpperCase()+' · CHAPTER I / '+(this.floorIndex+1),12,17,'#e6b86e',13);label(g,c?c.enemy.name+' #'+(c.foes.indexOf(c.enemy)+1)+' · HP '+Math.max(0,c.enemy.hp)+'/'+c.enemy.maxHp:this.floor.name,12,36,'#f3ebdb',c?13:16);
+  if(c){const rows=c.order.length?c.order:[{player:true},...c.foes.map(enemy=>({enemy}))];rect(g,0,46,280,22+rows.length*16,'#11131be8');label(g,'INITIATIVE ORDER',12,61,'#e6b86e',11);rows.forEach((entry,i)=>{const active=c.order.length&&i===c.turnIndex,dead=entry.enemy&&entry.enemy.hp<=0;const name=entry.player?'YOU':entry.enemy.name+' #'+(c.foes.indexOf(entry.enemy)+1);label(g,(active?'▶ ':'  ')+hudLine(name,23),12,78+i*16,dead?'#777986':active?'#f8d38a':'#e3dfd5',11);label(g,dead?'OUT':entry.total==null?'…':entry.roll+'+'+entry.bonus+'='+entry.total,205,78+i*16,dead?'#777986':'#d5c0a0',10)})}
   rect(g,0,VH,W,H-VH,'#141722');rect(g,0,VH,W,2,'#c49b65');label(g,hudLine(this.message,44),12,VH+20,'#f7e1b6',14);
   label(g,'HP '+Math.max(0,this.hp)+'/'+this.maxHp,12,VH+43,'#b8ddb1',14);rect(g,105,VH+32,85,10,'#383b45');rect(g,105,VH+32,85*clamp(this.hp/this.maxHp,0,1),10,'#9dbd78');
-  label(g,'LV '+this.level+' XP '+this.xp+' GOLD '+this.gold,12,VH+61,'#e7c990',13);
-  if(c){label(g,this.guard?'GUARD ACTIVE':c.focus?'FOCUSED +2':'AC '+this.derived.defense+' · ATK +'+this.derived.attack,211,VH+43,this.guard?'#d2ffb3':'#c1b2a0',11);label(g,'F: '+this.template.skill.name+' '+this.skillUses+'/'+this.template.skill.uses,211,VH+61,'#ceb4ef',10);}
+  label(g,'LV '+this.level+' GOLD '+this.gold+' H:'+this.inventory.count('potion'),12,VH+61,'#e7c990',13);
+  if(c){label(g,this.guard?'GUARD ACTIVE':c.focus?'FOCUSED +2':'AC '+this.derived.defense+' · ATK +'+this.derived.attack,211,VH+43,this.guard?'#d2ffb3':'#c1b2a0',11);label(g,'F SKILL '+this.skillUses+' · H POTION '+this.inventory.count('potion'),211,VH+61,'#ceb4ef',10);}
   else{
    const visible=this.enemies.filter(e=>inSight(this.map,this.p,e,this.light.radius,this.doors)&&lightStrength(distance(e,this.p),this.light)>.08);
    const danger=visible.reduce((max,e)=>Math.max(max,e.awake?1:e.suspicion||0),0);
@@ -572,3 +599,4 @@ export function drawDepthsArt(g,w,h){
  renderWorld(g,f.map,p,[{x:10.0,y:8.5,sprite:'warden',type:'warden',hp:35,maxHp:35},{x:11.8,y:7.1,sprite:'relic'},{x:9.5,y:7.1,sprite:'torch'},{x:9.5,y:9.3,sprite:'torch'},{x:12.5,y:11.5,sprite:'gate'}],'ember',W,H,lightProfiles.torch,0);
  carriedLight(g,lightProfiles.torch,0,H);sword(g,0,0,H);rect(g,0,0,W,28,'#11131bd9');label(g,'CHAPTER I  ·  THE EMBER SEAL',12,20,'#f5d3a1',16);g.restore();
 }
+

@@ -33,7 +33,7 @@ assert(d.wardenDefeated);assert(d.xp>0);
 d.enemies=[];Object.assign(d.p,d.exit);d.update(0);assert(!finished,'Relic needed for victory');
 Object.assign(d.p,d.items.find(i=>i.type==='relic'));d.update(0);assert(d.relic);
 Object.assign(d.p,d.exit);d.update(0);assert(finished.result.won);assert(d.score>1000);
-const healer=new DungeonDepths(api,()=>.75);healer.enemies=[];healer.hp=9;Object.assign(healer.p,healer.items.find(i=>i.type==='potion'));healer.update(0);assert.equal(healer.hp,29);assert(!healer.items.some(i=>i.taken));
+const healer=new DungeonDepths(api,()=>.75);healer.enemies=[];healer.hp=9;Object.assign(healer.p,healer.items.find(i=>i.type==='potion'));healer.update(0);assert.equal(healer.hp,9);assert.equal(healer.inventory.count("potion"),2);assert(healer.usePotion());assert.equal(healer.hp,29);assert(!healer.items.some(i=>i.taken));
 healer.finish(false);assert(!finished.result.won);
 console.log('Dungeon Depths: ray intersections, solid walls, reachable original maps, d20 rules, player movement, sigil, chapter transition, boss combat, healing and victory/death verified.');
 
@@ -43,7 +43,7 @@ const controls=new Set();let victory=null;
 const run=new DungeonDepths({keys:controls,fx(){},hud(){},finish(score,result){victory=result},chapter(){}},()=>.66);
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 for(let i=0;i<24000&&!victory;i++){
- controls.clear();if(run.encounter){if(run.encounter.phase==='player'&&!run.actionHeld.strike)controls.add('Space');run.update(1/30);continue}
+ controls.clear();if(run.hp<run.maxHp-17&&run.inventory.count('potion'))run.usePotion();if(run.encounter){if(run.encounter.phase==='player'){if(!run.canStrike(run.encounter.target))controls.add('KeyQ');else if(!run.actionHeld.strike)controls.add('Space')}run.update(1/30);continue}
  const near=run.enemies.filter(e=>lineOfSight(run.map,run.p,e,run.doors)&&gap(e,run.p)<1.56).sort((a,b)=>gap(a,run.p)-gap(b,run.p))[0];
  const potion=run.hp<run.maxHp-18&&run.items.find(o=>o.type==='potion');
  const target=near||potion||(run.floorIndex===0&&!run.sigil?run.items.find(o=>o.type==='sigil'):run.floorIndex===1&&!run.relic?run.items.find(o=>o.type==='relic'):run.floorIndex===1&&!run.wardenDefeated?run.enemies.find(o=>o.type==='warden'):run.exit);
@@ -209,10 +209,12 @@ for(const template of characterClasses){
  const hero=new DungeonDepths({keys:input,fx(){},hud(){},finish(score,r){result=r},chapter(){}},()=>.66,{classId:template.id});
  for(let i=0;i<24000&&!result;i++){
   input.clear();
+  if(hero.hp<=hero.maxHp-18&&hero.inventory.count('potion'))hero.usePotion();
+  if(!hero.encounter){for(const [id] of hero.inventory.items)if(id==='tempered-weapon'||id==='field-armor'||id==='iron-armor'||id==='swift-charm')hero.equipItem(id)}
   if(hero.encounter){
    if(hero.encounter.phase==='player'){
     const wantSkill=hero.skillUses>0&&(!template.skill.heal||hero.hp<=hero.maxHp-10);
-    if(wantSkill&&!hero.actionHeld.skill)input.add('KeyF');else if(!hero.actionHeld.strike)input.add('Space');
+    if(!hero.canStrike(hero.encounter.target)&&!template.skill.heal)input.add('KeyQ');else if(wantSkill&&!hero.actionHeld.skill)input.add('KeyF');else if(!hero.actionHeld.strike)input.add('Space');
    }
    hero.update(1/30);continue;
   }
@@ -227,3 +229,40 @@ for(const template of characterClasses){
  assert(result?.won,template.name+' must be able to finish Chapter I');
  console.log(template.name+' campaign complete.');
 }
+
+
+// Inventory: item ownership, real stat modifiers, replacement rather than
+// stacking armor, one-time loot, and turn-costed potions.
+const equipped=new DungeonDepths(api,()=>.65,{classId:'rogue'});
+const original={...equipped.derived};
+assert.equal(equipped.inventory.count('potion'),1);
+assert(!equipped.equipItem('iron-armor'),'Cannot equip gear not owned');
+for(const id of ['field-armor','iron-armor','tempered-weapon','swift-charm','ember-charm'])assert(equipped.inventory.add(id));
+assert(!equipped.inventory.add('field-armor'),'Unique gear does not duplicate');
+assert(equipped.equipItem('field-armor'));assert.equal(equipped.derived.defense,original.defense+1);
+assert(equipped.equipItem('iron-armor'));assert.equal(equipped.derived.defense,original.defense+2);assert(equipped.derived.noise>original.noise);
+assert(equipped.equipItem('tempered-weapon'));assert.equal(equipped.derived.attack,original.attack+1);assert.equal(equipped.derived.damage,original.damage+1);
+assert(equipped.equipItem('swift-charm'));assert.equal(equipped.derived.initiative,original.initiative+2);
+assert(equipped.equipItem('ember-charm'));assert.equal(equipped.derived.healingBonus,original.healingBonus+4);assert.equal(equipped.derived.initiative,original.initiative);
+assert(equipped.unequipItem('trinket'));assert.equal(equipped.derived.healingBonus,original.healingBonus);
+equipped.enterFloor(1);assert.equal(equipped.characterSheet().inventory.equipped.armor,'iron-armor');assert.equal(equipped.derived.attack,original.attack+1);
+const {game:drink,e:drinkFoe}=duel();advance(drink,'player');assert(!drink.usePotion(),'Never waste potion at full health');drink.hp-=25;assert(drink.usePotion());assert.equal(drink.hp,drink.maxHp-5);assert.equal(drink.inventory.count('potion'),0);assert.equal(drink.encounter.phase,'playerResult');assert(!drink.usePotion());assert(!drink.equipItem('starter-weapon'),'No equipment swapping during combat');advance(drink,'enemyResult');assert(drink.enemyRoll);
+assert(room.inventory.count(chest.loot)===1&&room.inventory.count('potion')===2,'Opening chest deposits gear and draught');
+
+// Multi-enemy encounter: the order has one entry per living participant.
+const multiKeys=new Set();const initDice=[.5,.9,.25,.99];const multi=new DungeonDepths({keys:multiKeys,fx(){},hud(){},finish(){}},()=>initDice.shift()??.65);
+const [a,b,far]=multi.enemies;Object.assign(a,{x:multi.p.x+1,y:multi.p.y,awake:true,hp:100,maxHp:100,cool:0});Object.assign(b,{x:multi.p.x,y:multi.p.y+1,awake:true,hp:100,maxHp:100,cool:0});Object.assign(far,{x:12.5,y:10.5,awake:true,cool:0});multi.enemies=[a,b,far];
+multi.beginEncounter(a);assert.equal(multi.livingFoes().length,2);advance(multi,'initiativeResult');
+assert.equal(multi.encounter.order.length,3);assert.equal(multi.encounter.order[0].enemy,a);assert(multi.encounter.order[1].player);assert.equal(multi.encounter.order[2].enemy,b);
+advance(multi,'enemyResult');assert.equal(multi.encounter.enemy,a);advance(multi,'player');assert.equal(multi.encounter.round,1);
+assert(multi.cycleTarget());assert.equal(multi.encounter.target,b);assert(multi.startStrike());advance(multi,'playerResult');assert(b.hp<100);assert.equal(a.hp,100);
+advance(multi,'enemyResult');assert.equal(multi.encounter.enemy,b);advance(multi,'enemyRoll');assert.equal(multi.encounter.enemy,a);assert.equal(multi.encounter.round,2);advance(multi,'player');
+b.hp=1;assert(multi.selectTarget(b));assert(multi.startStrike());advance(multi,'playerResult');assert(b.hp<=0);assert.equal(multi.livingFoes().length,1);advance(multi,'enemyRoll');assert.equal(multi.encounter.enemy,a,'Dead enemy skipped');advance(multi,'player');assert.equal(multi.encounter.target,a);
+a.hp=1;assert(multi.startStrike());advance(multi,'playerResult');for(let i=0;i<25;i++)multi.update(.05);assert(!multi.encounter);assert.deepEqual(multi.enemies,[far]);
+const guards=new DungeonDepths(api,()=>.65);const [g1,g2]=guards.enemies;Object.assign(g1,{x:guards.p.x+1,y:guards.p.y,awake:true,cool:0,hp:100,maxHp:100});Object.assign(g2,{x:guards.p.x,y:guards.p.y+1,awake:true,cool:0,hp:100,maxHp:100});guards.enemies=[g1,g2];guards.beginEncounter(g1);advance(guards,'player');keys.add('KeyQ');guards.update(.05);keys.clear();advance(guards,'enemyResult');assert.equal(guards.enemyRoll.roll.armor,guards.derived.defense+4);const firstActor=guards.encounter.enemy;advance(guards,'enemyRoll');assert.notEqual(guards.encounter.enemy,firstActor);advance(guards,'enemyResult');assert.equal(guards.enemyRoll.roll.armor,guards.derived.defense+4);advance(guards,'player');assert(!guards.guard);
+console.log('Inventory ownership, loot, equipment modifiers, potion turn cost, multi-enemy initiative, targeting, round wrap, dead participant skipping, group guard and encounter termination verified.');
+// Surprise kill must still roll initiative against the surviving group.
+const ambush=new DungeonDepths(api,()=>.999);const [s1,s2]=ambush.enemies;Object.assign(s1,{x:ambush.p.x+1,y:ambush.p.y,awake:false,cool:0,hp:1,maxHp:1});Object.assign(s2,{x:ambush.p.x,y:ambush.p.y+1,awake:true,cool:0,hp:100,maxHp:100});ambush.enemies=[s1,s2];ambush.beginEncounter(s1,true);advance(ambush,'initiativeResult');assert(s1.hp<=0);assert.equal(ambush.encounter.order.length,2);assert(ambush.encounter.order.some(entry=>entry.enemy===s2));
+const canvasGradient={addColorStop(){}};const canvasStub=new Proxy({createLinearGradient(){return canvasGradient},createRadialGradient(){return canvasGradient}},{get(t,p){return t[p]??(()=>{})}});
+ambush.draw(canvasStub);advance(ambush,'player');ambush.hp-=10;assert(ambush.usePotion());ambush.draw(canvasStub);guards.draw(canvasStub);
+console.log('Surprise kill with surviving foes and multi-enemy/potion HUD render paths verified.');
