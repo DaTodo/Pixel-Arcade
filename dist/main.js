@@ -1,4 +1,5 @@
 import {W,H,games,drawArt} from './games.js';
+import {ageEligibility,guestBlocked,blockGuestSignup} from './age-screen.js';
 import {connectCloud,ArcadeCloud,cloudConfigured} from './cloud.js';
 const $=id=>document.getElementById(id), keys=new Set(), canvas=$('playfield'), ctx=canvas.getContext('2d');
 ctx.imageSmoothingEnabled=false;
@@ -85,6 +86,39 @@ function clearPasswordMismatch(){
 }
 $('password').addEventListener('input',clearPasswordMismatch);
 $('confirmPassword').addEventListener('input',clearPasswordMismatch);
+let ageTicket=null,ageTicketUntil=0,ageRequest=0;
+const ageMonths=['January','February','March','April','May','June','July','August','September','October','November','December'];
+for(const [i,name] of ageMonths.entries())$('birthMonth').add(new Option(name,String(i+1)));
+const currentYear=new Date().getUTCFullYear();
+for(let year=currentYear;year>=currentYear-130;year--)$('birthYear').add(new Option(String(year),String(year)));
+function clearBirth(){ $('birthMonth').value='';$('birthYear').value=''; }
+function showAgeStep(){
+ ageTicket=null;ageTicketUntil=0;clearBirth();
+ $('email').value='';$('password').value='';$('confirmPassword').value='';hidePasswords();
+ const blocked=guestBlocked();
+ $('authForm').hidden=true;$('ageForm').hidden=blocked;$('ageGuest').hidden=!blocked;
+ $('ageStatus').textContent='';$('ageSubmit').disabled=false;
+}
+$('ageForm').onsubmit=async e=>{
+ e.preventDefault();if(!cloud||authMode!=='signup'||$('ageSubmit').disabled)return;
+ if(guestBlocked()){showAgeStep();return}
+ const month=Number($('birthMonth').value),year=Number($('birthYear').value);
+ const result=ageEligibility(month,year);
+ if(result==='invalid'){$('ageStatus').textContent='Please select a valid birth month and year.';return}
+ if(result==='guest'){blockGuestSignup();showAgeStep();return}
+ const request=++ageRequest;
+ $('ageSubmit').disabled=true;$('ageStatus').textContent='Checking…';
+ clearBirth();
+ try{
+  const ticket=await cloud.rpc('arcade_signup_ticket',{p_birth_month:month,p_birth_year:year});
+  if(request!==ageRequest||authMode!=='signup')return;
+  if(!ticket){blockGuestSignup();showAgeStep();return}
+  ageTicket=ticket;ageTicketUntil=Date.now()+14*60*1000;
+  $('ageForm').hidden=true;$('ageGuest').hidden=true;$('authForm').hidden=false;
+  $('email').focus();
+ }catch(e){if(request===ageRequest)$('ageStatus').textContent='Account registration is temporarily unavailable. Please try again or continue as a guest.'}
+ finally{if(request===ageRequest)$('ageSubmit').disabled=false}
+};
 function selectAuth(mode){
  authMode=mode;const signup=mode==='signup';
  $('loginTab').classList.toggle('activeTab',!signup);$('signupTab').classList.toggle('activeTab',signup);
@@ -94,6 +128,10 @@ function selectAuth(mode){
  $('confirmPassword').disabled=!signup;$('confirmPassword').required=signup;
  $('confirmPassword').value='';clearPasswordMismatch();hidePasswords();
  $('authStatus').textContent='';$('resetButton').hidden=signup;
+ ++ageRequest;ageTicket=null;ageTicketUntil=0;clearBirth();$('ageStatus').textContent='';$('ageSubmit').disabled=false;
+ $('ageForm').hidden=true;$('ageGuest').hidden=true;$('authForm').hidden=false;
+ $('password').value='';
+ if(signup)showAgeStep();
 }
 $('personalTab').onclick=()=>showTab('personal');$('communityTab').onclick=()=>showTab('community');
 for(let g of games){let o=document.createElement('option');o.value=g.id;o.textContent=g.title;$('boardGame').append(o)}
@@ -102,6 +140,7 @@ const redirectUrl=()=>location.origin+location.pathname;
 $('authForm').onsubmit=async e=>{
  e.preventDefault();if(!cloud||$('authSubmit').disabled)return;
  const email=$('email').value.trim(),password=$('password').value,signup=authMode==='signup';
+ if(signup&&(!ageTicket||Date.now()>=ageTicketUntil||guestBlocked())){showAgeStep();return}
  clearPasswordMismatch();
  if(signup&&password!==$('confirmPassword').value){
   $('confirmPassword').setAttribute('aria-invalid','true');
@@ -112,11 +151,12 @@ $('authForm').onsubmit=async e=>{
  for(const control of controls)control.disabled=true;
  $('authStatus').textContent='Connecting…';
  try{
-  const result=signup?await cloud.client.auth.signUp({email,password,options:{emailRedirectTo:redirectUrl()}}):await cloud.client.auth.signInWithPassword({email,password});
+  const result=signup?await cloud.client.auth.signUp({email,password,options:{emailRedirectTo:redirectUrl(),data:{arcade_age_ticket:ageTicket}}}):await cloud.client.auth.signInWithPassword({email,password});
   if(result.error)throw result.error;
+  if(signup)selectAuth('login');
   $('password').value='';$('confirmPassword').value='';hidePasswords();
   $('authStatus').textContent=result.data.session?'Signed in.':'Check your email to confirm your account, then return to sign in.';
- }catch(e){$('authStatus').textContent=e.message}finally{for(const control of controls)control.disabled=false}
+ }catch(e){if(signup){showAgeStep();$('ageStatus').textContent='Account registration did not complete. Check your details and complete the eligibility step again.';$('authStatus').textContent=e.message}else $('authStatus').textContent=e.message}finally{for(const control of controls)control.disabled=false}
 };
 $('resetButton').onclick=async()=>{let email=$('email').value.trim();if(!$('email').checkValidity()||!email){$('authStatus').textContent='Enter your email address first.';return}try{let {error}=await cloud.client.auth.resetPasswordForEmail(email,{redirectTo:redirectUrl()});if(error)throw error;$('authStatus').textContent='If that account exists, check your email for a reset link.'}catch(e){$('authStatus').textContent=e.message}};
 $('profileForm').onsubmit=async e=>{e.preventDefault();if(!cloud)return;try{await cloud.setName($('playerName').value.trim());$('profileStatus').textContent='Player name saved.'}catch(e){$('profileStatus').textContent=e.message}};

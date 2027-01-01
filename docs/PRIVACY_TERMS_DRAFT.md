@@ -1,6 +1,6 @@
 # RetroPlayForge — privacy notice and terms (working draft, not for publication)
 
-Review the actual data practices, owner/operator identity, contact email, phone and mailing address, retention timeframes, and children's consent workflow with qualified counsel before publishing. Do not use this draft as a claim of compliance. Owner preference: accounts eventually available at all ages, including with a verified parental-consent process as appropriate.
+Review the actual data practices, owner/operator identity, contact email, phone and mailing address, retention timeframes, and children's consent workflow with qualified counsel before publishing. Do not use this draft as a claim of compliance. Owner decision: neutral age screening for new accounts; guests may play without accounts; no parental accounts or verified parental-consent workflow at this time. Proposed monitored contact: support@retroplayforge.com (confirm mailbox before publication).
 
 ## Draft privacy notice
 
@@ -12,7 +12,7 @@ We use the data to provide gameplay, authenticate players, save scores and progr
 
 **Retention and deletion:** the current database has no automated deletion schedule for unused/expired runs or inactive accounts. Self-service deletion is designed to remove the online account, profile, scores and derived progression through cascading database deletion; device-local scores and preferences remain unless the browser's site data is cleared. The Auth account deletion process does not necessarily erase service-provider logs/backups immediately. Before publication set and implement specific retention timeframes for each category and confirm provider retention policies. Provide a monitored privacy contact for access/deletion requests, parents' requests, and administrator accounts that cannot self-delete.
 
-**Children:** the owner wants children to be able to participate. Do not collect personal information from children under 13 where COPPA requires parental consent until a verified consent workflow and appropriate direct notices are implemented. The site does not yet implement such a workflow. Determine whether the service is general audience, mixed audience or directed primarily to children, and implement the applicable signup/guest experience, parental review and revocation, retention/deletion policy, disclosure controls, and written security program. Avoid behavioral advertising and unnecessary identifiers. Do not publish a promise that consent has been completed or that guest functionality is automatically exempt.
+**Children:** the owner wants children to be able to participate as guests. New registration begins with a neutral birth-month/year screen. Birth dates are not stored in arcade tables; eligible submissions are checked transiently by the backend, which issues a short-lived single-use signup ticket. Guests identified by the screen are directed to local play; a temporary device-local eligibility flag discourages immediate retries. Verify the Auth hook is enabled, and review infrastructure logging and guest data collection. Do not collect personal information from children under 13 where COPPA requires parental consent until a verified consent workflow and appropriate direct notices are implemented. The site does not yet implement such a workflow. Determine whether the service is general audience, mixed audience or directed primarily to children, and implement the applicable signup/guest experience, parental review and revocation, retention/deletion policy, disclosure controls, and written security program. Avoid behavioral advertising and unnecessary identifiers. Do not publish a promise that consent has been completed or that guest functionality is automatically exempt.
 
 ## Draft terms of service
 
@@ -21,7 +21,7 @@ RetroPlayForge offers casual browser games. Accounts are optional for guest play
 ## Review checklist
 
 - Confirm public contact details and the responsible operator.
-- Decide age-screening and implement legally appropriate verified consent for children; include parent notice, access, deletion, and revocation.
+- Verify the neutral age-screening flow and Auth hook; assess applicability of COPPA and guest data practices. Do not introduce under-13 accounts without the required consent and notices.
 - Review existing child accounts if actual knowledge exists; do not simply treat an email checkbox as verifiable consent.
 - Set data retention periods and implement cleanup for logs, closed runs and inactive data where appropriate.
 - Document security program and vendor/relevant disclosure review.

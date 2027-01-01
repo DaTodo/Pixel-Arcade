@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {ageEligibility,guestBlocked,blockGuestSignup} from '../dist/age-screen.js';
+const now=new Date('2026-12-31T12:00:00Z');
+assert.equal(ageEligibility(11,2013,now),'eligible');
+assert.equal(ageEligibility(12,2013,now),'guest');
+assert.equal(ageEligibility(1,2014,now),'guest');
+assert.equal(ageEligibility(12,2026,now),'guest');
+assert.equal(ageEligibility(1,2027,now),'invalid');
+assert.equal(ageEligibility(0,2010,now),'invalid');
+assert.equal(ageEligibility(1,1800,now),'invalid');
+assert.equal(ageEligibility(12,2013,new Date('2027-01-01T00:00:00Z')),'eligible');
+assert.equal(guestBlocked(1000),false);
+blockGuestSignup(1000);
+assert.equal(guestBlocked(2000),true);
+assert.equal(guestBlocked(1000+86400000),false);
+console.log('Age screening tests passed');
