@@ -1,14 +1,15 @@
 import {W,H,games,drawArt} from './games.js';
 import {characterClasses,getClass,describeCharacter,attributes,attributeNames} from './dungeon-characters.js';
-import {GameInput,directionsAt} from './game-input.js';
+import {GameInput,stickVector} from './game-input.js';
 import {gamePath} from './game-pages.js';
 import {ageEligibility,guestBlocked,blockGuestSignup} from './age-screen.js';
 import {CaptchaGate,createTurnstileLoader,captchaOptions} from './turnstile.js';
 import {turnstileSiteKey} from './turnstile-config.js';
 import {connectCloud,ArcadeCloud,cloudConfigured} from './cloud.js';
 const $=id=>document.getElementById(id), canvas=$('playfield'), ctx=canvas.getContext('2d');
-const input=new GameInput(held=>{for(const b of document.querySelectorAll('[data-key]'))b.classList.toggle('held',held.has(b.dataset.key))});
+const input=new GameInput(held=>{for(const b of document.querySelectorAll('[data-key]'))b.classList.toggle('held',held.has(b.dataset.key));if(input.stickId===null&&stickOrigin)resetStick()});
 const keys=input.keys;
+let stickOrigin=null;
 ctx.imageSmoothingEnabled=false;
 let active=null,model=null,mode='idle',last=performance.now(),sound=false,audio=null,upgradePending=false;
 let cloudQueue=Promise.resolve(),runEpoch=0,localRunNotice='',selectedClass='warrior',sheetMode=null;
@@ -209,9 +210,9 @@ $('recoveryForm').onsubmit=async e=>{e.preventDefault();try{let {error}=await cl
 async function initCloud(){if(!cloudConfigured){renderAccount();return}try{const client=await connectCloud();cloud=new ArcadeCloud(client,renderAccount);cloudReady=true;client.auth.onAuthStateChange((event,session)=>{if(event==='PASSWORD_RECOVERY'){recovery=true;view('account')}setTimeout(()=>cloud.sync(session),0)});const {data,error}=await client.auth.getSession();if(error)throw error;await cloud.sync(data.session)}catch(e){cloudReady=false;$('cloudStatus').textContent='Online account service is unavailable. Guest play still works.';renderAccount()}}
 
 function view(name){if(document.body.dataset.gamePage&&name!=='game'){location.assign('/'+(name==='library'?'':'#'+name));return}if(name!=='account')authCaptcha.reset();if(active&&model)record(model.score);if(name!=='game'){runEpoch++;mode='idle';input.clear();cloudRun=null;model=null;active=null;upgradePending=false;if(isFocused())void exitGameView()}for(let id of ['library','scores','game','account'])$(id).hidden=id!==name;document.querySelectorAll('.navlink').forEach(b=>b.classList.toggle('active',b.dataset.view===name));if(name==='library')renderLibrary();if(name==='scores')renderScores();if(name==='account')renderAccount();window.scrollTo({top:0,behavior:'instant'})}
-function overlay(label,title,description,button,fn){lookPointer=null;$('overlay').hidden=false;$('overLabel').textContent=label;$('overTitle').textContent=title;$('overText').textContent=description;$('upgradeChoices').replaceChildren();$('overButton').hidden=!button;$('overButton').textContent=button||'';$('overButton').onclick=fn||null}
-function hideOverlay(){$('overlay').hidden=true}
-function api(){return {keys,fx:tone,stance:active=>{$('gameCrouch').setAttribute('aria-pressed',String(active));$('gameCrouch').textContent=active?'STAND':'CROUCH'},hud:(a,b,c)=>{$('stat1').textContent=a;$('stat2').textContent=b;$('stat3').textContent=c;record(model?.score||0)},finish:(score,result={})=>{record(score);mode='over';input.clear();const id=active.id,epoch=runEpoch,run=cloudRun,client=cloud;cloudRun=null;const summary='Personal best: '+best(id).toLocaleString();overlay(result.won?'CHAPTER COMPLETE':'GAME OVER',result.title||'Score: '+score.toLocaleString(),(result.description?result.description+' · ':'')+summary+(run?' · Saving cloud score…':localRunNotice?' · '+localRunNotice:''),'Play again',start);if(run)queueCloud(()=>client.finish(run,score)).then(()=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent=summary+' · Cloud score saved.'}).catch(e=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent='Local best saved. Online score not saved: '+e.message})},chapter:(label,title,description)=>{if(mode!=='running')return;mode='story';input.clear();overlay(label,title,description,'Continue',()=>{if(mode==='story'){mode='running';hideOverlay()}})},upgrade:choices=>{if(mode==='over')return;mode='upgrade';upgradePending=true;input.clear();overlay('LEVEL UP','Choose an upgrade','Select one ability to continue.',null);for(let c of choices){let b=document.createElement('button');b.className='upgrade';b.textContent=c.name;b.onclick=()=>{if(!upgradePending)return;c.apply();upgradePending=false;mode='running';hideOverlay()};$('upgradeChoices').appendChild(b)}}}}
+function overlay(label,title,description,button,fn){lookPointer=null;$('overlay').hidden=false;$('cabinet').classList.add('overlaid');$('overLabel').textContent=label;$('overTitle').textContent=title;$('overText').textContent=description;$('upgradeChoices').replaceChildren();$('overButton').hidden=!button;$('overButton').textContent=button||'';$('overButton').onclick=fn||null}
+function hideOverlay(){$('overlay').hidden=true;$('cabinet').classList.remove('overlaid')}
+function api(){return {keys,stick:input.stick,fx:tone,stance:active=>{$('gameCrouch').setAttribute('aria-pressed',String(active));$('gameCrouch').textContent=active?'STAND':'CROUCH'},hud:(a,b,c)=>{$('stat1').textContent=a;$('stat2').textContent=b;$('stat3').textContent=c;record(model?.score||0)},finish:(score,result={})=>{record(score);mode='over';input.clear();const id=active.id,epoch=runEpoch,run=cloudRun,client=cloud;cloudRun=null;const summary='Personal best: '+best(id).toLocaleString();overlay(result.won?'CHAPTER COMPLETE':'GAME OVER',result.title||'Score: '+score.toLocaleString(),(result.description?result.description+' · ':'')+summary+(run?' · Saving cloud score…':localRunNotice?' · '+localRunNotice:''),'Play again',start);if(run)queueCloud(()=>client.finish(run,score)).then(()=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent=summary+' · Cloud score saved.'}).catch(e=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent='Local best saved. Online score not saved: '+e.message})},chapter:(label,title,description)=>{if(mode!=='running')return;mode='story';input.clear();overlay(label,title,description,'Continue',()=>{if(mode==='story'){mode='running';hideOverlay()}})},upgrade:choices=>{if(mode==='over')return;mode='upgrade';upgradePending=true;input.clear();overlay('LEVEL UP','Choose an upgrade','Select one ability to continue.',null);for(let c of choices){let b=document.createElement('button');b.className='upgrade';b.textContent=c.name;b.onclick=()=>{if(!upgradePending)return;c.apply();upgradePending=false;mode='running';hideOverlay()};$('upgradeChoices').appendChild(b)}}}}
 const signed=n=>n>=0?'+'+n:String(n);
 function statGrid(character){
  return '<div class="classStats">'+attributes.map(stat=>'<span class="'+(stat===getClass(character.id).primary?'statPrimary':'')+'" title="'+attributeNames[stat]+'"><small>'+stat+'</small><b>'+character.stats[stat]+' <small>('+signed(character.modifiers[stat])+')</small></b></span>').join('')+'</div>';
@@ -227,7 +228,7 @@ function renderClassChoice(id){
  $('beginChapter').textContent='Begin Chapter I as '+c.name;
 }
 async function showClassSelection(){
- if(isFocused())await exitGameView();
+ $('cabinet').hidden=true;if(isFocused())await exitGameView();
  if(active?.id!=='depths')return;
  runEpoch++;cloudRun=null;model=null;input.clear();mode='classSelect';$('cabinet').hidden=true;$('gameButtons').hidden=true;$('classSelect').hidden=false;
  const grid=$('classGrid');grid.replaceChildren();
@@ -284,6 +285,7 @@ function playRun(run,notice=''){
 async function start(confirmed=false){
  if(!active||mode==='starting')return;
  if(active.id==='depths'){if(confirmed!==true){await showClassSelection();return}if(mode!=='classSelect')return;$('classSelect').hidden=true;$('cabinet').hidden=false;$('gameButtons').hidden=false;}
+ followOrientation();
  if(sound){try{audio ||=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}}
  const game=active,epoch=++runEpoch,client=cloud,owner=client?.user?.id;
  input.clear();upgradePending=false;cloudRun=null;model=null;
@@ -306,12 +308,16 @@ async function start(confirmed=false){
   overlay('LOCAL PLAY','Online score unavailable',e.message+' You can still play and save your device best.','Play locally',()=>{if(runEpoch===epoch&&active===game&&mode==='localReady')playRun(null,'Local run only.')});
  }
 }
-function launch(id){let picked=games.find(g=>g.id===id);if(!picked)return;runEpoch++;cloudRun=null;view('game');active=picked;input.clear();model=null;mode='ready';$('classSelect').hidden=true;$('cabinet').hidden=false;$('gameButtons').hidden=false;$('characterSheet').hidden=picked.id!=='depths';$('focusSheet').hidden=picked.id!=='depths';$('gameUse').disabled=false;$('gameAction').disabled=false;$('gameGuard').disabled=false;$('gameCrouch').disabled=false;$('gameEndTurn').hidden=true;$('gameDisengage').hidden=true;$('gameUse').textContent='USE';$('depthExtra').hidden=picked.id!=='depths';$('gameTitle').textContent=active.title;$('gameSubtitle').textContent=active.genre;$('instructions').innerHTML=active.keys;$('cabinet').classList.toggle('firstPerson',!!active.firstPerson);$('cabinet').classList.toggle('oneButton',active.id==='sky');$('cabinet').classList.toggle('movementOnly',active.id==='coop'||active.id==='survive');$('gameCrouch').setAttribute('aria-pressed','false');$('gameCrouch').textContent='CROUCH';const action=$('gameAction'),actionLabel=active.id==='sky'?'BOOST':active.id==='star'?'FIRE':active.firstPerson?'STRIKE':'SWORD';action.textContent=actionLabel;action.setAttribute('aria-label',actionLabel);$('focusTitle').textContent=active.title;$('touchHint').textContent=active.firstPerson?'Tap CROUCH to move quietly, watch enemy suspicion, then STRIKE when SNEAK ATTACK appears. On your turn use the pad to move within your budget, take one action, then tap End turn. Disengage after moving away. USE for doors/chests. Drag to look.':active.id==='sky'?'Tap the playfield or BOOST to fly.':active.id==='survive'||active.id==='coop'?'Tap or slide the pad to move in eight directions.':'Slide the pad to move; hold '+actionLabel+' with your other thumb.';$('stat1').textContent='SCORE 0';$('stat2').textContent='READY';$('stat3').textContent='';$('best').textContent='BEST '+best(id);setPauseLabel('Pause');drawArt(ctx,id,W,H);if(active.id==='depths')void showClassSelection();else overlay(active.genre,active.title,active.help,'Start game',start)}
+function launch(id){let picked=games.find(g=>g.id===id);if(!picked)return;runEpoch++;cloudRun=null;view('game');active=picked;input.clear();model=null;mode='ready';$('classSelect').hidden=true;$('cabinet').hidden=false;$('gameButtons').hidden=false;$('characterSheet').hidden=picked.id!=='depths';$('focusSheet').hidden=picked.id!=='depths';$('gameUse').disabled=false;$('gameAction').disabled=false;$('gameGuard').disabled=false;$('gameCrouch').disabled=false;$('gameEndTurn').hidden=true;$('gameDisengage').hidden=true;$('gameUse').textContent='USE';$('depthExtra').hidden=picked.id!=='depths';$('gameTitle').textContent=active.title;$('gameSubtitle').textContent=active.genre;$('instructions').innerHTML=active.keys;$('cabinet').classList.toggle('firstPerson',!!active.firstPerson);$('cabinet').classList.toggle('oneButton',active.id==='sky');$('cabinet').classList.toggle('movementOnly',active.id==='coop'||active.id==='survive');$('gameCrouch').setAttribute('aria-pressed','false');$('gameCrouch').textContent='CROUCH';const action=$('gameAction'),actionLabel=active.id==='sky'?'BOOST':active.id==='star'?'FIRE':active.firstPerson?'STRIKE':'SWORD';action.textContent=actionLabel;action.setAttribute('aria-label',actionLabel);$('focusTitle').textContent=active.title;$('touchHint').textContent=active.firstPerson?'Tap CROUCH to move quietly, watch enemy suspicion, then STRIKE when SNEAK ATTACK appears. On your turn use the joystick to move within your budget, take one action, then tap End turn. Disengage after moving away. USE for doors/chests. Drag to look.':active.id==='sky'?'Tap the playfield or BOOST to fly.':active.id==='survive'||active.id==='coop'?'Drag the joystick to move in any direction.':'Drag the joystick to move; hold '+actionLabel+' with your other thumb.';$('stat1').textContent='SCORE 0';$('stat2').textContent='READY';$('stat3').textContent='';$('best').textContent='BEST '+best(id);setPauseLabel('Pause');drawArt(ctx,id,W,H);if(active.id==='depths')void showClassSelection();else{overlay(active.genre,active.title,active.help,'Start game',start);followOrientation()}}
 function pause(){if(mode==='running'){mode='paused';releaseMouse();input.clear();setPauseLabel('Resume');overlay('PAUSED','Take a breather','Your game is right where you left it.','Resume',pause)}else if(mode==='paused'){mode='running';setPauseLabel('Pause');hideOverlay()}}
 document.addEventListener('click',e=>{let b=e.target.closest('[data-view],[data-play],.logo');if(!b)return;if(b.classList.contains('logo'))return;else if(b.dataset.play)location.assign(gamePath(b.dataset.play));else view(b.dataset.view)});
 function setPauseLabel(label){$('pause').textContent=label;$('focusPause').textContent=label}
 const cabinet=$('cabinet'),focusToolbar=cabinet.querySelector('.focusToolbar');
 let fallbackFocus=false,focusTransition=false;
+// Turning a phone sideways opens the game view, and turning it back closes it.
+// Leaving the view by hand is respected until the phone is upright again.
+const phoneLandscape=matchMedia('(orientation:landscape) and (max-height:600px) and (pointer:coarse)');
+let autoFocus=false,viewDeclined=false,wantsFullscreen=false;
 function isFocused(){return cabinet.classList.contains('focusMode')}
 function setFocusMode(on){
  cabinet.classList.toggle('focusMode',on);document.body.classList.toggle('gameFocus',on);
@@ -319,31 +325,55 @@ function setFocusMode(on){
  for(const el of document.querySelectorAll('body > header,body > footer,#game > .gameTop,#game > .gameDetails'))el.inert=on;
  input.clear();
 }
-async function enterGameView(){
+async function enterGameView(auto=false){
  if(focusTransition||isFocused())return;
+ autoFocus=auto;
  focusTransition=true;fallbackFocus=false;
  try{
-  if(typeof cabinet.requestFullscreen==='function'&&document.fullscreenEnabled!==false){
-   try{await cabinet.requestFullscreen()}catch{}
-  }
-  fallbackFocus=document.fullscreenElement!==cabinet;setFocusMode(true);
-  $('focusExit').focus({preventScroll:true});
- }finally{focusTransition=false}
+  // Fill the page first. iPhone browsers may have no element fullscreen, and other
+  // browsers may refuse it until a tap, so the view must not depend on it.
+  fallbackFocus=true;setFocusMode(true);$('focusExit').focus({preventScroll:true});
+  await requestCabinetFullscreen();
+ }finally{focusTransition=false;followOrientation()}
 }
+async function requestCabinetFullscreen(){
+ if(typeof cabinet.requestFullscreen!=='function'||document.fullscreenEnabled===false)return;
+ try{await cabinet.requestFullscreen()}catch{}
+ const active=document.fullscreenElement===cabinet;
+ if(active)fallbackFocus=false;
+ wantsFullscreen=!active;
+}
+// A rotation cannot always open real fullscreen; the next tap in the view can.
+cabinet.addEventListener('click',e=>{
+ if(!wantsFullscreen||!isFocused()||focusTransition||e.target.closest('#focusExit'))return;
+ wantsFullscreen=false;void requestCabinetFullscreen().then(()=>{wantsFullscreen=false});
+});
+function followOrientation(rotated=false){
+ if(!phoneLandscape.matches)viewDeclined=false;
+ if(focusTransition||!active||cabinet.hidden)return;
+ const enter=phoneLandscape.matches&&!isFocused()&&!viewDeclined,leave=!phoneLandscape.matches&&isFocused()&&autoFocus;
+ if(!enter&&!leave)return;
+ // Hands move during a turn, so hold the game until the player is ready.
+ if(rotated&&mode==='running')pause();
+ if(enter)void enterGameView(true);
+ else void exitGameView().then(()=>{if(active&&!cabinet.hidden)cabinet.scrollIntoView({block:'nearest'})});
+}
+phoneLandscape.addEventListener('change',()=>followOrientation(true));
 async function exitGameView(){
  if(focusTransition)return;
  focusTransition=true;
  try{
   if(document.fullscreenElement===cabinet){try{await document.exitFullscreen()}catch{if(document.fullscreenElement===cabinet)return}}
-  fallbackFocus=false;setFocusMode(false);$('full').focus({preventScroll:true});
- }finally{focusTransition=false}
+  fallbackFocus=false;wantsFullscreen=false;setFocusMode(false);$('full').focus({preventScroll:true});
+ }finally{focusTransition=false;followOrientation()}
 }
 document.addEventListener('fullscreenchange',()=>{
  if(document.fullscreenElement===cabinet){fallbackFocus=false;setFocusMode(true)}
- else if(isFocused()&&!fallbackFocus){setFocusMode(false);$('full').focus({preventScroll:true})}
+ else if(isFocused()&&!fallbackFocus){if(!focusTransition)viewDeclined=phoneLandscape.matches;setFocusMode(false);$('full').focus({preventScroll:true})}
 });
 $('pause').onclick=pause;$('focusPause').onclick=pause;$('restart').onclick=()=>{if(active)start()};
-$('full').onclick=()=>void (isFocused()?exitGameView():enterGameView());$('focusExit').onclick=()=>void exitGameView();
+function leaveGameView(){viewDeclined=phoneLandscape.matches;void exitGameView()}
+$('full').onclick=()=>{if(isFocused())leaveGameView();else{viewDeclined=false;void enterGameView(phoneLandscape.matches)}};$('focusExit').onclick=leaveGameView;
 const playable=new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','KeyC','KeyF','KeyI','KeyT','KeyH','KeyR','KeyG','KeyV','KeyB','KeyX','Space','KeyZ','Escape','KeyP','Enter']);
 window.addEventListener('keydown',e=>{
  if(mode==='sheet'){if(['Escape','KeyI'].includes(e.code)){e.preventDefault();$('characterDialog').close()}return}
@@ -368,12 +398,28 @@ window.addEventListener('pagehide',()=>{input.clear();ambience.pause();releaseMo
 const pad=$('directionPad'),action=$('gameAction'),guard=$('gameGuard'),use=$('gameUse'),crouch=$('gameCrouch');
 function capture(el,e){try{el.setPointerCapture(e.pointerId)}catch{}}
 function primaryPointer(e){return e.pointerType!=='mouse'||e.button===0}
+// A touch on the joystick steers from its center. In landscape the touch zone is
+// larger than the joystick, and a touch outside it moves the joystick to the thumb.
+const stickBase=$('stickBase');
+function setStickStyle(name,x,y){stickBase.style.setProperty('--'+name+'x',x+'px');stickBase.style.setProperty('--'+name+'y',y+'px')}
+function drawStick(dx,dy){const d=Math.hypot(dx,dy),reach=stickOrigin.radius*.62,k=d>reach?reach/d:1;setStickStyle('knob',dx*k,dy*k)}
+function resetStick(){stickOrigin=null;pad.classList.remove('held');setStickStyle('knob',0,0);setStickStyle('base',0,0)}
 pad.addEventListener('pointerdown',e=>{
- if(mode!=='running'||!primaryPointer(e))return;
- e.preventDefault();capture(pad,e);
- input.setPointer(e.pointerId,directionsAt(e.clientX,e.clientY,pad.getBoundingClientRect()));
+ if(mode!=='running'||!primaryPointer(e)||input.stickId!==null)return;
+ e.preventDefault();capture(pad,e);resetStick();
+ const r=stickBase.getBoundingClientRect(),radius=r.width/2;
+ let x=r.left+radius,y=r.top+radius;
+ if(Math.hypot(e.clientX-x,e.clientY-y)>radius){setStickStyle('base',e.clientX-x,e.clientY-y);x=e.clientX;y=e.clientY}
+ stickOrigin={x,y,radius};pad.classList.add('held');
+ const dx=e.clientX-x,dy=e.clientY-y;input.startStick(e.pointerId,stickVector(dx,dy,radius));drawStick(dx,dy);
 });
-pad.addEventListener('pointermove',e=>{if(mode==='running')input.movePointer(e.pointerId,directionsAt(e.clientX,e.clientY,pad.getBoundingClientRect()))});
+pad.addEventListener('pointermove',e=>{
+ if(!stickOrigin||input.stickId!==e.pointerId)return;
+ const dx=e.clientX-stickOrigin.x,dy=e.clientY-stickOrigin.y;input.moveStick(e.pointerId,stickVector(dx,dy,stickOrigin.radius));drawStick(dx,dy);
+});
+const releaseStick=e=>{if(input.stickId===e.pointerId){input.releaseStick(e.pointerId);resetStick()}};
+pad.addEventListener('lostpointercapture',releaseStick);
+for(const event of ['pointerup','pointercancel'])window.addEventListener(event,releaseStick);
 action.addEventListener('pointerdown',e=>{
  if(mode!=='running'||!primaryPointer(e))return;
  e.preventDefault();capture(action,e);
@@ -383,7 +429,7 @@ action.addEventListener('pointerdown',e=>{
 guard.addEventListener('pointerdown',e=>{if(mode!=='running'||!active?.firstPerson||!primaryPointer(e))return;e.preventDefault();capture(guard,e);input.setPointer(e.pointerId,['KeyQ'])});
 crouch.addEventListener('click',()=>{if(mode==='running'&&active?.firstPerson)model.toggleCrouch()});
 use.addEventListener('pointerdown',e=>{if(mode!=='running'||!active?.firstPerson||!primaryPointer(e))return;e.preventDefault();if(model.encounter)model.startSkill();else model.interact();syncDepthControls()});
-for(const el of [pad,action,guard,use])el.addEventListener('lostpointercapture',e=>input.releasePointer(e.pointerId));
+for(const el of [action,guard,use])el.addEventListener('lostpointercapture',e=>input.releasePointer(e.pointerId));
 for(const event of ['pointerup','pointercancel'])window.addEventListener(event,e=>input.releasePointer(e.pointerId));
 canvas.addEventListener('pointerdown',e=>{if(mode==='running'&&active?.id==='sky'&&primaryPointer(e)){e.preventDefault();model.pulse()}});
 // Drag look is opt-in for first-person adventures. It does not lock the cursor.

@@ -268,7 +268,7 @@ function hudLine(s,max){return s.length>max?s.slice(0,max-1)+'…':s}
 
 export class DungeonDepths {
  constructor(api,rng=Math.random,options={}){
-  this.api=api;this.keys=api.keys;this.rng=rng;this.template=getClass(options?.classId);this.stats={...this.template.stats};this.inventory=new Inventory(this.template);this.derived=withEquipment(deriveCharacter(this.template,this.stats,1),this.inventory);this.light=lightProfiles[typeof options==='string'?options:this.template.light]||lightProfiles.torch;this.chapter=chapters[0];this.floorIndex=0;this.score=0;
+  this.api=api;this.keys=api.keys;this.stick=api.stick||{x:0,y:0};this.rng=rng;this.template=getClass(options?.classId);this.stats={...this.template.stats};this.inventory=new Inventory(this.template);this.derived=withEquipment(deriveCharacter(this.template,this.stats,1),this.inventory);this.light=lightProfiles[typeof options==='string'?options:this.template.light]||lightProfiles.torch;this.chapter=chapters[0];this.floorIndex=0;this.score=0;
   this.level=1;this.xp=0;this.gold=0;this.maxHp=this.derived.startingHP;this.hp=this.maxHp;this.skillUses=this.template.skill.uses;this.t=0;this.swing=0;this.cool=0;this.hitFlash=0;this.over=false;this.guard=false;this.encounter=null;this.actionHeld={};this.combatEffects=[];
   this.enterFloor(0);this.message=this.light===lightProfiles.orb?'Find the bronze sigil. Explore by orb light.':'Find the bronze sigil. Explore by torchlight.';
  }
@@ -462,10 +462,10 @@ export class DungeonDepths {
  }
  playerCombatMove(dt){
   const c=this.encounter;if(!c||c.phase!=='player')return;
-  this.look((+this.down('ArrowRight')-+this.down('ArrowLeft'))*2.2*dt);
-  const forward=+this.down('ArrowUp','KeyW')-+this.down('ArrowDown','KeyS'),strafe=+this.down('KeyD')-+this.down('KeyA');
+  this.look(this.turnInput()*2.2*dt);
+  const forward=this.forwardInput(),strafe=+this.down('KeyD')-+this.down('KeyA');
   if((!forward&&!strafe)||c.moveLeft<=1e-7)return;
-  const cos=Math.cos(this.p.angle),sin=Math.sin(this.p.angle),speed=Math.min(c.moveLeft,stealthRules.walkSpeed*dt)/(Math.hypot(forward,strafe)||1);
+  const cos=Math.cos(this.p.angle),sin=Math.sin(this.p.angle),speed=Math.min(c.moveLeft,stealthRules.walkSpeed*dt)/Math.max(1,Math.hypot(forward,strafe));
   const old={...this.p};const moved=this.combatMove(this.p,(cos*forward-sin*strafe)*speed,(sin*forward+cos*strafe)*speed,this.enemies.filter(e=>e.hp>0),c.moveLeft);
   c.moveLeft=Math.max(0,c.moveLeft-movementCost(this.map,old,this.p));if(moved<=1e-8)return;
   this.opportunityAgainstPlayer(old);if(this.over)return;this.stepTravel+=moved;if(this.stepTravel>=stealthRules.walkStep){this.stepTravel-=stealthRules.walkStep;this.emitNoise(this.p,stealthRules.walkNoise)}
@@ -519,6 +519,10 @@ export class DungeonDepths {
   this.strike(c.enemy,(c.focus?2:0)+(skill.attack||0),!!skill.advantage,skill);c.focus=false;
  }
  down(...codes){return codes.some(c=>this.keys.has(c))}
+ // Keys and the touch joystick share one path. The extra sideways dead zone keeps
+ // a thumb that is pushing forward from slowly turning the view.
+ turnInput(){const x=this.stick.x,a=Math.abs(x);return clamp(+this.down('ArrowRight')-+this.down('ArrowLeft')+(a>.25?Math.sign(x)*(a-.25)/.75:0),-1,1)}
+ forwardInput(){const y=this.stick.y;return clamp(+this.down('ArrowUp','KeyW')-+this.down('ArrowDown','KeyS')-(Math.abs(y)>.2?y:0),-1,1)}
  look(delta){if(!this.over&&(!this.encounter||this.encounter.phase==="player")&&Number.isFinite(delta))this.p.angle=signedAngle(this.p.angle+clamp(delta,-.6,.6))}
  startEnemyTurn(){
   const c=this.encounter;c.moveMax=c.enemy.movement;c.moveLeft=c.moveMax;c.actionAvailable=true;c.enemy.pathTime=0;c.enemy.reactionReady=true;this.faceEnemy(c.enemy);if(distance(c.enemy,this.p)>1.4||!lineOfSight(this.map,c.enemy,this.p,this.doors)){c.phase='enemyApproach';c.timer=6;c.enemy.windup=0;this.message=c.enemy.name+' closes the distance';return}this.startEnemyRoll();
@@ -620,8 +624,8 @@ export class DungeonDepths {
    this.updateOutsideCombatants(dt);this.updateEncounter(dt,pressed);this.api.hud('HP '+Math.max(0,this.hp)+'/'+this.maxHp,'LV '+this.level+' · GOLD '+this.gold,'SCORE '+this.score);return;
   }
   if(pressed.potion)this.usePotion();
-  const turn=+this.down('ArrowRight')-+this.down('ArrowLeft');this.look(turn*2.2*dt);
-  const forward=+this.down('ArrowUp','KeyW')-+this.down('ArrowDown','KeyS'),strafe=+this.down('KeyD')-+this.down('KeyA'),l=Math.hypot(forward,strafe)||1;
+  this.look(this.turnInput()*2.2*dt);
+  const forward=this.forwardInput(),strafe=+this.down('KeyD')-+this.down('KeyA'),l=Math.max(1,Math.hypot(forward,strafe));
   const cos=Math.cos(this.p.angle),sin=Math.sin(this.p.angle),speed=(this.p.crouched?this.derived.crouchSpeed:stealthRules.walkSpeed)*dt/l/terrainCost(this.map,this.p.x,this.p.y),old={x:this.p.x,y:this.p.y};
   moveBody(this.map,this.p,(cos*forward-sin*strafe)*speed,(sin*forward+cos*strafe)*speed,.19,this.doors);
   const moved=distance(old,this.p);this.stepTravel+=moved;
