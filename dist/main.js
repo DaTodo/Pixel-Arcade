@@ -62,7 +62,7 @@ function renderProgress(){
 }
 function renderAccount(){
  $('accountUnavailable').hidden=cloudReady;$('authPanel').hidden=!cloudReady||!!cloud?.user||recovery;$('profilePanel').hidden=!cloudReady||!cloud?.user||recovery;$('recoveryPanel').hidden=!cloudReady||!recovery;
- $('accountNav').textContent=cloud?.username||'Account';$('adminLink').hidden=!cloud?.isAdmin;
+ $('accountNav').textContent=cloud?.username||'Account';$('adminLink').hidden=!cloud?.isAdmin;$('deleteAccountButton').hidden=!!cloud?.isAdmin;$('deleteAccountUnavailable').hidden=!cloud?.isAdmin;
  if(cloud?.user){$('profileTitle').textContent=cloud.username?'Welcome, '+cloud.username:'Choose a player name';$('playerName').value=cloud.username||'';$('profileStatus').textContent=cloud.lastError||''}
  renderProgress();
  if(!$('scores').hidden)renderScores();
@@ -121,6 +121,25 @@ $('authForm').onsubmit=async e=>{
 $('resetButton').onclick=async()=>{let email=$('email').value.trim();if(!$('email').checkValidity()||!email){$('authStatus').textContent='Enter your email address first.';return}try{let {error}=await cloud.client.auth.resetPasswordForEmail(email,{redirectTo:redirectUrl()});if(error)throw error;$('authStatus').textContent='If that account exists, check your email for a reset link.'}catch(e){$('authStatus').textContent=e.message}};
 $('profileForm').onsubmit=async e=>{e.preventDefault();if(!cloud)return;try{await cloud.setName($('playerName').value.trim());$('profileStatus').textContent='Player name saved.'}catch(e){$('profileStatus').textContent=e.message}};
 $('signOut').onclick=async()=>{try{let {error}=await cloud.client.auth.signOut();if(error)throw error;recovery=false;await cloud.sync(null)}catch(e){$('profileStatus').textContent=e.message}};
+let deletingAccount=false;
+function resetDeleteDialog(){
+ $('deletePassword').value='';$('deletePassword').type='password';$('deletePasswordToggle').textContent='Show';$('deletePasswordToggle').setAttribute('aria-pressed','false');$('deletePasswordToggle').setAttribute('aria-label','Show current password');
+ $('deleteConfirm').value='';$('deleteStatus').textContent='';
+}
+$('deleteAccountButton').onclick=()=>{if(!cloud?.user||cloud.isAdmin)return;resetDeleteDialog();$('deleteDialog').showModal()};
+$('deletePasswordToggle').onclick=()=>{const input=$('deletePassword'),visible=input.type==='password';input.type=visible?'text':'password';$('deletePasswordToggle').textContent=visible?'Hide':'Show';$('deletePasswordToggle').setAttribute('aria-pressed',String(visible));$('deletePasswordToggle').setAttribute('aria-label',visible?'Hide current password':'Show current password')};
+$('cancelDelete').onclick=()=>{if(!deletingAccount)$('deleteDialog').close()};
+$('deleteDialog').addEventListener('close',resetDeleteDialog);
+$('deleteDialog').addEventListener('cancel',e=>{if(deletingAccount)e.preventDefault()});
+$('deleteForm').onsubmit=async e=>{
+ e.preventDefault();if(deletingAccount||!cloud?.user)return;
+ const password=$('deletePassword').value,confirmation=$('deleteConfirm').value;
+ if(confirmation!=='DELETE'){ $('deleteStatus').textContent='Type DELETE to confirm.';return}
+ $('deletePassword').value='';deletingAccount=true;$('confirmDelete').disabled=$('cancelDelete').disabled=true;$('deleteStatus').textContent='Verifying password and deleting your account…';
+ try{await cloud.deleteAccount(password,confirmation);$('deleteDialog').close();selectAuth('login');$('email').value='';$('password').value='';$('authStatus').textContent='Your online account was deleted. You can still play as a guest.'}
+ catch(e){$('deleteStatus').textContent=e.message}
+ finally{deletingAccount=false;$('confirmDelete').disabled=$('cancelDelete').disabled=false}
+};
 $('recoveryForm').onsubmit=async e=>{e.preventDefault();try{let {error}=await cloud.client.auth.updateUser({password:$('newPassword').value});if(error)throw error;$('newPassword').value='';recovery=false;renderAccount();$('profileStatus').textContent='Password updated.'}catch(e){$('recoveryStatus').textContent=e.message}};
 async function initCloud(){if(!cloudConfigured){renderAccount();return}try{const client=await connectCloud();cloud=new ArcadeCloud(client,renderAccount);cloudReady=true;client.auth.onAuthStateChange((event,session)=>{if(event==='PASSWORD_RECOVERY'){recovery=true;view('account')}setTimeout(()=>cloud.sync(session),0)});const {data,error}=await client.auth.getSession();if(error)throw error;await cloud.sync(data.session)}catch(e){cloudReady=false;$('cloudStatus').textContent='Online account service is unavailable. Guest play still works.';renderAccount()}}
 

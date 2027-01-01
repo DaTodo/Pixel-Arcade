@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {makeHandler} from '../supabase/functions/arcade-delete-account/handler.mjs';
+const deleted=[];
+let permitted=true,verified=true;
+const handler=makeHandler({authenticate:async token=>verified&&token==='token'?{id:'verified-user'}:null,canDelete:async()=>permitted,deleteUser:async id=>deleted.push(id)});
+const post=(body,token='token',origin='https://retroplayforge.com')=>handler(new Request('https://localhost/delete',{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)}));
+assert.equal((await handler(new Request('https://localhost/delete'))).status,405);
+assert.equal((await post({confirmation:'DELETE'},'wrong')).status,401);
+assert.equal((await post({confirmation:'DELETE'},'token','https://elsewhere.invalid')).status,403);
+assert.equal((await post({confirmation:'DELETE',userId:'other'})).status,400);
+assert.equal((await post({confirmation:'NO'})).status,400);
+permitted=false;assert.equal((await post({confirmation:'DELETE'})).status,403);
+assert.deepEqual(deleted,[]);
+permitted=true;verified=false;assert.equal((await post({confirmation:'DELETE'})).status,401);
+verified=true;assert.equal((await post({confirmation:'DELETE'})).status,200);assert.deepEqual(deleted,['verified-user']);
+const faulty=makeHandler({authenticate:async()=>({id:'verified-user'}),canDelete:async()=>true,deleteUser:async()=>{throw Error('private db detail')}});
+const failure=await faulty(new Request('https://localhost/delete',{method:'POST',headers:{Authorization:'Bearer token'},body:JSON.stringify({confirmation:'DELETE'})}));assert.equal(failure.status,503);assert(!JSON.stringify(await failure.json()).includes('private db detail'));
+console.log('Account deletion: verified caller only, confirmation, origin and admin/fresh-session gate, and sanitized failure verified with mocks.');
