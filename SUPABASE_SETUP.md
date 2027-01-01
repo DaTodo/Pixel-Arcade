@@ -13,3 +13,17 @@ Run `supabase/migrations/002_arcade_progress.sql` in the SQL Editor after migrat
 
 ## RetroPlayForge launch
 The rebrand uses the same Supabase project, SQL schema, game IDs and browser storage keys. Do not rerun either migration. Once a permanent domain is live, update the Supabase Site URL and allowlist the exact production origin with a trailing slash. Keep the existing private preview origin allowed for testing. Verify new registrations, confirmation links, password reset links and existing accounts before opening the public site. Local guest records remain tied to the browser origin; signed-in cloud records remain available on the new domain.
+
+
+## Anti-cheat upgrade (existing projects)
+
+Run `supabase/migrations/003_arcade_anti_cheat.sql` once, after 001 and 002, in the Supabase SQL Editor. It is an additive migration: completed scores, XP and profiles stay intact; unfinished ranked runs are closed. The site uses the same RPC signatures, so it can be deployed before this migration. Server protection is not active until the migration succeeds.
+
+- Ranked runs have a server-created start time and a single active ticket per account across devices. Starting a new ranked run closes any unfinished older ticket. Accepted, rejected, expired and superseded tickets cannot submit again.
+- Score units and conservative time/score rules vary by game; invalid submissions close their ticket without saving a score. A rejected or failed online run does not remove the local best.
+- Account-wide start limits: one start per second, 30 per rolling minute, 500 per rolling day. Tickets expire after two hours, including pauses.
+- Positive-score runs taking at least ten server-measured seconds may award 25 XP, up to 100 eligible runs in a rolling day. Shorter runs still count for high scores, First Score and game exploration; XP-based run-count achievements use eligible runs. Legacy progress is unchanged. These are anti-farming safeguards, not a guarantee against automation.
+- A database administrator can privately review `arcade_runs.close_reason` or set `disqualified_at` on a completed run after reviewing evidence. This excludes it from online bests, rankings and progression without deleting it; setting the column back to NULL restores it. Do not automatically ban players based on rejected runs.
+- This version does NOT verify game inputs or replay gameplay. Patient cheaters can still submit plausible scores or automate play. Use community rankings only, not cash prizes. A later upgrade should verify deterministic replays on a trusted server.
+
+Test all five games signed in, check personal and community scores, restart a game, and try a second tab. The old ticket should no longer count online. Confirm guest play remains available. The database migration and regression SQL should be tested in a disposable Supabase project before production when possible; never run test fixtures against production.

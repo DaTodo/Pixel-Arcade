@@ -3,6 +3,8 @@ import {connectCloud,ArcadeCloud,cloudConfigured} from './cloud.js';
 const $=id=>document.getElementById(id), keys=new Set(), canvas=$('playfield'), ctx=canvas.getContext('2d');
 ctx.imageSmoothingEnabled=false;
 let active=null,model=null,mode='idle',last=performance.now(),sound=false,audio=null,upgradePending=false;
+let cloudQueue=Promise.resolve(),runEpoch=0,localRunNotice='';
+function queueCloud(task){const result=cloudQueue.then(task);cloudQueue=result.catch(()=>{});return result}
 let cloud=null,cloudRun=null,scoreTab='personal',authMode='login',recovery=false,boardRequest=0,cloudReady=false;
 let records={};
 try{records=JSON.parse(localStorage.getItem('pixel-arcade-scores')||'{}')||{};sound=localStorage.getItem('pixel-arcade-sound')==='true'}catch{}
@@ -24,8 +26,8 @@ async function loadBoard(){let req=++boardRequest,el=$('boardList');el.textConte
 const avatars={pilot:['🛸','Pilot'],robot:['🤖','Robot'],knight:['⚔️','Knight'],chicken:['🐔','Chicken'],fox:['🦊','Fox'],star:['⭐','Star']};
 const achievements=[
  ['first_run','First Score','Finish a game with a positive score.','★'],
- ['ten_runs','Regular Player','Finish 10 scoring runs.','◆'],
- ['twenty_five_runs','Arcade Veteran','Finish 25 scoring runs.','✦'],
+ ['ten_runs','Regular Player','Finish 10 XP-eligible scoring runs.','◆'],
+ ['twenty_five_runs','Arcade Veteran','Finish 25 XP-eligible scoring runs.','✦'],
  ['explorer','Explorer','Score in 3 different games.','◇'],
  ['all_games','Full Arcade','Score in all 5 games.','▦'],
  ['level_ten','Level Ten','Reach player level 10.','▲']
@@ -122,12 +124,38 @@ $('signOut').onclick=async()=>{try{let {error}=await cloud.client.auth.signOut()
 $('recoveryForm').onsubmit=async e=>{e.preventDefault();try{let {error}=await cloud.client.auth.updateUser({password:$('newPassword').value});if(error)throw error;$('newPassword').value='';recovery=false;renderAccount();$('profileStatus').textContent='Password updated.'}catch(e){$('recoveryStatus').textContent=e.message}};
 async function initCloud(){if(!cloudConfigured){renderAccount();return}try{const client=await connectCloud();cloud=new ArcadeCloud(client,renderAccount);cloudReady=true;client.auth.onAuthStateChange((event,session)=>{if(event==='PASSWORD_RECOVERY'){recovery=true;view('account')}setTimeout(()=>cloud.sync(session),0)});const {data,error}=await client.auth.getSession();if(error)throw error;await cloud.sync(data.session)}catch(e){cloudReady=false;$('cloudStatus').textContent='Online account service is unavailable. Guest play still works.';renderAccount()}}
 
-function view(name){if(active&&model)record(model.score);if(name!=='game'){mode='idle';keys.clear();cloudRun=null;model=null;active=null;upgradePending=false;if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}for(let id of ['library','scores','game','account'])$(id).hidden=id!==name;document.querySelectorAll('.navlink').forEach(b=>b.classList.toggle('active',b.dataset.view===name));if(name==='library')renderLibrary();if(name==='scores')renderScores();if(name==='account')renderAccount();window.scrollTo({top:0,behavior:'instant'})}
+function view(name){if(active&&model)record(model.score);if(name!=='game'){runEpoch++;mode='idle';keys.clear();cloudRun=null;model=null;active=null;upgradePending=false;if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}for(let id of ['library','scores','game','account'])$(id).hidden=id!==name;document.querySelectorAll('.navlink').forEach(b=>b.classList.toggle('active',b.dataset.view===name));if(name==='library')renderLibrary();if(name==='scores')renderScores();if(name==='account')renderAccount();window.scrollTo({top:0,behavior:'instant'})}
 function overlay(label,title,description,button,fn){$('overlay').hidden=false;$('overLabel').textContent=label;$('overTitle').textContent=title;$('overText').textContent=description;$('upgradeChoices').replaceChildren();$('overButton').hidden=!button;$('overButton').textContent=button||'';$('overButton').onclick=fn||null}
 function hideOverlay(){$('overlay').hidden=true}
-function api(){return {keys,fx:tone,hud:(a,b,c)=>{$('stat1').textContent=a;$('stat2').textContent=b;$('stat3').textContent=c;record(model?.score||0)},finish:score=>{record(score);mode='over';keys.clear();const id=active.id,run=cloudRun;cloudRun=null;overlay('GAME OVER', 'Score: '+score.toLocaleString(),'Personal best: '+best(id).toLocaleString()+(run?' · Saving cloud score…':''),'Play again',start);if(run)cloud.finish(run,score).then(()=>{if(mode==='over'&&active?.id===id)$('overText').textContent='Personal best: '+best(id).toLocaleString()+' · Cloud score saved.'}).catch(e=>{if(mode==='over'&&active?.id===id)$('overText').textContent='Local best saved. Online score not saved: '+e.message})},upgrade:choices=>{if(mode==='over')return;mode='upgrade';upgradePending=true;keys.clear();overlay('LEVEL UP','Choose an upgrade','Select one ability to continue.',null);for(let c of choices){let b=document.createElement('button');b.className='upgrade';b.textContent=c.name;b.onclick=()=>{if(!upgradePending)return;c.apply();upgradePending=false;mode='running';hideOverlay()};$('upgradeChoices').appendChild(b)}}}}
-function start(){if(!active)return;if(sound){try{audio ||=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}}keys.clear();upgradePending=false;model=new active.Game(api());cloudRun=cloud?.begin(active.id)||null;mode='running';$('pause').textContent='Pause';hideOverlay();model.update(0);model.draw(ctx,0)}
-function launch(id){let picked=games.find(g=>g.id===id);if(!picked)return;view('game');active=picked;model=null;mode='ready';$('gameTitle').textContent=active.title;$('gameSubtitle').textContent=active.genre;$('instructions').innerHTML=active.keys;$('cabinet').classList.toggle('oneButton',active.id==='sky');$('cabinet').classList.toggle('movementOnly',active.id==='coop'||active.id==='survive');document.querySelector('.touch .action').textContent=active.id==='sky'?'BOOST':'ACTION';$('stat1').textContent='SCORE 0';$('stat2').textContent='READY';$('stat3').textContent='';$('best').textContent='BEST '+best(id);$('pause').textContent='Pause';drawArt(ctx,id,W,H);overlay(active.genre,active.title,active.help,'Start game',start)}
+function api(){return {keys,fx:tone,hud:(a,b,c)=>{$('stat1').textContent=a;$('stat2').textContent=b;$('stat3').textContent=c;record(model?.score||0)},finish:score=>{record(score);mode='over';keys.clear();const id=active.id,epoch=runEpoch,run=cloudRun,client=cloud;cloudRun=null;const summary='Personal best: '+best(id).toLocaleString();overlay('GAME OVER','Score: '+score.toLocaleString(),summary+(run?' · Saving cloud score…':localRunNotice?' · '+localRunNotice:''),'Play again',start);if(run)queueCloud(()=>client.finish(run,score)).then(()=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent=summary+' · Cloud score saved.'}).catch(e=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent='Local best saved. Online score not saved: '+e.message})},upgrade:choices=>{if(mode==='over')return;mode='upgrade';upgradePending=true;keys.clear();overlay('LEVEL UP','Choose an upgrade','Select one ability to continue.',null);for(let c of choices){let b=document.createElement('button');b.className='upgrade';b.textContent=c.name;b.onclick=()=>{if(!upgradePending)return;c.apply();upgradePending=false;mode='running';hideOverlay()};$('upgradeChoices').appendChild(b)}}}}
+function playRun(run,notice=''){
+ cloudRun=run;localRunNotice=notice;keys.clear();upgradePending=false;model=new active.Game(api());
+ mode='running';$('pause').textContent='Pause';hideOverlay();model.update(0);model.draw(ctx,0);
+}
+async function start(){
+ if(!active||mode==='starting')return;
+ if(sound){try{audio ||=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}}
+ const game=active,epoch=++runEpoch,client=cloud,owner=client?.user?.id;
+ keys.clear();upgradePending=false;cloudRun=null;model=null;
+ if(!owner||!client.username){playRun(null);return}
+ mode='starting';overlay('RANKED RUN','Starting game','Connecting to the score server…',null);
+ const stillCurrent=()=>runEpoch===epoch&&active===game&&mode==='starting';
+ try{
+  const run=await queueCloud(async()=>{
+   if(!stillCurrent())return null;
+   if(client.user?.id!==owner)throw Error('Account changed.');
+   return await client.begin(game.id);
+  });
+  if(!stillCurrent())return;
+  if(!run||run.error||!run.id||client.user?.id!==owner)throw Error(run?.error||'Ranked run unavailable.');
+  playRun(Promise.resolve(run));
+ }catch(e){
+  if(!stillCurrent())return;
+  mode='localReady';
+  overlay('LOCAL PLAY','Online score unavailable',e.message+' You can still play and save your device best.','Play locally',()=>{if(runEpoch===epoch&&active===game&&mode==='localReady')playRun(null,'Local run only.')});
+ }
+}
+function launch(id){let picked=games.find(g=>g.id===id);if(!picked)return;runEpoch++;cloudRun=null;view('game');active=picked;model=null;mode='ready';$('gameTitle').textContent=active.title;$('gameSubtitle').textContent=active.genre;$('instructions').innerHTML=active.keys;$('cabinet').classList.toggle('oneButton',active.id==='sky');$('cabinet').classList.toggle('movementOnly',active.id==='coop'||active.id==='survive');document.querySelector('.touch .action').textContent=active.id==='sky'?'BOOST':'ACTION';$('stat1').textContent='SCORE 0';$('stat2').textContent='READY';$('stat3').textContent='';$('best').textContent='BEST '+best(id);$('pause').textContent='Pause';drawArt(ctx,id,W,H);overlay(active.genre,active.title,active.help,'Start game',start)}
 function pause(){if(mode==='running'){mode='paused';keys.clear();$('pause').textContent='Resume';overlay('PAUSED','Take a breather','Your game is right where you left it.','Resume',pause)}else if(mode==='paused'){mode='running';$('pause').textContent='Pause';hideOverlay()}}
 document.addEventListener('click',e=>{let b=e.target.closest('[data-view],[data-play],.logo');if(!b)return;if(b.classList.contains('logo')){e.preventDefault();view('library')}else if(b.dataset.play)launch(b.dataset.play);else view(b.dataset.view)});
 $('pause').onclick=pause;$('restart').onclick=()=>{if(active)start()};$('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('cabinet').requestFullscreen()}catch{}};

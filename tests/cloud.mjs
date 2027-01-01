@@ -5,7 +5,7 @@ const {ArcadeCloud,cloudConfigured,connectCloud}=await import('data:text/javascr
 assert.equal(cloudConfigured,false);
 assert.equal(await connectCloud(),null);
 const session={user:{id:'player-one'}};
-let username='TestPlayer',rows=[],calls=[],avatar='pilot',runs=0,upgrade=true;
+let username='TestPlayer',rows=[],calls=[],avatar='pilot',runs=0,upgrade=true,rejectScore=false;
 const client={auth:{getSession:async()=>({data:{session}})},rpc:async(name,args)=>{calls.push([name,args]);switch(name){
  case 'arcade_my_profile':return{data:username};
  case 'arcade_personal_bests':return{data:rows};
@@ -13,7 +13,7 @@ const client={auth:{getSession:async()=>({data:{session}})},rpc:async(name,args)
  case 'arcade_set_avatar':avatar=args.p_avatar;return{data:avatar};
  case 'arcade_set_profile':username=args.p_username;return{data:username};
  case 'arcade_begin_run':return{data:'run-one'};
- case 'arcade_finish_run':runs++;rows=[{game_id:'coop',score:args.p_score}];return{data:args.p_score};
+ case 'arcade_finish_run':if(rejectScore)return{data:null};runs++;rows=[{game_id:'coop',score:args.p_score}];return{data:args.p_score};
  case 'arcade_leaderboard':return{data:[{username:'TestPlayer',score:100}]};
  default:throw Error('Unexpected RPC');
 }}};
@@ -22,6 +22,7 @@ await cloud.sync(session);assert.equal(cloud.username,'TestPlayer');
 assert.deepEqual(cloud.progress,{avatar:'pilot',xp:0,level:1,achievements:[]});await cloud.setAvatar('fox');assert.equal(cloud.progress.avatar,'fox');
 await cloud.setName('NewPlayer');assert.equal(cloud.username,'NewPlayer');
 const run=cloud.begin('coop');assert.equal(await cloud.finish(run,100),100);assert.equal(cloud.bests.coop,100);assert.equal(cloud.progress.xp,25);assert.equal(cloud.progress.avatar,'fox');assert.deepEqual(cloud.progress.achievements,['first_run']);
+rejectScore=true;const rejected=cloud.begin('coop');await assert.rejects(cloud.finish(rejected,10000000),/rejected or expired/);assert.equal(cloud.bests.coop,100);assert.equal(cloud.progress.xp,25);rejectScore=false;
 upgrade=false;await cloud.sync(session);assert.equal(cloud.progress,null);assert.equal(cloud.username,'NewPlayer');assert.equal(cloud.bests.coop,100);assert.ok(cloud.progressError);upgrade=true;
 assert.deepEqual(await cloud.leaderboard('coop','week'),[{username:'TestPlayer',score:100}]);
 const oldRun=cloud.begin('coop');await cloud.sync({user:{id:'player-two'}});await assert.rejects(cloud.finish(oldRun,200),/Account changed/);
