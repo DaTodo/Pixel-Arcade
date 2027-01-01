@@ -23,11 +23,11 @@ export class ArcadeCloud{
  async setAvatar(avatar){const owner=this.user?.id;const saved=await this.rpc('arcade_set_avatar',{p_avatar:avatar});if(this.user?.id===owner&&this.progress){this.progress={...this.progress,avatar:saved};this.onChange()}return saved}
  begin(gameId){if(!this.user||!this.username)return null;const owner=this.user.id;const pending=this.rpc('arcade_begin_run',{p_game_id:gameId,p_version:'1'}).then(id=>({id,owner})).catch(error=>({error:error.message,owner}));return pending}
  async finish(pending,score){if(!pending)return null;const run=await pending;if(run.error)throw Error(run.error);if(this.user?.id!==run.owner)throw Error('Account changed during the run.');const saved=await this.rpc('arcade_finish_run',{p_run_id:run.id,p_score:score});if(!Number.isInteger(saved)||saved!==score)throw Error('Run rejected or expired; no online score or XP awarded.');const {data}=await this.client.auth.getSession();await this.sync(data.session);return saved}
- async deleteAccount(password,confirmation){
+ async deleteAccount(password,confirmation,captchaToken){
   const owner=this.user?.id,email=this.user?.email;
   if(!owner||!email||this.isAdmin)throw Error('Account deletion is not available for this account.');
   if(confirmation!=='DELETE'||!password)throw Error('Enter your password and type DELETE.');
-  const {data,error}=await this.client.auth.signInWithPassword({email,password});
+  const {data,error}=await this.client.auth.signInWithPassword({email,password,...(captchaToken?{options:{captchaToken}}:{})});
   if(error||data?.user?.id!==owner||!data?.session?.access_token)throw Error('Password verification failed. Sign in again and retry.');
   const {data:result,error:failure}=await this.client.functions.invoke('arcade-delete-account',{body:{confirmation},headers:{Authorization:'Bearer '+data.session.access_token}});
   if(failure||result?.ok!==true){

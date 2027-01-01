@@ -1,5 +1,7 @@
 import {W,H,games,drawArt} from './games.js';
 import {ageEligibility,guestBlocked,blockGuestSignup} from './age-screen.js';
+import {CaptchaGate,createTurnstileLoader,captchaOptions} from './turnstile.js';
+import {turnstileSiteKey} from './turnstile-config.js';
 import {connectCloud,ArcadeCloud,cloudConfigured} from './cloud.js';
 const $=id=>document.getElementById(id), keys=new Set(), canvas=$('playfield'), ctx=canvas.getContext('2d');
 ctx.imageSmoothingEnabled=false;
@@ -86,6 +88,9 @@ function clearPasswordMismatch(){
 }
 $('password').addEventListener('input',clearPasswordMismatch);
 $('confirmPassword').addEventListener('input',clearPasswordMismatch);
+const loadTurnstile=createTurnstileLoader();
+const authCaptcha=new CaptchaGate({siteKey:turnstileSiteKey,container:$('authCaptcha'),status:message=>$('authStatus').textContent=message,load:loadTurnstile});
+const deleteCaptcha=new CaptchaGate({siteKey:turnstileSiteKey,container:$('deleteCaptcha'),status:message=>$('deleteStatus').textContent=message,load:loadTurnstile});
 let ageTicket=null,ageTicketUntil=0,ageRequest=0;
 const ageMonths=['January','February','March','April','May','June','July','August','September','October','November','December'];
 for(const [i,name] of ageMonths.entries())$('birthMonth').add(new Option(name,String(i+1)));
@@ -93,6 +98,7 @@ const currentYear=new Date().getUTCFullYear();
 for(let year=currentYear;year>=currentYear-130;year--)$('birthYear').add(new Option(String(year),String(year)));
 function clearBirth(){ $('birthMonth').value='';$('birthYear').value=''; }
 function showAgeStep(){
+ authCaptcha.reset();
  ageTicket=null;ageTicketUntil=0;clearBirth();
  $('email').value='';$('password').value='';$('confirmPassword').value='';hidePasswords();
  const blocked=guestBlocked();
@@ -120,6 +126,7 @@ $('ageForm').onsubmit=async e=>{
  finally{if(request===ageRequest)$('ageSubmit').disabled=false}
 };
 function selectAuth(mode){
+ authCaptcha.reset();
  authMode=mode;const signup=mode==='signup';
  $('loginTab').classList.toggle('activeTab',!signup);$('signupTab').classList.toggle('activeTab',signup);
  $('authSubmit').textContent=signup?'Create account':'Sign in';
@@ -147,22 +154,31 @@ $('authForm').onsubmit=async e=>{
   $('authStatus').textContent='Passwords do not match. Please re-enter your password.';
   $('confirmPassword').focus();return;
  }
- const controls=[$('authSubmit'),$('loginTab'),$('signupTab')];
+ const captchaToken=authCaptcha.take();if(captchaToken===null)return;
+ const controls=[$('authSubmit'),$('loginTab'),$('signupTab'),$('resetButton')];
  for(const control of controls)control.disabled=true;
  $('authStatus').textContent='Connecting…';
  try{
-  const result=signup?await cloud.client.auth.signUp({email,password,options:{emailRedirectTo:redirectUrl(),data:{arcade_age_ticket:ageTicket}}}):await cloud.client.auth.signInWithPassword({email,password});
+  const result=signup?await cloud.client.auth.signUp({email,password,options:{emailRedirectTo:redirectUrl(),data:{arcade_age_ticket:ageTicket},...captchaOptions(captchaToken)}}):await cloud.client.auth.signInWithPassword({email,password,options:captchaOptions(captchaToken)});
   if(result.error)throw result.error;
   if(signup)selectAuth('login');
   $('password').value='';$('confirmPassword').value='';hidePasswords();
   $('authStatus').textContent=result.data.session?'Signed in.':'Check your email to confirm your account, then return to sign in.';
- }catch(e){if(signup){showAgeStep();$('ageStatus').textContent='Account registration did not complete. Check your details and complete the eligibility step again.';$('authStatus').textContent=e.message}else $('authStatus').textContent=e.message}finally{for(const control of controls)control.disabled=false}
+ }catch(e){if(signup){showAgeStep();$('ageStatus').textContent='Account registration did not complete. Check your details and complete the eligibility step again.';$('authStatus').textContent=e.message}else $('authStatus').textContent=e.message}finally{authCaptcha.reset();for(const control of controls)control.disabled=false}
 };
-$('resetButton').onclick=async()=>{let email=$('email').value.trim();if(!$('email').checkValidity()||!email){$('authStatus').textContent='Enter your email address first.';return}try{let {error}=await cloud.client.auth.resetPasswordForEmail(email,{redirectTo:redirectUrl()});if(error)throw error;$('authStatus').textContent='If that account exists, check your email for a reset link.'}catch(e){$('authStatus').textContent=e.message}};
+$('resetButton').onclick=async()=>{
+ if(!cloud||$('resetButton').disabled)return;
+ const email=$('email').value.trim();
+ if(!$('email').checkValidity()||!email){$('authStatus').textContent='Enter your email address first.';return}
+ const captchaToken=authCaptcha.take();if(captchaToken===null)return;
+ const controls=[$('authSubmit'),$('loginTab'),$('signupTab'),$('resetButton')];for(const c of controls)c.disabled=true;
+ try{let {error}=await cloud.client.auth.resetPasswordForEmail(email,{redirectTo:redirectUrl(),...captchaOptions(captchaToken)});if(error)throw error;$('authStatus').textContent='If that account exists, check your email for a reset link.'}catch(e){$('authStatus').textContent=e.message}finally{authCaptcha.reset();for(const c of controls)c.disabled=false}
+};
 $('profileForm').onsubmit=async e=>{e.preventDefault();if(!cloud)return;try{await cloud.setName($('playerName').value.trim());$('profileStatus').textContent='Player name saved.'}catch(e){$('profileStatus').textContent=e.message}};
 $('signOut').onclick=async()=>{try{let {error}=await cloud.client.auth.signOut();if(error)throw error;recovery=false;await cloud.sync(null)}catch(e){$('profileStatus').textContent=e.message}};
 let deletingAccount=false;
 function resetDeleteDialog(){
+ deleteCaptcha.reset();
  $('deletePassword').value='';$('deletePassword').type='password';$('deletePasswordToggle').textContent='Show';$('deletePasswordToggle').setAttribute('aria-pressed','false');$('deletePasswordToggle').setAttribute('aria-label','Show current password');
  $('deleteConfirm').value='';$('deleteStatus').textContent='';
 }
@@ -175,15 +191,16 @@ $('deleteForm').onsubmit=async e=>{
  e.preventDefault();if(deletingAccount||!cloud?.user)return;
  const password=$('deletePassword').value,confirmation=$('deleteConfirm').value;
  if(confirmation!=='DELETE'){ $('deleteStatus').textContent='Type DELETE to confirm.';return}
+ const captchaToken=deleteCaptcha.take();if(captchaToken===null)return;
  $('deletePassword').value='';deletingAccount=true;$('confirmDelete').disabled=$('cancelDelete').disabled=true;$('deleteStatus').textContent='Verifying password and deleting your account…';
- try{await cloud.deleteAccount(password,confirmation);$('deleteDialog').close();selectAuth('login');$('email').value='';$('password').value='';$('authStatus').textContent='Your online account was deleted. You can still play as a guest.'}
+ try{await cloud.deleteAccount(password,confirmation,captchaToken);$('deleteDialog').close();selectAuth('login');$('email').value='';$('password').value='';$('authStatus').textContent='Your online account was deleted. You can still play as a guest.'}
  catch(e){$('deleteStatus').textContent=e.message}
- finally{deletingAccount=false;$('confirmDelete').disabled=$('cancelDelete').disabled=false}
+ finally{deleteCaptcha.reset();deletingAccount=false;$('confirmDelete').disabled=$('cancelDelete').disabled=false}
 };
 $('recoveryForm').onsubmit=async e=>{e.preventDefault();try{let {error}=await cloud.client.auth.updateUser({password:$('newPassword').value});if(error)throw error;$('newPassword').value='';recovery=false;renderAccount();$('profileStatus').textContent='Password updated.'}catch(e){$('recoveryStatus').textContent=e.message}};
 async function initCloud(){if(!cloudConfigured){renderAccount();return}try{const client=await connectCloud();cloud=new ArcadeCloud(client,renderAccount);cloudReady=true;client.auth.onAuthStateChange((event,session)=>{if(event==='PASSWORD_RECOVERY'){recovery=true;view('account')}setTimeout(()=>cloud.sync(session),0)});const {data,error}=await client.auth.getSession();if(error)throw error;await cloud.sync(data.session)}catch(e){cloudReady=false;$('cloudStatus').textContent='Online account service is unavailable. Guest play still works.';renderAccount()}}
 
-function view(name){if(active&&model)record(model.score);if(name!=='game'){runEpoch++;mode='idle';keys.clear();cloudRun=null;model=null;active=null;upgradePending=false;if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}for(let id of ['library','scores','game','account'])$(id).hidden=id!==name;document.querySelectorAll('.navlink').forEach(b=>b.classList.toggle('active',b.dataset.view===name));if(name==='library')renderLibrary();if(name==='scores')renderScores();if(name==='account')renderAccount();window.scrollTo({top:0,behavior:'instant'})}
+function view(name){if(name!=='account')authCaptcha.reset();if(active&&model)record(model.score);if(name!=='game'){runEpoch++;mode='idle';keys.clear();cloudRun=null;model=null;active=null;upgradePending=false;if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}for(let id of ['library','scores','game','account'])$(id).hidden=id!==name;document.querySelectorAll('.navlink').forEach(b=>b.classList.toggle('active',b.dataset.view===name));if(name==='library')renderLibrary();if(name==='scores')renderScores();if(name==='account')renderAccount();window.scrollTo({top:0,behavior:'instant'})}
 function overlay(label,title,description,button,fn){$('overlay').hidden=false;$('overLabel').textContent=label;$('overTitle').textContent=title;$('overText').textContent=description;$('upgradeChoices').replaceChildren();$('overButton').hidden=!button;$('overButton').textContent=button||'';$('overButton').onclick=fn||null}
 function hideOverlay(){$('overlay').hidden=true}
 function api(){return {keys,fx:tone,hud:(a,b,c)=>{$('stat1').textContent=a;$('stat2').textContent=b;$('stat3').textContent=c;record(model?.score||0)},finish:score=>{record(score);mode='over';keys.clear();const id=active.id,epoch=runEpoch,run=cloudRun,client=cloud;cloudRun=null;const summary='Personal best: '+best(id).toLocaleString();overlay('GAME OVER','Score: '+score.toLocaleString(),summary+(run?' · Saving cloud score…':localRunNotice?' · '+localRunNotice:''),'Play again',start);if(run)queueCloud(()=>client.finish(run,score)).then(()=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent=summary+' · Cloud score saved.'}).catch(e=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent='Local best saved. Online score not saved: '+e.message})},upgrade:choices=>{if(mode==='over')return;mode='upgrade';upgradePending=true;keys.clear();overlay('LEVEL UP','Choose an upgrade','Select one ability to continue.',null);for(let c of choices){let b=document.createElement('button');b.className='upgrade';b.textContent=c.name;b.onclick=()=>{if(!upgradePending)return;c.apply();upgradePending=false;mode='running';hideOverlay()};$('upgradeChoices').appendChild(b)}}}}
