@@ -148,11 +148,8 @@ export function renderWorld(g,map,player,entities,theme='slate',w=W,h=VH,profile
  }
  for(const entity of entities.slice().sort((a,b)=>distance(b,player)-distance(a,player)))drawSprite(g,entity,player,depth,w,h,profile,flicker,t,masks,map);
 }
-const mapTile=7;
-// Left edge of the minimap panel; the encounter strip ends here.
-const miniMapLeft=map=>W-map[0].length*mapTile-18;
 function miniMap(g,game){
- const tile=mapTile,map=game.map,x=miniMapLeft(map)+6,y=24;
+ const tile=7,map=game.map,x=W-map[0].length*tile-12,y=24;
  rect(g,x-6,y-18,map[0].length*tile+12,map.length*tile+24,'#10121bea');
  label(g,'MAP',x,y-5,'#c3bec0',11);
  for(let yy=0;yy<map.length;yy++)for(let xx=0;xx<map[yy].length;xx++){
@@ -268,23 +265,6 @@ function drawSlash(g,swing,windup){
 }
 
 function hudLine(s,max){return s.length>max?s.slice(0,max-1)+'…':s}
-
-// Target and turn order in one horizontal strip against the minimap. It is as wide
-// as its contents and never wider than the space beside the map.
-function encounterStrip(g,game,c){
- const right=miniMapLeft(game.map),rows=c.order.length?c.order:[{player:true},...c.foes.map(enemy=>({enemy}))];
- const number=enemy=>' #'+(c.foes.indexOf(enemy)+1);
- const heading='ROUND '+c.round,target=c.enemy.name+number(c.enemy)+' · HP '+Math.max(0,c.enemy.hp)+'/'+c.enemy.maxHp;
- const width=Math.min(right,Math.max(rows.length*122,(heading.length+target.length+3)*7.3+20)),x=right-width,cell=width/rows.length,chars=Math.floor((cell-12)/6.7);
- rect(g,x,0,width,57,'#11131be0');label(g,heading,x+10,16,'#e6b86e',12);label(g,target,x+10+(heading.length+3)*7.3,16,'#f3ebdb',12);
- rows.forEach((entry,i)=>{
-  const active=c.order.length&&i===c.turnIndex,dead=entry.enemy&&entry.enemy.hp<=0,left=x+i*cell;
-  if(active){rect(g,left,23,cell,34,'#3a3222');rect(g,left,55,cell,2,'#e6b86e')}
-  const suffix=entry.player?'':number(entry.enemy),name=entry.player?'YOU':hudLine(entry.enemy.name,Math.max(2,chars-suffix.length))+suffix;
-  label(g,name,left+8,37,dead?'#777986':active?'#f8d38a':'#e3dfd5',11);
-  label(g,dead?'OUT':entry.total==null?'…':entry.roll+'+'+entry.bonus+'='+entry.total,left+8,50,dead?'#777986':'#d5c0a0',10);
- });
-}
 
 export class DungeonDepths {
  constructor(api,rng=Math.random,options={}){
@@ -705,15 +685,15 @@ export class DungeonDepths {
    if(sneak){rect(g,142,VH-36,356,24,'#19352aef');label(g,'SPACE / STRIKE · SNEAK ATTACK',158,VH-19,'#b7e5a8',13)}
    const target=this.interactionTarget();if(!sneak&&target){rect(g,184,VH-36,272,24,'#131723e8');label(g,target.kind==='door'?'E / USE · OPEN DOOR':'E / USE · OPEN CHEST',194,VH-19,'#ffdb91',13)}
   }
-  if(c)encounterStrip(g,this,c);
-  else{rect(g,0,0,280,45,'#11131bd9');label(g,this.template.name.toUpperCase()+' · CHAPTER I / '+(this.floorIndex+1),12,17,'#e6b86e',13);label(g,this.floor.name,12,36,'#f3ebdb',16)}
+  rect(g,0,0,280,45,'#11131bd9');label(g,c?'ENCOUNTER  ·  ROUND '+c.round:this.template.name.toUpperCase()+' · CHAPTER I / '+(this.floorIndex+1),12,17,'#e6b86e',13);label(g,c?c.enemy.name+' #'+(c.foes.indexOf(c.enemy)+1)+' · HP '+Math.max(0,c.enemy.hp)+'/'+c.enemy.maxHp:this.floor.name,12,36,'#f3ebdb',c?13:16);
+  if(c){const rows=c.order.length?c.order:[{player:true},...c.foes.map(enemy=>({enemy}))];rect(g,0,46,280,22+rows.length*16,'#11131be8');label(g,'INITIATIVE ORDER',12,61,'#e6b86e',11);rows.forEach((entry,i)=>{const active=c.order.length&&i===c.turnIndex,dead=entry.enemy&&entry.enemy.hp<=0;const name=entry.player?'YOU':entry.enemy.name+' #'+(c.foes.indexOf(entry.enemy)+1);label(g,(active?'▶ ':'  ')+hudLine(name,23),12,78+i*16,dead?'#777986':active?'#f8d38a':'#e3dfd5',11);label(g,dead?'OUT':entry.total==null?'…':entry.roll+'+'+entry.bonus+'='+entry.total,205,78+i*16,dead?'#777986':'#d5c0a0',10)})}
   if(c?.initiative&&c.moveMax>0&&c.phase!=='initiativeResult'){
    const isPlayer=c.order[c.turnIndex]?.player;
    rect(g,284,96,170,43,'#11131be8');label(g,(isPlayer?'YOU':'FOE')+' MOVE '+c.moveLeft.toFixed(2)+' / '+c.moveMax.toFixed(2),292,109,'#f0d4a2',11);
    rect(g,292,114,153,5,'#424450');rect(g,292,114,153*clamp(c.moveLeft/c.moveMax,0,1),5,'#9cdbaf');
    label(g,(c.actionAvailable?'ACT ✓':'ACT —')+(isPlayer?(c.bonusAvailable?' · BONUS ✓':' · BONUS —'):''),292,133,c.actionAvailable?'#b9e6b4':'#a6a5a8',10)
   }
-  if(c?.reinforcement&&this.t<c.reinforcement.until){const r=c.reinforcement;rect(g,292,61,218,31,'#39291ddd');label(g,'REINFORCEMENT',301,73,'#f4bb70',11);label(g,hudLine(r.name+(r.total==null?' joins':' · INIT '+r.total+' R'+r.round),33),301,86,'#e5ddd0',10)}
+  if(c?.reinforcement&&this.t<c.reinforcement.until){const r=c.reinforcement;rect(g,292,48,218,31,'#39291ddd');label(g,'REINFORCEMENT',301,60,'#f4bb70',11);label(g,hudLine(r.name+(r.total==null?' joins':' · INIT '+r.total+' R'+r.round),33),301,73,'#e5ddd0',10)}
   rect(g,0,VH,W,H-VH,'#141722');rect(g,0,VH,W,2,'#c49b65');label(g,hudLine(this.message,44),12,VH+20,'#f7e1b6',14);
   label(g,'HP '+Math.max(0,this.hp)+'/'+this.maxHp,12,VH+43,'#b8ddb1',14);rect(g,105,VH+32,85,10,'#383b45');rect(g,105,VH+32,85*clamp(this.hp/this.maxHp,0,1),10,'#9dbd78');
   label(g,'LV '+this.level+' GOLD '+this.gold+' H:'+this.inventory.count('potion'),12,VH+61,'#e7c990',13);
