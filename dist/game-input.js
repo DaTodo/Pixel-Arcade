@@ -23,3 +23,19 @@ export function directionsAt(x,y,rect){
  if(ay>=ax*.414&&ay>0)result.push(dy<0?'ArrowUp':'ArrowDown');
  return result;
 }
+
+// Circular dead zone and clamped eight-way virtual joystick.
+export function joystickAt(x,y,rect,firstPerson=false){
+ if(!(rect.width>0&&rect.height>0))return {x:0,y:0,keys:[]};
+ const radius=Math.min(rect.width,rect.height)/2,dx=(x-rect.left-rect.width/2)/radius,dy=(y-rect.top-rect.height/2)/radius;
+ const length=Math.hypot(dx,dy),scale=Math.max(1,length);
+ if(length<.22)return {x:0,y:0,keys:[]};
+ const ax=Math.abs(dx),ay=Math.abs(dy),keys=[];
+ if(ax>=ay*.414&&ax>0)keys.push(dx<0?(firstPerson?'KeyA':'ArrowLeft'):(firstPerson?'KeyD':'ArrowRight'));
+ if(ay>=ax*.414&&ay>0)keys.push(dy<0?(firstPerson?'KeyW':'ArrowUp'):(firstPerson?'KeyS':'ArrowDown'));
+ return {x:dx/scale,y:dy/scale,keys};
+}
+export function landscapeAction({landscape,eligible,transition,dismissed,focused,autoFocused}){
+ if(!landscape)return autoFocused&&focused?'exit':null;
+ return eligible&&!transition&&!dismissed&&!focused?'enter':null;
+}

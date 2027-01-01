@@ -166,3 +166,30 @@ body.gameFocus{overflow:hidden;overscroll-behavior:none}
 @media (pointer:coarse){.depthExtra .desktopAction{display:none}}
 .depthExtra button[hidden]{display:none!important}.depthExtra button#gameEndTurn{background:#b9df85;color:#182019;border-color:#b9df85;font-weight:800}.depthExtra button:disabled,.firstPerson .touch button:disabled{opacity:.45;cursor:not-allowed}
 
+
+/* Shared virtual thumbstick, retaining the engines' eight-way movement. */
+.touch .dpad.joystick{position:relative;display:block;flex:none;width:146px;height:146px;aspect-ratio:1;border:2px solid #4d566d;border-radius:50%;background:radial-gradient(circle,#30394c 0 20%,#202636 21% 61%,#181d29 62%);box-shadow:inset 0 0 0 5px #171c27;touch-action:none;user-select:none;-webkit-user-select:none}
+.stickMark{position:absolute;color:#a0acc2;font-size:13px;line-height:1;pointer-events:none}
+.stickNorth{top:9px;left:50%;transform:translateX(-50%)}.stickSouth{bottom:9px;left:50%;transform:translateX(-50%)}.stickWest{left:9px;top:50%;transform:translateY(-50%)}.stickEast{right:9px;top:50%;transform:translateY(-50%)}
+.joystickKnob{position:absolute;left:50%;top:50%;width:42%;height:42%;border-radius:50%;border:2px solid #8997b4;background:radial-gradient(circle at 38% 30%,#626f89,#343d50 70%);box-shadow:0 4px 7px #0007,inset 0 0 0 3px #ffffff0b;transform:translate(calc(-50% + var(--stick-x,0px)),calc(-50% + var(--stick-y,0px)));pointer-events:none}
+.joystickKnob.engaged{border-color:var(--acid);box-shadow:0 0 12px #d2ff5540}
+.oneButton .touch .dpad.joystick{display:none}
+#focusNative[hidden]{display:none!important}
+@media (orientation:landscape) and (max-height:600px) and (any-pointer:coarse){
+ .cabinet.focusMode{grid-template-columns:clamp(102px,19vw,146px) minmax(0,1fr) clamp(78px,13vw,110px);grid-template-rows:auto auto minmax(0,1fr);gap:4px 8px}
+ .cabinet.focusMode.movementOnly{grid-template-columns:clamp(102px,19vw,146px) minmax(0,1fr)}
+ .cabinet.focusMode.oneButton{grid-template-columns:minmax(0,1fr) clamp(78px,13vw,110px)}
+ .cabinet.focusMode .touch .dpad.joystick{width:100%;height:auto;max-width:146px;grid-column:1;grid-row:3;align-self:center;justify-self:center}
+ .cabinet.focusMode .focusToolbar{gap:5px}.cabinet.focusMode .focusToolbar button{min-height:34px;font-size:12px;padding:5px 8px}
+ .cabinet.focusMode .screen{overflow:hidden}
+ .cabinet.focusMode.firstPerson{grid-template-columns:clamp(96px,17vw,138px) minmax(0,1fr) clamp(132px,23vw,184px);grid-template-rows:auto auto auto minmax(0,1fr)}
+ .cabinet.focusMode.firstPerson .screen,.cabinet.focusMode.firstPerson .touch .dpad.joystick{grid-row:3/5}
+ .cabinet.focusMode.firstPerson .actionStack{grid-column:3;grid-row:3;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;max-width:none;gap:4px;align-self:start}
+ .cabinet.focusMode.firstPerson .touch .action,.cabinet.focusMode.firstPerson .touch .rpgAction{width:100%;max-width:none;min-width:0;height:44px;min-height:44px;padding:0 2px;font-size:11px;white-space:normal}
+ .cabinet.focusMode.firstPerson .depthExtra{grid-column:3;grid-row:4;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;align-content:start;align-self:stretch;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y}
+ .cabinet.focusMode.firstPerson .depthExtra button{font-size:11px;white-space:normal;overflow-wrap:anywhere;padding:4px 2px;min-height:44px;box-shadow:none}
+ .cabinet.focusMode.firstPerson .depthExtra #gameEndTurn{order:-2;grid-column:1/-1}
+ .cabinet.focusMode.firstPerson .depthExtra #gameTarget{order:-1}
+ .cabinet.focusMode.firstPerson .desktopAction{display:none}
+}
+@media (max-width:360px){.touch .dpad.joystick{width:128px;height:128px}}

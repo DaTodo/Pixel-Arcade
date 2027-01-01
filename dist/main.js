@@ -1,13 +1,14 @@
 import {W,H,games,drawArt} from './games.js';
 import {characterClasses,getClass,describeCharacter,attributes,attributeNames} from './dungeon-characters.js';
-import {GameInput,directionsAt} from './game-input.js';
+import {GameInput,joystickAt,landscapeAction} from './game-input.js';
 import {gamePath} from './game-pages.js';
 import {ageEligibility,guestBlocked,blockGuestSignup} from './age-screen.js';
 import {CaptchaGate,createTurnstileLoader,captchaOptions} from './turnstile.js';
 import {turnstileSiteKey} from './turnstile-config.js';
 import {connectCloud,ArcadeCloud,cloudConfigured} from './cloud.js';
 const $=id=>document.getElementById(id), canvas=$('playfield'), ctx=canvas.getContext('2d');
-const input=new GameInput(held=>{for(const b of document.querySelectorAll('[data-key]'))b.classList.toggle('held',held.has(b.dataset.key))});
+let joystickPointer=null;
+const input=new GameInput(held=>{if(joystickPointer!==null&&!input.pointers.has(joystickPointer)){joystickPointer=null;paintJoystick(0,0)}for(const b of document.querySelectorAll('[data-key]'))b.classList.toggle('held',held.has(b.dataset.key))});
 const keys=input.keys;
 ctx.imageSmoothingEnabled=false;
 let active=null,model=null,mode='idle',last=performance.now(),sound=false,audio=null,upgradePending=false;
@@ -279,7 +280,7 @@ $('characterSheet').onclick=openCharacterSheet;$('focusSheet').onclick=openChara
 $('characterDialog').addEventListener('close',()=>{if(mode==='sheet')mode=sheetMode||'running';sheetMode=null});
 function playRun(run,notice=''){
  cloudRun=run;localRunNotice=notice;input.clear();upgradePending=false;model=active.id==='depths'?new active.Game(api(),Math.random,{classId:selectedClass}):new active.Game(api());
- mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncDepthControls();
+ mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncDepthControls();syncLandscape();
 }
 async function start(confirmed=false){
  if(!active||mode==='starting')return;
@@ -306,22 +307,31 @@ async function start(confirmed=false){
   overlay('LOCAL PLAY','Online score unavailable',e.message+' You can still play and save your device best.','Play locally',()=>{if(runEpoch===epoch&&active===game&&mode==='localReady')playRun(null,'Local run only.')});
  }
 }
-function launch(id){let picked=games.find(g=>g.id===id);if(!picked)return;runEpoch++;cloudRun=null;view('game');active=picked;input.clear();model=null;mode='ready';$('classSelect').hidden=true;$('cabinet').hidden=false;$('gameButtons').hidden=false;$('characterSheet').hidden=picked.id!=='depths';$('focusSheet').hidden=picked.id!=='depths';$('gameUse').disabled=false;$('gameAction').disabled=false;$('gameGuard').disabled=false;$('gameCrouch').disabled=false;$('gameEndTurn').hidden=true;$('gameDisengage').hidden=true;$('gameUse').textContent='USE';$('depthExtra').hidden=picked.id!=='depths';$('gameTitle').textContent=active.title;$('gameSubtitle').textContent=active.genre;$('instructions').innerHTML=active.keys;$('cabinet').classList.toggle('firstPerson',!!active.firstPerson);$('cabinet').classList.toggle('oneButton',active.id==='sky');$('cabinet').classList.toggle('movementOnly',active.id==='coop'||active.id==='survive');$('gameCrouch').setAttribute('aria-pressed','false');$('gameCrouch').textContent='CROUCH';const action=$('gameAction'),actionLabel=active.id==='sky'?'BOOST':active.id==='star'?'FIRE':active.firstPerson?'STRIKE':'SWORD';action.textContent=actionLabel;action.setAttribute('aria-label',actionLabel);$('focusTitle').textContent=active.title;$('touchHint').textContent=active.firstPerson?'Tap CROUCH to move quietly, watch enemy suspicion, then STRIKE when SNEAK ATTACK appears. On your turn use the pad to move within your budget, take one action, then tap End turn. Disengage after moving away. USE for doors/chests. Drag to look.':active.id==='sky'?'Tap the playfield or BOOST to fly.':active.id==='survive'||active.id==='coop'?'Tap or slide the pad to move in eight directions.':'Slide the pad to move; hold '+actionLabel+' with your other thumb.';$('stat1').textContent='SCORE 0';$('stat2').textContent='READY';$('stat3').textContent='';$('best').textContent='BEST '+best(id);setPauseLabel('Pause');drawArt(ctx,id,W,H);if(active.id==='depths')void showClassSelection();else overlay(active.genre,active.title,active.help,'Start game',start)}
+function launch(id){let picked=games.find(g=>g.id===id);if(!picked)return;runEpoch++;cloudRun=null;view('game');active=picked;input.clear();model=null;mode='ready';$('classSelect').hidden=true;$('cabinet').hidden=false;$('gameButtons').hidden=false;$('characterSheet').hidden=picked.id!=='depths';$('focusSheet').hidden=picked.id!=='depths';$('gameUse').disabled=false;$('gameAction').disabled=false;$('gameGuard').disabled=false;$('gameCrouch').disabled=false;$('gameEndTurn').hidden=true;$('gameDisengage').hidden=true;$('gameUse').textContent='USE';$('depthExtra').hidden=picked.id!=='depths';$('gameTitle').textContent=active.title;$('gameSubtitle').textContent=active.genre;$('instructions').innerHTML=active.keys;$('cabinet').classList.toggle('firstPerson',!!active.firstPerson);$('cabinet').classList.toggle('oneButton',active.id==='sky');$('cabinet').classList.toggle('movementOnly',active.id==='coop'||active.id==='survive');$('gameCrouch').setAttribute('aria-pressed','false');$('gameCrouch').textContent='CROUCH';const action=$('gameAction'),actionLabel=active.id==='sky'?'BOOST':active.id==='star'?'FIRE':active.firstPerson?'STRIKE':'SWORD';action.textContent=actionLabel;action.setAttribute('aria-label',actionLabel);$('focusTitle').textContent=active.title;$('touchHint').textContent=active.firstPerson?'Tap CROUCH to move quietly, watch enemy suspicion, then STRIKE when SNEAK ATTACK appears. Use the joystick to walk and strafe, and drag the view to turn. On your turn move within your budget, take one action, then tap End turn. Disengage after moving away. USE for doors/chests. Drag to look.':active.id==='sky'?'Tap the playfield or BOOST to fly.':active.id==='survive'||active.id==='coop'?'Drag the joystick to move in eight directions.':'Drag the joystick to move; hold '+actionLabel+' with your other thumb.';$('stat1').textContent='SCORE 0';$('stat2').textContent='READY';$('stat3').textContent='';$('best').textContent='BEST '+best(id);setPauseLabel('Pause');drawArt(ctx,id,W,H);if(active.id==='depths')void showClassSelection();else {overlay(active.genre,active.title,active.help,'Start game',start);syncLandscape()}}
 function pause(){if(mode==='running'){mode='paused';releaseMouse();input.clear();setPauseLabel('Resume');overlay('PAUSED','Take a breather','Your game is right where you left it.','Resume',pause)}else if(mode==='paused'){mode='running';setPauseLabel('Pause');hideOverlay()}}
 document.addEventListener('click',e=>{let b=e.target.closest('[data-view],[data-play],.logo');if(!b)return;if(b.classList.contains('logo'))return;else if(b.dataset.play)location.assign(gamePath(b.dataset.play));else view(b.dataset.view)});
 function setPauseLabel(label){$('pause').textContent=label;$('focusPause').textContent=label}
 const cabinet=$('cabinet'),focusToolbar=cabinet.querySelector('.focusToolbar');
-let fallbackFocus=false,focusTransition=false;
+let fallbackFocus=false,focusTransition=false,autoFocus=false,landscapeDismissed=false;
+const landscapeMedia=matchMedia('(orientation: landscape) and (max-height: 600px) and (any-pointer: coarse)');
+function syncLandscape(){
+ const landscape=landscapeMedia.matches;
+ if(!landscape)landscapeDismissed=false;
+ const action=landscapeAction({landscape,eligible:!!active&&!cabinet.hidden&&!$('game').hidden&&mode!=='classSelect',transition:focusTransition,dismissed:landscapeDismissed,focused:isFocused(),autoFocused:autoFocus});
+ if(action==='exit'){autoFocus=false;fallbackFocus=false;setFocusMode(false)}
+ if(action==='enter'){autoFocus=true;fallbackFocus=true;setFocusMode(true)}
+}
+landscapeMedia.addEventListener('change',syncLandscape);
 function isFocused(){return cabinet.classList.contains('focusMode')}
 function setFocusMode(on){
  cabinet.classList.toggle('focusMode',on);document.body.classList.toggle('gameFocus',on);
- focusToolbar.hidden=!on;$('full').setAttribute('aria-pressed',String(on));
+ focusToolbar.hidden=!on;$('focusNative').hidden=!on||!autoFocus||document.fullscreenElement===cabinet||typeof cabinet.requestFullscreen!=='function'||document.fullscreenEnabled===false;$('full').setAttribute('aria-pressed',String(on));
  for(const el of document.querySelectorAll('body > header,body > footer,#game > .gameTop,#game > .gameDetails'))el.inert=on;
- input.clear();
+ input.clear();lookPointer=null;mouseX=null;
 }
 async function enterGameView(){
- if(focusTransition||isFocused())return;
- focusTransition=true;fallbackFocus=false;
+ if(focusTransition||(isFocused()&&!autoFocus))return;
+ focusTransition=true;autoFocus=false;fallbackFocus=false;
  try{
   if(typeof cabinet.requestFullscreen==='function'&&document.fullscreenEnabled!==false){
    try{await cabinet.requestFullscreen()}catch{}
@@ -330,20 +340,20 @@ async function enterGameView(){
   $('focusExit').focus({preventScroll:true});
  }finally{focusTransition=false}
 }
-async function exitGameView(){
+async function exitGameView(dismiss=false){
  if(focusTransition)return;
  focusTransition=true;
  try{
   if(document.fullscreenElement===cabinet){try{await document.exitFullscreen()}catch{if(document.fullscreenElement===cabinet)return}}
-  fallbackFocus=false;setFocusMode(false);$('full').focus({preventScroll:true});
+  landscapeDismissed=dismiss&&landscapeMedia.matches;autoFocus=false;fallbackFocus=false;setFocusMode(false);$('full').focus({preventScroll:true});
  }finally{focusTransition=false}
 }
 document.addEventListener('fullscreenchange',()=>{
  if(document.fullscreenElement===cabinet){fallbackFocus=false;setFocusMode(true)}
- else if(isFocused()&&!fallbackFocus){setFocusMode(false);$('full').focus({preventScroll:true})}
+ else if(isFocused()&&!fallbackFocus){landscapeDismissed=landscapeMedia.matches;autoFocus=false;setFocusMode(false);$('full').focus({preventScroll:true})}
 });
 $('pause').onclick=pause;$('focusPause').onclick=pause;$('restart').onclick=()=>{if(active)start()};
-$('full').onclick=()=>void (isFocused()?exitGameView():enterGameView());$('focusExit').onclick=()=>void exitGameView();
+$('full').onclick=()=>void (isFocused()?exitGameView(true):enterGameView());$('focusExit').onclick=()=>void exitGameView(true);$('focusNative').onclick=()=>void enterGameView();
 const playable=new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','KeyC','KeyF','KeyI','KeyT','KeyH','KeyR','KeyG','KeyV','KeyB','KeyX','Space','KeyZ','Escape','KeyP','Enter']);
 window.addEventListener('keydown',e=>{
  if(mode==='sheet'){if(['Escape','KeyI'].includes(e.code)){e.preventDefault();$('characterDialog').close()}return}
@@ -368,12 +378,13 @@ window.addEventListener('pagehide',()=>{input.clear();ambience.pause();releaseMo
 const pad=$('directionPad'),action=$('gameAction'),guard=$('gameGuard'),use=$('gameUse'),crouch=$('gameCrouch');
 function capture(el,e){try{el.setPointerCapture(e.pointerId)}catch{}}
 function primaryPointer(e){return e.pointerType!=='mouse'||e.button===0}
+function paintJoystick(x,y){const knob=$('joystickKnob'),r=pad.getBoundingClientRect(),travel=Math.min(r.width,r.height)*.28;knob.style.setProperty('--stick-x',x*travel+'px');knob.style.setProperty('--stick-y',y*travel+'px');knob.classList.toggle('engaged',x!==0||y!==0)}
+function sampleJoystick(e,initial){const v=joystickAt(e.clientX,e.clientY,pad.getBoundingClientRect(),!!active?.firstPerson);paintJoystick(v.x,v.y);if(initial)input.setPointer(e.pointerId,v.keys);else input.movePointer(e.pointerId,v.keys)}
 pad.addEventListener('pointerdown',e=>{
- if(mode!=='running'||!primaryPointer(e))return;
- e.preventDefault();capture(pad,e);
- input.setPointer(e.pointerId,directionsAt(e.clientX,e.clientY,pad.getBoundingClientRect()));
+ if(mode!=='running'||!primaryPointer(e)||joystickPointer!==null)return;
+ e.preventDefault();joystickPointer=e.pointerId;capture(pad,e);sampleJoystick(e,true);
 });
-pad.addEventListener('pointermove',e=>{if(mode==='running')input.movePointer(e.pointerId,directionsAt(e.clientX,e.clientY,pad.getBoundingClientRect()))});
+pad.addEventListener('pointermove',e=>{if(mode==='running'&&joystickPointer===e.pointerId)sampleJoystick(e,false)});
 action.addEventListener('pointerdown',e=>{
  if(mode!=='running'||!primaryPointer(e))return;
  e.preventDefault();capture(action,e);
