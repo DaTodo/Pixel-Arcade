@@ -3,9 +3,21 @@ export const FOV_PLANE=.70;
 export const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 // 0 flat floor, 1 stone wall, 2 door, 3 pillar, 4 stacked crates,
  // 5/6/7 walkable stone steps and landings.
-export const walkableTile=tile=>tile===0||tile===5||tile===6||tile===7;
+export const walkableTile=tile=>[0,5,6,7,8,9].includes(tile);
 export const tileHeight=tile=>tile===5?.14:tile===6?.28:tile===7?.42:0;
 export const groundHeight=(map,x,y)=>tileHeight(map[Math.floor(y)]?.[Math.floor(x)]);
+// Tile 8 rubble, 9 shallow water, 10 waist-high barricade.
+export const terrainCost=(map,x,y)=>{const tile=map[Math.floor(y)]?.[Math.floor(x)];return tile===8?2:tile===9?1.5:1};
+export const surfaceHeight=(map,x,y)=>map[Math.floor(y)]?.[Math.floor(x)]===10?.42:groundHeight(map,x,y);
+export function movementCost(map,a,b){
+ const dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy);if(!length)return 0;
+ const cuts=[0,1];for(const [start,delta] of [[a.x,dx],[a.y,dy]]){if(!delta)continue;for(let k=Math.floor(Math.min(start,start+delta))+1;k<Math.max(start,start+delta);k++){const t=(k-start)/delta;if(t>0&&t<1)cuts.push(t)}}
+ cuts.sort((a,b)=>a-b);let cost=0;for(let i=1;i<cuts.length;i++){const t=(cuts[i]+cuts[i-1])/2;cost+=(cuts[i]-cuts[i-1])*length*terrainCost(map,a.x+dx*t,a.y+dy*t)}return cost;
+}
+export function pathBlockedByCover(map,a,b){const d=Math.hypot(b.x-a.x,b.y-a.y);for(let t=.05;t<d;t+=.05){const f=t/d;if(map[Math.floor(a.y+(b.y-a.y)*f)]?.[Math.floor(a.x+(b.x-a.x)*f)]===10)return true}return false}
+export function coverBonus(map,a,b){
+ const d=Math.hypot(b.x-a.x,b.y-a.y);for(let t=.05;t<d;t+=.05){if(d-t>1.3)continue;const f=t/d;if(map[Math.floor(a.y+(b.y-a.y)*f)]?.[Math.floor(a.x+(b.x-a.x)*f)]===10)return 2;}return 0;
+}
 export const wallAt=(map,x,y)=>!walkableTile(map[Math.floor(y)]?.[Math.floor(x)]);
 export const stepAllowed=(map,x,y,nx,ny)=>Math.abs(groundHeight(map,x,y)-groundHeight(map,nx,ny))<=.145;
 // A doorway is an independent piece of geometry. The two stone jambs and
@@ -58,7 +70,7 @@ export function castRay(map,x,y,rx,ry,visit=null,doors=null,backgroundOnly=false
   if(tx<ty){t=tx;tx+=dx;ix+=sx;side=0}else{t=ty;ty+=dy;iy+=sy;side=1}
   if(solid&&solid.distance<t)return solid;
   if(visit)visit(ix,iy,t);
-  if(wallAt(map,ix,iy)&&!(doors!==null&&map[iy]?.[ix]===2)){let u=side===0?y+t*ry:x+t*rx;u-=Math.floor(u);return {distance:Math.max(.035,t),side,u,x:ix,y:iy}}
+  if(wallAt(map,ix,iy)&&map[iy]?.[ix]!==10&&!(doors!==null&&map[iy]?.[ix]===2)){let u=side===0?y+t*ry:x+t*rx;u-=Math.floor(u);return {distance:Math.max(.035,t),side,u,x:ix,y:iy}}
  }
  return {distance:64,side:0,u:0,x:ix,y:iy};
 }
@@ -68,7 +80,7 @@ export function lineOfSight(map,a,b,doors=null){
  if(castRay(map,a.x,a.y,dx/d,dy/d,null,doors).distance<=d-.03)return false;
  // Raised ground can screen a low, crouching target behind a riser.
  const az=groundHeight(map,a.x,a.y)+(a.crouched?.34:.5),bz=groundHeight(map,b.x,b.y)+(b.crouched?.34:.5);
- for(let t=.10;t<d-.05;t+=.10){const f=t/d;if(groundHeight(map,a.x+dx*f,a.y+dy*f)>az+(bz-az)*f-.015)return false}
+ for(let t=.10;t<d-.05;t+=.10){const f=t/d;if(surfaceHeight(map,a.x+dx*f,a.y+dy*f)>az+(bz-az)*f-.015)return false}
  return true;
 }
 export function nextStep(map,start,target){
@@ -102,8 +114,9 @@ export function visibleCells(map,player,radius,rays=161,doors=null){
  const cos=Math.cos(player.angle),sin=Math.sin(player.angle);
  for(let i=0;i<rays;i++){
   const cx=2*i/(rays-1)-1,rx=cos-sin*FOV_PLANE*cx,ry=sin+cos*FOV_PLANE*cx,len=Math.hypot(rx,ry);
-  castRay(map,player.x,player.y,rx/len,ry/len,(x,y,d)=>{
-   if(d<radius&&y>=0&&y<map.length&&x>=0&&x<map[y].length)visible.add(cellKey(x,y));
+  let screened=false;castRay(map,player.x,player.y,rx/len,ry/len,(x,y,d)=>{
+   if(!screened&&d<radius&&y>=0&&y<map.length&&x>=0&&x<map[y].length)visible.add(cellKey(x,y));
+   if(player.crouched&&map[y]?.[x]===10)screened=true;
   },doors);
  }
  return visible;
@@ -115,4 +128,5 @@ export function inSight(map,player,target,radius,doors=null){
  const cos=Math.cos(player.angle),sin=Math.sin(player.angle),depth=dx*cos+dy*sin,lateral=-dx*sin+dy*cos;
  return depth>0&&Math.abs(lateral)<=depth*FOV_PLANE&&lineOfSight(map,player,target,doors);
 }
+
 

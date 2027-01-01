@@ -20,8 +20,11 @@ function save(){try{localStorage.setItem('pixel-arcade-scores',JSON.stringify(re
 function best(id){return Math.max(0,Number(records[id])||0)}
 function record(score){if(active&&score>best(active.id)){records[active.id]=score;save()}if(active)$('best').textContent='BEST '+best(active.id)}
 function tone(kind){if(!sound||!audio||audio.state!=='running')return;try{const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;o.type='square';o.frequency.setValueAtTime(kind==='shoot'?340:kind==='hit'?100:620,t);o.frequency.exponentialRampToValueAtTime(kind==='pop'?250:kind==='hit'?55:200,t+.07);g.gain.setValueAtTime(.025,t);g.gain.exponentialRampToValueAtTime(.001,t+.08);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.085)}catch{}}
+const ambience=new Audio();ambience.loop=true;ambience.volume=.20;ambience.preload="none";let ambienceWanted=false;
+function syncAmbience(){const wanted=sound&&active?.id==="depths"&&mode==="running"&&!document.hidden;if(wanted===ambienceWanted)return;ambienceWanted=wanted;if(wanted){if(!ambience.getAttribute('src'))ambience.src="/dungeon-ambience.ogg";ambience.play().catch(()=>{})}else ambience.pause()}
+function releaseMouse(){if(document.pointerLockElement===canvas)document.exitPointerLock?.()}
 function updateSound(){$('sound').textContent='Sound: '+(sound?'on':'off');$('sound').setAttribute('aria-pressed',String(sound))}
-$('sound').onclick=()=>{sound=!sound;if(sound){try{audio ||=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}}updateSound();save()};
+$('sound').onclick=()=>{sound=!sound;if(sound){try{audio ||=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}}updateSound();save();syncAmbience()};
 updateSound();
 function renderLibrary(){$('gameGrid').innerHTML=games.map(g=>'<article class="gameCard"><a class="cover" href="'+gamePath(g.id)+'" aria-label="Play '+g.title+'"><canvas id="cover-'+g.id+'" width="320" height="180" aria-hidden="true"></canvas><span class="genre">'+g.genre+'</span></a><div class="cardBody"><h3><a class="gameNameLink" href="'+gamePath(g.id)+'">'+g.title+'</a></h3><p>'+g.details+'</p><div class="cardBottom"><span class="record">BEST <b>'+best(g.id).toLocaleString()+'</b></span><a class="playButton" href="'+gamePath(g.id)+'">▶ Play</a></div></div></article>').join('');for(let g of games){let c=$('cover-'+g.id);drawArt(c.getContext('2d'),g.id,c.width,c.height)}}
 function renderScores(){
@@ -242,6 +245,9 @@ function syncDepthControls(){
  const c=model.encounter,turn=!c||c.phase==='player',act=!c||model.canAct(),n=model.inventory.count('potion');
  b.disabled=skill&&(model.skillUses===0||!act);$('gameAction').disabled=!act;$('gameGuard').disabled=!act;$('gameCrouch').disabled=!!c;
  $('gamePotion').textContent='Potion ('+n+')';$('gamePotion').disabled=!act||!n||model.hp>=model.maxHp;$('gameTarget').disabled=!c||!turn||model.livingFoes().length<2;
+ $('depthStrike').disabled=!act;$('depthGuard').disabled=!c||!act;$('depthUse').textContent=c?model.template.skill.name+' ('+model.skillUses+')':'Use';$('depthUse').disabled=b.disabled;$('depthCrouch').disabled=!!c;$('depthCrouch').textContent=model.p.crouched?'Stand':'Crouch';$('depthCrouch').setAttribute('aria-pressed',String(model.p.crouched));
+ for(const id of ['depthDash','depthBonus','depthWithdraw'])$(id).hidden=!c;
+ $('depthDash').disabled=!c||!act;$('depthWithdraw').disabled=!c||!act;$('depthBonus').disabled=!c||!turn||!c.bonusAvailable;$('depthBonus').textContent=model.bonusName+' (B)';
  $('gameEndTurn').hidden=!c;$('gameEndTurn').disabled=!turn;$('gameDisengage').hidden=!c;$('gameDisengage').disabled=!act;
 }
 function renderCharacterSheet(){
@@ -253,12 +259,18 @@ function renderCharacterSheet(){
 }
 function openCharacterSheet(){
  if(active?.id!=='depths'||!model||!['running','paused'].includes(mode))return;
- sheetMode=mode;mode='sheet';input.clear();renderCharacterSheet();$('characterDialog').showModal();
+ releaseMouse();sheetMode=mode;mode='sheet';input.clear();renderCharacterSheet();$('characterDialog').showModal();
 }
 $('sheetContent').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!model||mode!=='sheet')return;
  if(b.dataset.equip)model.equipItem(b.dataset.equip);else if(b.dataset.unequip)model.unequipItem(b.dataset.unequip);else if(b.dataset.drink&&model.usePotion()&&model.encounter){$('characterDialog').close();return}renderCharacterSheet();syncDepthControls();
 });
-$('gameTarget').onclick=()=>{if(mode==='running'&&active?.id==='depths')model?.cycleTarget()};
+function depthAction(fn){return ()=>{if(mode==='running'&&active?.id==='depths'&&model){fn(model);syncDepthControls()}}}
+ $('depthStrike').onclick=depthAction(m=>m.requestStrike());$('depthUse').onclick=depthAction(m=>m.encounter?m.startSkill():m.interact());
+ $('depthGuard').onclick=depthAction(m=>m.startGuard());$('depthCrouch').onclick=depthAction(m=>m.toggleCrouch());
+ $('depthDash').onclick=depthAction(m=>m.startDash());$('depthBonus').onclick=depthAction(m=>m.startBonus());$('depthWithdraw').onclick=depthAction(m=>m.startWithdraw());$('depthGear').onclick=openCharacterSheet;
+ $('depthLock').onclick=()=>{if(mode!=='running'||active?.id!=='depths')return;if(document.pointerLockElement===canvas){releaseMouse();return}try{const result=canvas.requestPointerLock?.();result?.catch?.(()=>{})}catch{}};
+ document.addEventListener('pointerlockchange',()=>{const locked=document.pointerLockElement===canvas;const b=$('depthLock');b.setAttribute('aria-pressed',String(locked));b.textContent=locked?'Unlock mouse (Esc)':'Lock mouse';if(!locked)input.clear()});
+ $('gameTarget').onclick=()=>{if(mode==='running'&&active?.id==='depths')model?.cycleTarget()};
 $('gamePotion').onclick=()=>{if(mode==='running'&&active?.id==='depths')model?.usePotion();syncDepthControls()};
 $('gameEndTurn').onclick=()=>{if(mode==='running'&&active?.id==='depths'){model?.endPlayerTurn();syncDepthControls()}};
 $('gameDisengage').onclick=()=>{if(mode==='running'&&active?.id==='depths'){model?.disengage();syncDepthControls()}};
@@ -295,7 +307,7 @@ async function start(confirmed=false){
  }
 }
 function launch(id){let picked=games.find(g=>g.id===id);if(!picked)return;runEpoch++;cloudRun=null;view('game');active=picked;input.clear();model=null;mode='ready';$('classSelect').hidden=true;$('cabinet').hidden=false;$('gameButtons').hidden=false;$('characterSheet').hidden=picked.id!=='depths';$('focusSheet').hidden=picked.id!=='depths';$('gameUse').disabled=false;$('gameAction').disabled=false;$('gameGuard').disabled=false;$('gameCrouch').disabled=false;$('gameEndTurn').hidden=true;$('gameDisengage').hidden=true;$('gameUse').textContent='USE';$('depthExtra').hidden=picked.id!=='depths';$('gameTitle').textContent=active.title;$('gameSubtitle').textContent=active.genre;$('instructions').innerHTML=active.keys;$('cabinet').classList.toggle('firstPerson',!!active.firstPerson);$('cabinet').classList.toggle('oneButton',active.id==='sky');$('cabinet').classList.toggle('movementOnly',active.id==='coop'||active.id==='survive');$('gameCrouch').setAttribute('aria-pressed','false');$('gameCrouch').textContent='CROUCH';const action=$('gameAction'),actionLabel=active.id==='sky'?'BOOST':active.id==='star'?'FIRE':active.firstPerson?'STRIKE':'SWORD';action.textContent=actionLabel;action.setAttribute('aria-label',actionLabel);$('focusTitle').textContent=active.title;$('touchHint').textContent=active.firstPerson?'Tap CROUCH to move quietly, watch enemy suspicion, then STRIKE when SNEAK ATTACK appears. On your turn use the pad to move within your budget, take one action, then tap End turn. Disengage after moving away. USE for doors/chests. Drag to look.':active.id==='sky'?'Tap the playfield or BOOST to fly.':active.id==='survive'||active.id==='coop'?'Tap or slide the pad to move in eight directions.':'Slide the pad to move; hold '+actionLabel+' with your other thumb.';$('stat1').textContent='SCORE 0';$('stat2').textContent='READY';$('stat3').textContent='';$('best').textContent='BEST '+best(id);setPauseLabel('Pause');drawArt(ctx,id,W,H);if(active.id==='depths')void showClassSelection();else overlay(active.genre,active.title,active.help,'Start game',start)}
-function pause(){if(mode==='running'){mode='paused';input.clear();setPauseLabel('Resume');overlay('PAUSED','Take a breather','Your game is right where you left it.','Resume',pause)}else if(mode==='paused'){mode='running';setPauseLabel('Pause');hideOverlay()}}
+function pause(){if(mode==='running'){mode='paused';releaseMouse();input.clear();setPauseLabel('Resume');overlay('PAUSED','Take a breather','Your game is right where you left it.','Resume',pause)}else if(mode==='paused'){mode='running';setPauseLabel('Pause');hideOverlay()}}
 document.addEventListener('click',e=>{let b=e.target.closest('[data-view],[data-play],.logo');if(!b)return;if(b.classList.contains('logo'))return;else if(b.dataset.play)location.assign(gamePath(b.dataset.play));else view(b.dataset.view)});
 function setPauseLabel(label){$('pause').textContent=label;$('focusPause').textContent=label}
 const cabinet=$('cabinet'),focusToolbar=cabinet.querySelector('.focusToolbar');
@@ -332,14 +344,14 @@ document.addEventListener('fullscreenchange',()=>{
 });
 $('pause').onclick=pause;$('focusPause').onclick=pause;$('restart').onclick=()=>{if(active)start()};
 $('full').onclick=()=>void (isFocused()?exitGameView():enterGameView());$('focusExit').onclick=()=>void exitGameView();
-const playable=new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','KeyC','KeyF','KeyI','KeyT','KeyH','KeyR','KeyG','Space','KeyZ','Escape','KeyP','Enter']);
+const playable=new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','KeyC','KeyF','KeyI','KeyT','KeyH','KeyR','KeyG','KeyV','KeyB','KeyX','Space','KeyZ','Escape','KeyP','Enter']);
 window.addEventListener('keydown',e=>{
  if(mode==='sheet'){if(['Escape','KeyI'].includes(e.code)){e.preventDefault();$('characterDialog').close()}return}
- if(!active||!playable.has(e.code)||(!active.firstPerson&&['KeyQ','KeyE','KeyC','KeyF','KeyI','KeyT','KeyH','KeyR','KeyG'].includes(e.code)))return;
+ if(!active||!playable.has(e.code)||(!active.firstPerson&&['KeyQ','KeyE','KeyC','KeyF','KeyI','KeyT','KeyH','KeyR','KeyG','KeyV','KeyB','KeyX'].includes(e.code)))return;
  if(e.target instanceof HTMLButtonElement&&['Space','Enter'].includes(e.code)&&(mode!=='running'||e.target.id==='gameCrouch'))return;
  if(['Space','Enter'].includes(e.code)&&e.target instanceof HTMLButtonElement&&e.target.closest('.focusToolbar,.gameButtons,.depthExtra'))return;
  e.preventDefault();
- if(!e.repeat&&(e.code==='Escape'||e.code==='KeyP')){pause();return}
+ if(!e.repeat&&(e.code==='Escape'||e.code==='KeyP')){if(e.code==='Escape'&&document.pointerLockElement===canvas){releaseMouse();return}pause();return}
  if(mode==='ready'&&e.code==='Enter'){start();return}
  if(active?.id==='depths'&&e.code==='KeyI'&&!e.repeat){openCharacterSheet();return}
  if(mode==='running'){
@@ -352,7 +364,7 @@ window.addEventListener('keydown',e=>{
 window.addEventListener('keyup',e=>input.keyUp(e.code));
 window.addEventListener('blur',()=>{input.clear();if(mode==='running')pause()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){input.clear();if(mode==='running')pause()}});
-window.addEventListener('pagehide',()=>input.clear());
+window.addEventListener('pagehide',()=>{input.clear();ambience.pause();releaseMouse()});
 const pad=$('directionPad'),action=$('gameAction'),guard=$('gameGuard'),use=$('gameUse'),crouch=$('gameCrouch');
 function capture(el,e){try{el.setPointerCapture(e.pointerId)}catch{}}
 function primaryPointer(e){return e.pointerType!=='mouse'||e.button===0}
@@ -376,12 +388,19 @@ for(const event of ['pointerup','pointercancel'])window.addEventListener(event,e
 canvas.addEventListener('pointerdown',e=>{if(mode==='running'&&active?.id==='sky'&&primaryPointer(e)){e.preventDefault();model.pulse()}});
 // Drag look is opt-in for first-person adventures. It does not lock the cursor.
 let lookPointer=null,lookX=0;
-canvas.addEventListener('pointerdown',e=>{if(mode==='running'&&active?.firstPerson&&primaryPointer(e)&&lookPointer===null){e.preventDefault();lookPointer=e.pointerId;lookX=e.clientX;capture(canvas,e)}});
+canvas.addEventListener('pointerdown',e=>{if(mode==='running'&&active?.firstPerson&&e.pointerType!=='mouse'&&primaryPointer(e)&&lookPointer===null){e.preventDefault();lookPointer=e.pointerId;lookX=e.clientX;capture(canvas,e)}});
 canvas.addEventListener('pointermove',e=>{if(lookPointer!==e.pointerId)return;const dx=e.clientX-lookX;lookX=e.clientX;if(mode==='running'&&active?.firstPerson)model.look(dx/Math.max(1,canvas.getBoundingClientRect().width)*3.2);else lookPointer=null});
 const releaseLook=e=>{if(lookPointer===e.pointerId)lookPointer=null};
 for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,releaseLook);
 window.addEventListener('pointerup',releaseLook);window.addEventListener('pointercancel',releaseLook);window.addEventListener('blur',()=>{lookPointer=null});document.addEventListener('visibilitychange',()=>{if(document.hidden)lookPointer=null});
-function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(mode==='running'&&model){model.update(dt);model.draw(ctx,dt);syncDepthControls()}requestAnimationFrame(frame)}
+let mouseX=null;
+ canvas.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')mouseX=e.clientX});
+ canvas.addEventListener('pointerleave',()=>{mouseX=null});
+ canvas.addEventListener('pointermove',e=>{if(e.pointerType!=='mouse'||document.pointerLockElement===canvas)return;const dx=mouseX===null?0:e.clientX-mouseX;mouseX=e.clientX;if(mode==='running'&&active?.firstPerson)model.look(dx/Math.max(1,canvas.getBoundingClientRect().width)*3.2)});
+ document.addEventListener('mousemove',e=>{if(document.pointerLockElement===canvas&&mode==='running'&&active?.firstPerson)model.look(e.movementX*.004)});
+ canvas.addEventListener('click',e=>{if(mode!=='running'||!active?.firstPerson||e.pointerType==='touch')return;if(document.pointerLockElement===canvas){model.requestStrike();return}const r=canvas.getBoundingClientRect();model.selectAt((e.clientX-r.left)*canvas.width/r.width,(e.clientY-r.top)*canvas.height/r.height)});
+ function frame(now){syncAmbience();if(mode!=='running'||active?.id!=='depths')releaseMouse();let dt=Math.min(.05,(now-last)/1000);last=now;if(mode==='running'&&model){model.update(dt);model.draw(ctx,dt);syncDepthControls()}requestAnimationFrame(frame)}
 const hero=$('heroArt');drawArt(hero.getContext('2d'),'star',hero.width,hero.height,true);renderLibrary();if(document.body.dataset.gamePage)launch(document.body.dataset.gamePage);else if(location.hash==='#account'||location.hash==='#scores')view(location.hash.slice(1));initCloud();requestAnimationFrame(frame);
+
 
 

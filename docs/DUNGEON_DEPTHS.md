@@ -89,3 +89,16 @@ Every initiative entry gets its own movement allowance, reset at the start of it
 Iron ward armor reduces movement by 0.5 tile (minimum 1). Movement budgets are class-specific, independent of DEX. The action/movement display follows the active actor; the character sheet shows base/equipped movement. Enemy AI moves toward the last seen player position, avoids other combatants, and attacks only when in reach and with line of sight; if it cannot reach you within the budget/approach timeout it forfeits the attack. Reinforcements don't replenish the active actor's allowance. On the player turn, press R or tap End turn even if you have unused movement or action. G / Disengage consumes the action and ends the encounter only if more than 1.9 tiles from every participating foe; no automatic retreat movement. A short grace period remains.
 
 This is the first tactical action-economy pass. No opportunity attacks, dash, bonus actions, difficult-terrain costs, combat door interaction or enemy post-attack repositioning yet. Unengaged enemies still move and investigate in real time; pause and character sheet still suspend simulation.
+
+
+### Mouse controls and tactical turn expansion
+
+Move the mouse horizontally over the playfield to look (WASD still moves and strafes); click a visible enemy sprite to select it. Lock mouse captures the pointer for continuous turning and a click strikes; Escape releases the pointer. Open the character sheet or pause to release it too. Touch drag and keyboard arrows remain available. The clickable action bar mirrors the available player actions.
+
+* **Dash (V):** spend the main action to add the base movement allowance.
+* **Withdraw (X):** spend the action to prevent enemy opportunity attacks for this turn. G / Disengage retains its separate escape-from-encounter rules.
+* **Bonus (B):** once per player turn, independent of the main action. Warrior Brace (+2 AC until next turn), Rogue Slip away or Ranger Quickstep (+1 movement and safe retreat), Mage Channel or Bard Inspire (+2 next attack, does not stack with Guard focus), Cleric Minor mend (4 HP, only when injured).
+* Opportunity attacks trigger when leaving an engaged enemy's 1.4-tile melee reach, if visible from the old position; each foe resets its reaction on its turn. Melee players can react once per turn cycle if a foe leaves their reach. The reaction uses the normal d20 attack and damage rules.
+* Rubble (tile 8) costs 2 movement per distance, water (9) costs 1.5; both affect enemy movement too. Low barricades (10) block traversal, can screen crouching targets, and give +2 AC when between an attacker and nearby target. Enemy AI uses its usual movement/action budget, not player-only dash or bonus actions.
+
+Original generated retro ambience (dungeon-ambience.ogg) is a compressed, crossfaded loop, requested specifically for this game; it contains no intentional quotations or third-party music. Playback is opt-in via Sound and stops outside active Dungeon Depths gameplay. The private generation continuation is not published.

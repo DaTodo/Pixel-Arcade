@@ -103,7 +103,7 @@ Object.assign(room.p,{x:door.x-1,y:door.y,angle:0});assert(room.interact());room
 for(let i=0;i<20;i++)room.update(.05);assert(door.open);assert(canOccupy(room.map,door.x,door.y,.19,room.doors));
 const chest=room.chests[0];Object.assign(room.p,{x:chest.x-1,y:chest.y,angle:0});room.hp=20;const gold=room.gold;assert(room.interact());assert(chest.opened);assert(room.gold>gold);assert(room.hp>20);assert(!room.interact());
 const {game:guard,e:foe}=duel();advance(guard,'player');keys.add('KeyQ');guard.update(.05);keys.clear();assert(guard.guard);assert.equal(guard.encounter.phase,'guardResult');advance(guard,'enemyResult');assert.equal(guard.enemyRoll.roll.armor,17);assert(!guard.enemyRoll.roll.hit);advance(guard,'player');keys.add('Space');guard.update(.05);keys.clear();advance(guard,'playerResult');assert.equal(guard.playerRoll.roll.bonus,guard.derived.attack+2);
-const {game:retreat,e:attacker}=duel();advance(retreat,'player');keys.add('ArrowDown');for(let i=0;i<12;i++)retreat.update(.05);keys.clear();assert(retreat.disengage());assert.equal(retreat.encounter.phase,'retreatResult');for(let i=0;i<24;i++)retreat.update(.05);assert.equal(retreat.encounter,null);assert.equal(retreat.hp,retreat.maxHp);assert(!retreat.enemyRoll);
+const {game:retreat,e:attacker}=duel();advance(retreat,'player');keys.add('ArrowDown');for(let i=0;i<12;i++)retreat.update(.05);keys.clear();assert(retreat.disengage());assert.equal(retreat.encounter.phase,'retreatResult');for(let i=0;i<24;i++)retreat.update(.05);assert.equal(retreat.encounter,null);assert(retreat.hp<retreat.maxHp);assert(retreat.enemyRoll?.roll.hit);assert.equal(attacker.reactionReady,false);
 const {game:blocked,e:obstacle}=duel();advance(blocked,'player');Object.assign(blocked.p,{x:1.25,y:2.5,angle:0});Object.assign(obstacle,{x:2.15,y:2.5});keys.add('ArrowDown');blocked.update(.05);keys.clear();assert(!blocked.disengage());assert.equal(blocked.encounter.phase,'player');assert.equal(blocked.p.x,1.25);
 const {game:death}=duel(()=>.95);advance(death,'player');death.hp=1;keys.add('Space');death.update(.05);keys.clear();advance(death,'enemyResult');for(let i=0;i<25;i++)death.update(.05);assert(death.over);
 console.log('Physical one-cell doors, one-time chests, guard bonus, blocked/unblocked retreat, encounter defeat verified.');
@@ -351,3 +351,16 @@ const agile=new DungeonDepths(api,()=>.65,{classId:'rogue'});assert(agile.derive
 tactical.draw(canvasStub);distant.draw(canvasStub);
 console.log('Split movement, one-action limit, explicit end turn, blocked movement, body collision, enemy distance caps, reset per turn and armor speed penalty verified.');
 }
+
+
+import {movementCost,terrainCost,coverBonus,pathBlockedByCover} from '../dist/raycast.js';
+{
+ const map=Array.from({length:6},(_,y)=>Array.from({length:8},(_,x)=>!x||!y||x===7||y===5?1:0));
+ map[2][3]=8;map[2][4]=9;map[3][3]=10;
+ assert.equal(terrainCost(map,3.5,2.5),2);assert.equal(movementCost(map,{x:2.5,y:2.5},{x:4.5,y:2.5}),3.25);
+ const left={x:2.8,y:3.5},right={x:4.2,y:3.5};assert(lineOfSight(map,left,right));assert(!lineOfSight(map,{...left,crouched:true},{...right,crouched:true}));assert(!canOccupy(map,3.5,3.5));assert(pathBlockedByCover(map,left,right));assert.equal(coverBonus(map,left,right),2);
+ const {game:dash}=duel();advance(dash,'player');const before=dash.encounter.moveLeft;assert(dash.startDash());assert.equal(dash.encounter.moveLeft,before*2);assert(!dash.startDash());assert(dash.startBonus());assert(dash.encounter.braced);assert(!dash.startBonus());
+ const {game:safe,e:foe}=duel();advance(safe,'player');assert(safe.startWithdraw());const hp=safe.hp;keys.add('ArrowDown');for(let i=0;i<12;i++)safe.update(.05);keys.clear();assert.equal(safe.hp,hp);assert(foe.reactionReady);assert(!safe.canAct());
+ const {game:target,e:pick}=duel();advance(target,'player');assert(target.selectAt(320,130));assert.equal(target.encounter.target,pick);
+}
+console.log('Dash, class bonus, safe withdrawal, reactions, mouse target selection, rubble/water costs and partial cover verified.');
