@@ -122,3 +122,23 @@ body.gameFocus{overflow:hidden;overscroll-behavior:none}
 .firstPerson .touch .crouchAction{color:#b0d6a3;border-color:#608660}
 .firstPerson .touch .crouchAction[aria-pressed="true"]{background:#31543b;color:#e1f6c9;border-color:#a3d697}
 @media (orientation:landscape) and (max-height:600px) and (any-pointer:coarse){.cabinet.focusMode.firstPerson .actionStack{gap:4px}.cabinet.focusMode.firstPerson .touch .action{height:44px;min-height:44px}.cabinet.focusMode.firstPerson .touch .rpgAction{height:44px;min-height:44px}}
+
+/* Only Dungeon Depths uses the character roster and character sheet. */
+.classSelect[hidden],.cabinet[hidden],.gameButtons[hidden],#characterSheet[hidden],#focusSheet[hidden]{display:none!important}
+.classSelect{background:#191b25;border:1px solid #3b4052;border-radius:9px;padding:24px;color:#e7e4dd}
+.classIntro h2{margin:0 0 8px;font-size:clamp(23px,4vw,34px);letter-spacing:-.4px}.classIntro p{color:#aeb3c4;margin:0 0 20px}
+.classGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.classCard{background:#222632;border:1px solid #424958;color:#f3f1ea;border-radius:8px;text-align:left;padding:14px;display:flex;flex-direction:column;gap:9px;min-width:0}
+.classCard[aria-pressed=true]{border-color:#d7b477;box-shadow:0 0 0 1px #d7b477;background:#2e2b2b}
+.classCard:hover{border-color:#d7b477}.classCard strong{font-size:21px;color:#f4d49b}.classCard .classRole{font-size:13px;line-height:1.4;color:#c4c4d0;min-height:36px}
+.classCard .classWeapon{font-size:12px;font-family:monospace;color:#d8bb8a}.classStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.classStats span{display:flex;flex-direction:column;gap:2px;padding:6px;background:#141721;border-radius:4px;min-width:0;line-height:1.2}
+.classStats small{font-size:10px;color:#aab1bf}.classStats b{font-size:16px;font-family:monospace;color:#e5decf}.classStats .statPrimary b{color:#f3c77c}
+.classPreview{margin:18px 0 14px;border:1px solid #414556;background:#131620;border-radius:6px;padding:14px;display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.classPreview h3{font-size:18px;margin:0 0 5px;color:#f3d39a}.classPreview p{font-size:13px;line-height:1.5;color:#c5c7d1;margin:0}.classPreview .classSummary{flex:1 1 250px}
+.classMetrics{display:flex;flex-wrap:wrap;gap:7px;align-items:center}.classMetrics span{background:#252a36;border:1px solid #42495a;border-radius:4px;padding:7px 9px;font:700 12px monospace;color:#e8e1d2}
+#beginChapter{width:100%;background:#e2bd80;color:#262015;box-shadow:3px 3px 0 #80633d}
+.characterDialog{width:min(520px,calc(100% - 24px));max-height:90vh;overflow:auto;color:#eee;background:#181b25;border:1px solid #6c624f;border-radius:9px;padding:18px}
+.characterDialog::backdrop{background:#03050acb}.sheetHeader{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:12px}.sheetHeader h2{color:#f3d39a;margin:0;font-size:25px}.sheetBody{display:flex;flex-direction:column;gap:12px}.sheetBody p{margin:0;color:#bdc1ce;line-height:1.45;font-size:14px}
+@media(max-width:760px){.classSelect{padding:12px}.classGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.classCard{padding:10px}.classCard strong{font-size:18px}.classCard .classRole{font-size:12px;min-height:0}.classStats span{padding:5px}.classStats b{font-size:14px}}
+@media(max-width:480px){.classGrid{grid-template-columns:1fr}.classStats{grid-template-columns:repeat(3,minmax(0,1fr))}}

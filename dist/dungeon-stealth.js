@@ -13,7 +13,7 @@ export const signedAngle=a=>Math.atan2(Math.sin(a),Math.cos(a));
 export function visionSample(map,enemy,player,doors=null,profile=lightProfiles.torch,torches=[]){
  const dx=player.x-enemy.x,dy=player.y-enemy.y,d=Math.hypot(dx,dy);
  const angle=Math.abs(signedAngle(Math.atan2(dy,dx)-(enemy.angle||0)));
- const close=d<=(player.crouched?stealthRules.crouchClose:stealthRules.close);
+ const stealth=player.stealthFactor??1,close=d<=(player.crouched?Math.max(.64,stealthRules.crouchClose*clamp(stealth,.85,1.12)):stealthRules.close);
  if(d>stealthRules.range||!lineOfSight(map,enemy,player,doors))return {direct:false,close:false,signal:0,exposure:0,visible:false};
  // The flame itself is visible even in a dark room; nearby fixed torches
  // illuminate the crouching adventurer as well. No darkness is absolute cover.
@@ -23,7 +23,7 @@ export function visionSample(map,enemy,player,doors=null,profile=lightProfiles.t
  const range=(player.crouched?2.65:3.35)+.25*ambient;
  const direct=d<=range&&angle<=stealthRules.halfAngle;
  const peripheral=angle<=stealthRules.peripheralAngle&&d<=2.1&&exposure>.48;
- const signal=close?4:direct?(0.60+1.55*exposure+0.65*(1-d/range))*(player.crouched?.62:1):peripheral?.40*exposure:0;
+ const signal=close?4:direct?(0.60+1.55*exposure+0.65*(1-d/range))*(player.crouched?.62*stealth:1):peripheral?.40*exposure:0;
  return {direct,close,signal,exposure,visible:true};
 }
 export function enemyCanSee(map,enemy,player,doors=null){

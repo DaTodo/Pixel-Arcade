@@ -87,7 +87,7 @@ const duel=(rng=()=>.65)=>{const game=new DungeonDepths(api,rng),e=game.enemies[
 const {game:turn,e:enemy}=duel(()=>.75);
 const startPos={...turn.p};
 keys.add('ArrowUp');turn.update(.05);keys.clear();assert.deepEqual(turn.p,startPos,'Movement frozen during initiative');
-assert.equal(turn.playerRoll,null);advance(turn,'initiativeResult');assert.deepEqual(turn.encounter.initiative,{you:16,foe:16});advance(turn,'player');
+assert.equal(turn.playerRoll,null);advance(turn,'initiativeResult');assert.deepEqual(turn.encounter.initiative,{you:16,foe:16,youMod:1,foeMod:1,youTotal:17,foeTotal:17});advance(turn,'player');
 keys.add('Space');turn.update(.05);assert.equal(turn.encounter.phase,'playerRoll');assert.equal(turn.playerRoll,null);
 for(let i=0;i<15;i++)turn.update(.05);assert.equal(turn.playerRoll,null,'Dice animation lasts longer than .75 s');
 advance(turn,'playerResult');assert.equal(turn.playerRoll.roll.roll,16);const saved=turn.playerRoll;assert(enemy.hp<100);
@@ -102,7 +102,7 @@ const door=room.doors[0];assert.equal(room.map[Math.floor(door.y)][Math.floor(do
 Object.assign(room.p,{x:door.x-1,y:door.y,angle:0});assert(room.interact());room.update(.05);assert(!door.open);
 for(let i=0;i<20;i++)room.update(.05);assert(door.open);assert(canOccupy(room.map,door.x,door.y,.19,room.doors));
 const chest=room.chests[0];Object.assign(room.p,{x:chest.x-1,y:chest.y,angle:0});room.hp=20;const gold=room.gold;assert(room.interact());assert(chest.opened);assert(room.gold>gold);assert(room.hp>20);assert(!room.interact());
-const {game:guard,e:foe}=duel();advance(guard,'player');keys.add('KeyQ');guard.update(.05);keys.clear();assert(guard.guard);assert.equal(guard.encounter.phase,'guardResult');advance(guard,'enemyResult');assert.equal(guard.enemyRoll.roll.armor,17);assert(!guard.enemyRoll.roll.hit);advance(guard,'player');keys.add('Space');guard.update(.05);keys.clear();advance(guard,'playerResult');assert.equal(guard.playerRoll.roll.bonus,5);
+const {game:guard,e:foe}=duel();advance(guard,'player');keys.add('KeyQ');guard.update(.05);keys.clear();assert(guard.guard);assert.equal(guard.encounter.phase,'guardResult');advance(guard,'enemyResult');assert.equal(guard.enemyRoll.roll.armor,17);assert(!guard.enemyRoll.roll.hit);advance(guard,'player');keys.add('Space');guard.update(.05);keys.clear();advance(guard,'playerResult');assert.equal(guard.playerRoll.roll.bonus,guard.derived.attack+2);
 const {game:retreat,e:attacker}=duel();advance(retreat,'player');keys.add('ArrowDown');retreat.update(.05);keys.clear();assert.equal(retreat.encounter.phase,'retreatResult');for(let i=0;i<24;i++)retreat.update(.05);assert.equal(retreat.encounter,null);assert.equal(retreat.hp,retreat.maxHp);assert(!retreat.enemyRoll);
 const {game:blocked,e:obstacle}=duel();advance(blocked,'player');Object.assign(blocked.p,{x:1.25,y:2.5,angle:0});Object.assign(obstacle,{x:2.15,y:2.5});keys.add('ArrowDown');blocked.update(.05);keys.clear();assert.equal(blocked.encounter.phase,'player');assert.equal(blocked.p.x,1.25);
 const {game:death}=duel(()=>.95);advance(death,'player');death.hp=1;keys.add('Space');death.update(.05);keys.clear();advance(death,'enemyResult');for(let i=0;i<25;i++)death.update(.05);assert(death.over);
@@ -183,3 +183,47 @@ const corner=[[1,1,1,1,1],[1,0,1,0,1],[1,0,0,0,1],[1,1,1,1,1]];
 assert.equal(soundDistance(corner,{x:1.5,y:1.5},{x:3.5,y:1.5},[],5),4);
 assert.equal(soundDistance(corner,{x:1.5,y:1.5},{x:3.5,y:1.5},[],3),Infinity);
 console.log('A real crouched approach from spawn and sound around corners verified.');
+
+// Class stat formulas and all six class abilities.
+import {characterClasses,deriveCharacter,mod,getClass} from '../dist/dungeon-characters.js';
+assert.equal(mod(9),-1);assert.equal(mod(16),3);assert.equal(characterClasses.length,6);
+assert(deriveCharacter(getClass('rogue')).noise<deriveCharacter(getClass('warrior')).noise);
+assert(deriveCharacter(getClass('warrior')).startingHP>deriveCharacter(getClass('mage')).startingHP);
+assert(deriveCharacter(getClass('cleric')).healingBonus>deriveCharacter(getClass('warrior')).healingBonus);
+for(const template of characterClasses){
+ const g=new DungeonDepths(api,()=>.65,{classId:template.id}),e=g.enemies[0];
+ Object.assign(e,{x:g.p.x+1.0,y:g.p.y,awake:true,cool:0,hp:100,maxHp:100});g.enemies=[e];keys.clear();g.update(.05);advance(g,'player');
+ assert.equal(g.template.id,template.id);assert.equal(g.maxHp,g.derived.startingHP);assert.equal(g.light,lightProfiles[template.light]);
+ g.hp-=14;const before=g.hp;assert(g.startSkill());assert.equal(g.skillUses,1);assert(!g.startSkill(),'Skill cannot queue during rolling');advance(g,'playerResult');
+ if(template.skill.heal){assert(g.hp>before);assert.equal(g.playerRoll.kind,'heal');assert.equal(g.playerRoll.roll.sides,template.skill.heal);if(template.skill.rally){assert(g.guard);assert(g.encounter.focus)}}
+ else{assert(g.playerRoll.roll.hit);assert.equal(g.playerRoll.roll.sides,template.skill.sides);assert.equal(g.playerRoll.roll.bonus,g.derived.attack+(template.skill.attack||0));assert(e.hp<100)}
+ const old=g.stats[template.primary],oldMax=g.maxHp;g.awardXP(55);assert.equal(g.level,2);assert.equal(g.stats[template.primary],old+1);assert(g.maxHp>oldMax);assert.equal(g.stats.CON,template.stats.CON+1);assert.equal(g.skillUses,1);g.enterFloor(1);assert.equal(g.skillUses,template.skill.uses);assert.equal(g.stats[template.primary],old+1);
+}
+const ranged=new DungeonDepths(api,()=>.65,{classId:'mage'}),remote=ranged.enemies[0];Object.assign(remote,{x:ranged.p.x+2.5,y:ranged.p.y,angle:0,hp:100,maxHp:100,cool:0,patrolWait:10});ranged.enemies=[remote];keys.add('Space');ranged.update(.05);keys.clear();assert.equal(ranged.encounter?.phase,'initiative');assert(gap(ranged.p,remote)>2);advance(ranged,'player');keys.add('Space');ranged.update(.05);keys.clear();advance(ranged,'playerResult');assert.equal(ranged.playerRoll.roll.sides,8);advance(ranged,'enemyApproach');assert(!ranged.enemyRoll);advance(ranged,'enemyRoll');assert(gap(ranged.p,remote)<=1.4);
+const initiativeRogue=new DungeonDepths(api,(()=>{const values=[.45,.5];return ()=>values.shift()??.65})(),{classId:'rogue'}),guardR=initiativeRogue.enemies[0];Object.assign(guardR,{x:initiativeRogue.p.x+1,y:initiativeRogue.p.y,awake:true,cool:0});initiativeRogue.enemies=[guardR];initiativeRogue.update(.05);advance(initiativeRogue,'initiativeResult');assert(initiativeRogue.encounter.initiative.you<initiativeRogue.encounter.initiative.foe);assert.equal(initiativeRogue.encounter.first,'player','DEX initiative modifier can beat a higher raw die');
+console.log('All six class stats, skill effects, finite charges, growth, ranged closing, and DEX initiative verified.');
+
+// Complete the original chapter with each class through ordinary controls.
+for(const template of characterClasses){
+ const input=new Set();let result=null;
+ const hero=new DungeonDepths({keys:input,fx(){},hud(){},finish(score,r){result=r},chapter(){}},()=>.66,{classId:template.id});
+ for(let i=0;i<24000&&!result;i++){
+  input.clear();
+  if(hero.encounter){
+   if(hero.encounter.phase==='player'){
+    const wantSkill=hero.skillUses>0&&(!template.skill.heal||hero.hp<=hero.maxHp-10);
+    if(wantSkill&&!hero.actionHeld.skill)input.add('KeyF');else if(!hero.actionHeld.strike)input.add('Space');
+   }
+   hero.update(1/30);continue;
+  }
+  const near=hero.enemies.filter(e=>e.cool<=0&&lineOfSight(hero.map,hero.p,e,hero.doors)&&gap(e,hero.p)<template.reach+.01).sort((a,b)=>gap(a,hero.p)-gap(b,hero.p))[0];
+  const potion=hero.hp<hero.maxHp-18&&hero.items.find(o=>o.type==='potion');
+  const target=near||potion||(hero.floorIndex===0&&!hero.sigil?hero.items.find(o=>o.type==='sigil'):hero.floorIndex===1&&!hero.relic?hero.items.find(o=>o.type==='relic'):hero.floorIndex===1&&!hero.wardenDefeated?hero.enemies.find(o=>o.type==='warden'):hero.exit);
+  assert(target);const step=near||lineOfSight(hero.map,hero.p,target,hero.doors)?target:nextStep(hero.floor.map,hero.p,target);assert(step);
+  hero.p.angle=Math.atan2(step.y-hero.p.y,step.x-hero.p.x);if(hero.interactionTarget())hero.interact();
+  if((hero.sneakTarget()||hero.attackTarget())&&!hero.actionHeld.strike)input.add('Space');else if(!near||gap(near,hero.p)>1.32)input.add('ArrowUp');hero.update(1/30);
+ }
+ if(!result?.won)console.log(template.name,'stopped',hero.floorIndex,hero.hp,hero.p,hero.encounter?.phase,hero.message);
+ assert(result?.won,template.name+' must be able to finish Chapter I');
+ console.log(template.name+' campaign complete.');
+}
