@@ -1,0 +1,95 @@
+import {W,H,games,drawArt} from './games.js';
+import {connectCloud,ArcadeCloud,cloudConfigured} from './cloud.js';
+const $=id=>document.getElementById(id), keys=new Set(), canvas=$('playfield'), ctx=canvas.getContext('2d');
+ctx.imageSmoothingEnabled=false;
+let active=null,model=null,mode='idle',last=performance.now(),sound=false,audio=null,upgradePending=false;
+let cloud=null,cloudRun=null,scoreTab='personal',authMode='login',recovery=false,boardRequest=0,cloudReady=false;
+let records={};
+try{records=JSON.parse(localStorage.getItem('pixel-arcade-scores')||'{}')||{};sound=localStorage.getItem('pixel-arcade-sound')==='true'}catch{}
+function save(){try{localStorage.setItem('pixel-arcade-scores',JSON.stringify(records));localStorage.setItem('pixel-arcade-sound',sound)}catch{}}
+function best(id){return Math.max(0,Number(records[id])||0)}
+function record(score){if(active&&score>best(active.id)){records[active.id]=score;save()}if(active)$('best').textContent='BEST '+best(active.id)}
+function tone(kind){if(!sound||!audio||audio.state!=='running')return;try{const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;o.type='square';o.frequency.setValueAtTime(kind==='shoot'?340:kind==='hit'?100:620,t);o.frequency.exponentialRampToValueAtTime(kind==='pop'?250:kind==='hit'?55:200,t+.07);g.gain.setValueAtTime(.025,t);g.gain.exponentialRampToValueAtTime(.001,t+.08);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.085)}catch{}}
+function updateSound(){$('sound').textContent='Sound: '+(sound?'on':'off');$('sound').setAttribute('aria-pressed',String(sound))}
+$('sound').onclick=()=>{sound=!sound;if(sound){try{audio ||=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}}updateSound();save()};
+updateSound();
+function renderLibrary(){$('gameGrid').innerHTML=games.map(g=>'<article class="gameCard"><button class="cover" data-play="'+g.id+'" aria-label="Play '+g.title+'"><canvas id="cover-'+g.id+'" width="320" height="180" aria-hidden="true"></canvas><span class="genre">'+g.genre+'</span></button><div class="cardBody"><h3>'+g.title+'</h3><p>'+g.details+'</p><div class="cardBottom"><span class="record">BEST <b>'+best(g.id).toLocaleString()+'</b></span><button class="playButton" data-play="'+g.id+'">▶ Play</button></div></div></article>').join('');for(let g of games){let c=$('cover-'+g.id);drawArt(c.getContext('2d'),g.id,c.width,c.height)}}
+function renderScores(){
+ $('scoresSub').textContent=cloud?.username?'Your device and cloud records.':'Device records are available without an account.';
+ $('scoreList').replaceChildren();for(const g of games){let row=document.createElement('article');row.className='scoreRow';let info=document.createElement('div');let name=document.createElement('h3');name.textContent=g.title;let local=document.createElement('p');local.textContent=cloud?.username?'Device: '+best(g.id).toLocaleString()+' · Cloud best':'Personal best on this device';info.append(name,local);let value=document.createElement('strong');value.textContent=cloud?.username?(cloud.bests[g.id]??0).toLocaleString():best(g.id).toLocaleString();row.append(info,value);$('scoreList').append(row)}
+ if(scoreTab==='community')loadBoard();
+}
+function showTab(which){scoreTab=which;$('scoreList').hidden=which!=='personal';$('communityPanel').hidden=which!=='community';$('personalTab').classList.toggle('activeTab',which==='personal');$('communityTab').classList.toggle('activeTab',which==='community');renderScores()}
+async function loadBoard(){let req=++boardRequest,el=$('boardList');el.textContent='Loading scores…';if(!cloud){el.textContent=cloudConfigured?'Online scores unavailable. Try again shortly.':'Online leaderboard will be available after the database is connected.';return}try{const rows=await cloud.leaderboard($('boardGame').value,$('boardPeriod').value);if(req!==boardRequest)return;el.replaceChildren();if(!rows?.length){el.textContent='No completed runs yet. Be the first!';return}for(let i=0;i<rows.length;i++){let r=rows[i],row=document.createElement('article');row.className='scoreRow rankingRow';let rank=document.createElement('span');rank.className='rank';rank.textContent='#'+(i+1);let n=document.createElement('span');n.className='rankName';n.textContent=r.username;let score=document.createElement('strong');score.textContent=Number(r.score).toLocaleString();row.append(rank,n,score);el.append(row)}}catch(e){if(req===boardRequest)el.textContent='Could not load leaderboard: '+e.message}}
+const avatars={pilot:['🛸','Pilot'],robot:['🤖','Robot'],knight:['⚔️','Knight'],chicken:['🐔','Chicken'],fox:['🦊','Fox'],star:['⭐','Star']};
+const achievements=[
+ ['first_run','First Score','Finish a game with a positive score.','★'],
+ ['ten_runs','Regular Player','Finish 10 scoring runs.','◆'],
+ ['twenty_five_runs','Arcade Veteran','Finish 25 scoring runs.','✦'],
+ ['explorer','Explorer','Score in 3 different games.','◇'],
+ ['all_games','Full Arcade','Score in all 5 games.','▦'],
+ ['level_ten','Level Ten','Reach player level 10.','▲']
+];
+let avatarSaving=false;
+function renderProgress(){
+ const p=cloud?.progress;
+ $('progressPanel').hidden=!cloud?.username||!p;
+ $('progressStatus').textContent=cloud?.username?(cloud.progressError||(!p?'Loading player progress…':'')):'';
+ if(!p)return;
+ const xp=Number(p.xp)||0, level=Number(p.level)||1, selected=avatars[p.avatar]?p.avatar:'pilot';
+ $('playerAvatar').textContent=avatars[selected][0];
+ $('playerLevel').textContent='Level '+level;
+ $('playerXP').textContent=xp.toLocaleString()+' XP';
+ $('xpMeter').value=xp%100;
+ $('nextLevel').textContent=(100-xp%100)+' XP to level '+(level+1);
+ $('avatarPicker').replaceChildren();
+ for(const [id,[icon,name]] of Object.entries(avatars)){
+  const b=document.createElement('button');b.type='button';b.className='avatarChoice';b.title=name;b.setAttribute('aria-label',name+' avatar');b.setAttribute('aria-pressed',String(id===selected));b.textContent=icon;b.disabled=avatarSaving;
+  b.onclick=async()=>{if(avatarSaving||id===selected)return;avatarSaving=true;$('avatarStatus').textContent='Saving…';renderProgress();try{await cloud.setAvatar(id);$('avatarStatus').textContent='Avatar saved.'}catch(e){$('avatarStatus').textContent=e.message}finally{avatarSaving=false;renderProgress()}};
+  $('avatarPicker').append(b);
+ }
+ const earned=new Set(p.achievements||[]);
+ $('achievementCount').textContent=achievements.filter(a=>earned.has(a[0])).length+'/'+achievements.length;
+ $('achievementList').replaceChildren();
+ for(const [id,name,description,icon] of achievements){
+  const item=document.createElement('li');item.className='achievement '+(earned.has(id)?'earned':'locked');
+  const mark=document.createElement('span');mark.className='achievementMark';mark.textContent=earned.has(id)?icon:'🔒';mark.setAttribute('aria-hidden','true');
+  const info=document.createElement('div');const title=document.createElement('strong');title.textContent=name;const detail=document.createElement('p');detail.textContent=description;info.append(title,detail);
+  const status=document.createElement('span');status.className='achievementStatus';status.textContent=earned.has(id)?'Earned':'Locked';item.append(mark,info,status);$('achievementList').append(item);
+ }
+}
+function renderAccount(){
+ $('accountUnavailable').hidden=cloudReady;$('authPanel').hidden=!cloudReady||!!cloud?.user||recovery;$('profilePanel').hidden=!cloudReady||!cloud?.user||recovery;$('recoveryPanel').hidden=!cloudReady||!recovery;
+ $('accountNav').textContent=cloud?.username||'Account';
+ if(cloud?.user){$('profileTitle').textContent=cloud.username?'Welcome, '+cloud.username:'Choose a player name';$('playerName').value=cloud.username||'';$('profileStatus').textContent=cloud.lastError||''}
+ renderProgress();
+ if(!$('scores').hidden)renderScores();
+}
+function selectAuth(mode){authMode=mode;$('loginTab').classList.toggle('activeTab',mode==='login');$('signupTab').classList.toggle('activeTab',mode==='signup');$('authSubmit').textContent=mode==='login'?'Sign in':'Create account';$('password').autocomplete=mode==='login'?'current-password':'new-password';$('authStatus').textContent='';$('resetButton').hidden=mode!=='login'}
+$('personalTab').onclick=()=>showTab('personal');$('communityTab').onclick=()=>showTab('community');
+for(let g of games){let o=document.createElement('option');o.value=g.id;o.textContent=g.title;$('boardGame').append(o)}
+$('boardGame').onchange=loadBoard;$('boardPeriod').onchange=loadBoard;$('loginTab').onclick=()=>selectAuth('login');$('signupTab').onclick=()=>selectAuth('signup');
+const redirectUrl=()=>location.origin+location.pathname;
+$('authForm').onsubmit=async e=>{e.preventDefault();if(!cloud)return;let button=$('authSubmit');button.disabled=true;$('authStatus').textContent='Connecting…';try{let email=$('email').value.trim(),password=$('password').value;let result=authMode==='login'?await cloud.client.auth.signInWithPassword({email,password}):await cloud.client.auth.signUp({email,password,options:{emailRedirectTo:redirectUrl()}});if(result.error)throw result.error;$('password').value='';$('authStatus').textContent=result.data.session?'Signed in.':'Check your email to confirm your account, then return to sign in.'}catch(e){$('authStatus').textContent=e.message}finally{button.disabled=false}};
+$('resetButton').onclick=async()=>{let email=$('email').value.trim();if(!$('email').checkValidity()||!email){$('authStatus').textContent='Enter your email address first.';return}try{let {error}=await cloud.client.auth.resetPasswordForEmail(email,{redirectTo:redirectUrl()});if(error)throw error;$('authStatus').textContent='If that account exists, check your email for a reset link.'}catch(e){$('authStatus').textContent=e.message}};
+$('profileForm').onsubmit=async e=>{e.preventDefault();if(!cloud)return;try{await cloud.setName($('playerName').value.trim());$('profileStatus').textContent='Player name saved.'}catch(e){$('profileStatus').textContent=e.message}};
+$('signOut').onclick=async()=>{try{let {error}=await cloud.client.auth.signOut();if(error)throw error;recovery=false;await cloud.sync(null)}catch(e){$('profileStatus').textContent=e.message}};
+$('recoveryForm').onsubmit=async e=>{e.preventDefault();try{let {error}=await cloud.client.auth.updateUser({password:$('newPassword').value});if(error)throw error;$('newPassword').value='';recovery=false;renderAccount();$('profileStatus').textContent='Password updated.'}catch(e){$('recoveryStatus').textContent=e.message}};
+async function initCloud(){if(!cloudConfigured){renderAccount();return}try{const client=await connectCloud();cloud=new ArcadeCloud(client,renderAccount);cloudReady=true;client.auth.onAuthStateChange((event,session)=>{if(event==='PASSWORD_RECOVERY'){recovery=true;view('account')}setTimeout(()=>cloud.sync(session),0)});const {data,error}=await client.auth.getSession();if(error)throw error;await cloud.sync(data.session)}catch(e){cloudReady=false;$('cloudStatus').textContent='Online account service is unavailable. Guest play still works.';renderAccount()}}
+
+function view(name){if(active&&model)record(model.score);if(name!=='game'){mode='idle';keys.clear();cloudRun=null;model=null;active=null;upgradePending=false;if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}for(let id of ['library','scores','game','account'])$(id).hidden=id!==name;document.querySelectorAll('.navlink').forEach(b=>b.classList.toggle('active',b.dataset.view===name));if(name==='library')renderLibrary();if(name==='scores')renderScores();if(name==='account')renderAccount();window.scrollTo({top:0,behavior:'instant'})}
+function overlay(label,title,description,button,fn){$('overlay').hidden=false;$('overLabel').textContent=label;$('overTitle').textContent=title;$('overText').textContent=description;$('upgradeChoices').replaceChildren();$('overButton').hidden=!button;$('overButton').textContent=button||'';$('overButton').onclick=fn||null}
+function hideOverlay(){$('overlay').hidden=true}
+function api(){return {keys,fx:tone,hud:(a,b,c)=>{$('stat1').textContent=a;$('stat2').textContent=b;$('stat3').textContent=c;record(model?.score||0)},finish:score=>{record(score);mode='over';keys.clear();const id=active.id,run=cloudRun;cloudRun=null;overlay('GAME OVER', 'Score: '+score.toLocaleString(),'Personal best: '+best(id).toLocaleString()+(run?' · Saving cloud score…':''),'Play again',start);if(run)cloud.finish(run,score).then(()=>{if(mode==='over'&&active?.id===id)$('overText').textContent='Personal best: '+best(id).toLocaleString()+' · Cloud score saved.'}).catch(e=>{if(mode==='over'&&active?.id===id)$('overText').textContent='Local best saved. Online score not saved: '+e.message})},upgrade:choices=>{if(mode==='over')return;mode='upgrade';upgradePending=true;keys.clear();overlay('LEVEL UP','Choose an upgrade','Select one ability to continue.',null);for(let c of choices){let b=document.createElement('button');b.className='upgrade';b.textContent=c.name;b.onclick=()=>{if(!upgradePending)return;c.apply();upgradePending=false;mode='running';hideOverlay()};$('upgradeChoices').appendChild(b)}}}}
+function start(){if(!active)return;if(sound){try{audio ||=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}}keys.clear();upgradePending=false;model=new active.Game(api());cloudRun=cloud?.begin(active.id)||null;mode='running';$('pause').textContent='Pause';hideOverlay();model.update(0);model.draw(ctx,0)}
+function launch(id){let picked=games.find(g=>g.id===id);if(!picked)return;view('game');active=picked;model=null;mode='ready';$('gameTitle').textContent=active.title;$('gameSubtitle').textContent=active.genre;$('instructions').innerHTML=active.keys;$('cabinet').classList.toggle('oneButton',active.id==='sky');$('cabinet').classList.toggle('movementOnly',active.id==='coop'||active.id==='survive');document.querySelector('.touch .action').textContent=active.id==='sky'?'BOOST':'ACTION';$('stat1').textContent='SCORE 0';$('stat2').textContent='READY';$('stat3').textContent='';$('best').textContent='BEST '+best(id);$('pause').textContent='Pause';drawArt(ctx,id,W,H);overlay(active.genre,active.title,active.help,'Start game',start)}
+function pause(){if(mode==='running'){mode='paused';keys.clear();$('pause').textContent='Resume';overlay('PAUSED','Take a breather','Your game is right where you left it.','Resume',pause)}else if(mode==='paused'){mode='running';$('pause').textContent='Pause';hideOverlay()}}
+document.addEventListener('click',e=>{let b=e.target.closest('[data-view],[data-play],.logo');if(!b)return;if(b.classList.contains('logo')){e.preventDefault();view('library')}else if(b.dataset.play)launch(b.dataset.play);else view(b.dataset.view)});
+$('pause').onclick=pause;$('restart').onclick=()=>{if(active)start()};$('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('cabinet').requestFullscreen()}catch{}};
+const playable=new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','Space','KeyZ','Escape','KeyP','Enter']);
+window.addEventListener('keydown',e=>{if(!active||!playable.has(e.code))return;if(e.target instanceof HTMLButtonElement&&['Space','Enter'].includes(e.code)&&mode!=='running')return;e.preventDefault();if(!e.repeat&&(e.code==='Escape'||e.code==='KeyP')){pause();return}if(mode==='ready'&&e.code==='Enter'){start();return}if(mode==='running'){if(active.id==='sky'&&['Space','ArrowUp','KeyW','KeyZ'].includes(e.code)){if(!e.repeat)model.pulse();return}keys.add(e.code)}});
+window.addEventListener('keyup',e=>keys.delete(e.code));window.addEventListener('blur',()=>{keys.clear();if(mode==='running')pause()});document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='running')pause()});
+for(let b of document.querySelectorAll('[data-key]')){const k=b.dataset.key;let release=()=>keys.delete(k);b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);if(mode==='running'){if(active.id==='sky'&&['Space','ArrowUp'].includes(k))model.pulse();else keys.add(k)}});for(let ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,release)}
+canvas.addEventListener('pointerdown',e=>{if(mode==='running'&&active?.id==='sky'){e.preventDefault();model.pulse()}});
+function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(mode==='running'&&model){model.update(dt);model.draw(ctx,dt)}requestAnimationFrame(frame)}
+const hero=$('heroArt');drawArt(hero.getContext('2d'),'star',hero.width,hero.height,true);renderLibrary();initCloud();requestAnimationFrame(frame);
