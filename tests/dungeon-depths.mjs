@@ -51,3 +51,35 @@ for(let i=0;i<24000&&!victory;i++){
 }
 assert(victory?.won,'Normal movement and combat must be able to complete Chapter I');
 console.log('Full campaign simulation completed through the final boss and exit.');
+
+import {visibleCells,inSight,cellKey} from '../dist/raycast.js';
+import {lightProfiles,lightStrength,lightColor} from '../dist/dungeon-lighting.js';
+const torch=lightProfiles.torch,orb=lightProfiles.orb;
+assert.equal(lightStrength(torch.radius,torch),0);
+assert.equal(lightStrength(torch.radius+1,torch),0);
+assert.equal(lightStrength(0,torch),1);
+assert(lightStrength(2,torch)>lightStrength(3.5,torch));
+assert(lightStrength(torch.radius,orb)>0,'Orb uses a separate light radius');
+assert.equal(lightColor([99,88,77],0,torch),'rgb(5,5,8)');
+const corridor=Array.from({length:7},(_,y)=>Array.from({length:12},(_,x)=>(y===0||y===6||x===0||x===11||x===6)?1:0));
+const eye={x:3.5,y:3.5,angle:0},vis=visibleCells(corridor,eye,5.5);
+assert(vis.has(cellKey(6,3)),'Visible wall revealed');
+assert(!vis.has(cellKey(7,3)),'No cells behind wall');
+assert(!vis.has(cellKey(2,3)),'No cells behind player');
+assert(!inSight(corridor,eye,{x:7.5,y:3.5},9));
+assert(!inSight(corridor,eye,{x:4.5,y:3.5},.5));
+const fog=new DungeonDepths(api,()=>.75);
+assert(fog.explored.size<fog.map.length*fog.map[0].length/2);
+assert(!fog.seenMarkers.has('exit'));
+const before=new Set(fog.explored);fog.look(-.6);fog.look(-.6);fog.look(-.6);fog.update(0);
+assert([...before].every(k=>fog.explored.has(k)),'Previously revealed map persists after turning');
+const quest=fog.items.find(i=>i.type==='sigil');Object.assign(fog.p,{x:quest.x+1,y:quest.y,angle:Math.PI});fog.enemies=[];fog.update(0);
+assert(fog.seenMarkers.has('sigil'),'Visible quest marker discovered');
+fog.enterFloor(1);assert(!fog.seenMarkers.has('sigil'));assert(!fog.seenMarkers.has('exit'));
+const actual=attackRoll(()=>.999,3,12,8,3);assert.equal(actual.roll,20);assert.deepEqual(actual.damageDice,[8,8]);assert.equal(actual.damage,19);assert.equal(actual.bonus,3);assert.equal(actual.armor,12);
+const miss=attackRoll(()=>0,3,12,8,3);assert.deepEqual(miss.damageDice,[]);assert.equal(miss.damage,0);
+const rolls=new DungeonDepths(api,()=>.75);
+const enemy=rolls.enemies[0];Object.assign(enemy,{x:rolls.p.x+.9,y:rolls.p.y,awake:true,cool:0});rolls.enemies=[enemy];rolls.strike();
+assert.equal(rolls.playerRoll.roll.roll,16);const saved=rolls.playerRoll;enemy.hp=100;rolls.update(0);assert(rolls.enemyRoll);assert.equal(rolls.playerRoll,saved,'Enemy roll must not overwrite player roll');
+rolls.enterFloor(1);assert.equal(rolls.playerRoll,null);assert.equal(rolls.enemyRoll,null);
+console.log('Torch falloff, fog-of-war occlusion and memory, marker discovery, actual d20/damage dice and independent roll slots verified.');
