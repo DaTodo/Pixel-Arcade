@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const html=readFileSync(new URL('../dist/admin.html',import.meta.url),'utf8');
+const js=readFileSync(new URL('../dist/admin.js',import.meta.url),'utf8');
+for(const id of ['analyticsPeriod','analyticsStatus','analyticsData','analyticsMetrics','trendMetric','trendChart','trendDates','trendRows','popularity'])assert.match(html,new RegExp('id="'+id+'"'));
+assert.match(js,/arcade_admin_analytics/);
+assert.match(js,/clearAnalytics\(\);epoch\+\+/);
+assert.match(js,/request!==analyticsRequest/);
+assert.match(js,/gen!==epoch/);
+console.log('Analytics markup, request guards and lock clearing verified.');
