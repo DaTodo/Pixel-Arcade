@@ -1,0 +1,1 @@
+{"private":true,"type":"module","scripts":{"build:seo":"node scripts/build-seo.mjs","test:seo":"node tests/seo.mjs"}}

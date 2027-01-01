@@ -8,3 +8,6 @@
 6. Do not rerun the SQL migrations on the existing project. Existing account records are preserved; local guest records are origin-specific. Community scores are not cheat-proof.
 
 The frontend configuration contains only the project's public URL and publishable key. Never include service-role keys, database passwords or private credentials.
+
+## SEO pages
+The built static pages, robots.txt, sitemap.xml and social previews are committed in dist. No build command change is required. After changing src/arcade.html or dist/game-pages.js, run `npm run build:seo` and commit the generated output. See [SEO setup](docs/SEO_SETUP.md) for Search Console verification.

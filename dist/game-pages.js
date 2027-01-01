@@ -1,0 +1,79 @@
+// Public URL and editorial metadata for built-in games.
+export const gamePages=[
+  {
+    "id": "star",
+    "slug": "star-assault",
+    "name": "Star Assault",
+    "genre": "Space shooter",
+    "title": "Star Assault – Free Space Shooter Browser Game",
+    "desc": "Pilot a retro space fighter, battle enemy formations, collect upgrades and defeat bosses in Star Assault. Play free in your browser.",
+    "summary": "Fly a space fighter through increasingly intense enemy waves. Dodge projectiles, collect upgrades and take on bosses to push your score higher.",
+    "controls": "Move with WASD or the arrow keys. Hold Space to fire. Touch controls are available on smaller screens.",
+    "tips": [
+      "Keep moving to avoid incoming fire.",
+      "Collect upgrades when you can safely reach them.",
+      "Save room to maneuver as enemy formations close in."
+    ]
+  },
+  {
+    "id": "survive",
+    "slug": "last-survivor",
+    "name": "Last Survivor",
+    "genre": "Survival",
+    "title": "Last Survivor – Free Survival Arcade Game",
+    "desc": "Outrun enemy hordes, collect experience gems and choose upgrades in Last Survivor, a free retro survival game you can play in your browser.",
+    "summary": "Survive an ever-growing horde while your weapon automatically targets nearby enemies. Gather green experience gems, choose upgrades and build a loadout that helps you last longer.",
+    "controls": "Move with WASD or the arrow keys, or use the onscreen directional pad. Your weapon fires automatically.",
+    "tips": [
+      "Keep moving instead of getting surrounded.",
+      "Circle back for experience gems when it is safe.",
+      "Choose upgrades that complement your current loadout."
+    ]
+  },
+  {
+    "id": "dungeon",
+    "slug": "dungeon-legends",
+    "name": "Dungeon Legends",
+    "genre": "Dungeon crawler",
+    "title": "Dungeon Legends – Free Dungeon Crawler Browser Game",
+    "desc": "Explore randomized dungeons, fight enemies, recover health and collect treasure in Dungeon Legends. Play this free retro dungeon crawler online.",
+    "summary": "Descend through randomized rooms, fight enemies with your sword, collect treasure and find the unlocked portal. Each chamber presents a new challenge as you try to survive deeper into the dungeon.",
+    "controls": "Move with WASD or the arrow keys. Press Space to swing your sword in the direction you are facing. On-screen controls provide movement and action.",
+    "tips": [
+      "Face the enemy before swinging.",
+      "Collect healing and treasure as you explore.",
+      "Clear a chamber before entering its portal."
+    ]
+  },
+  {
+    "id": "sky",
+    "slug": "sky-courier",
+    "name": "Sky Courier",
+    "genre": "One-button flight",
+    "title": "Sky Courier – Free One-Button Flying Game",
+    "desc": "Guide a glider through crystal gates and collect bonus gems in Sky Courier, an original one-button flight arcade game. Play free online.",
+    "summary": "Keep a glider airborne as crystal gates scroll toward you. Time each boost to pass through narrow openings and collect optional gems for bonus points. A collision ends the run.",
+    "controls": "Press Space or the up arrow, click the playfield, or tap to boost upward. Gravity pulls the glider down between boosts.",
+    "tips": [
+      "Tap in short bursts to control your height.",
+      "Watch the next gate rather than just the glider.",
+      "Prioritize safely clearing gates before bonus gems."
+    ]
+  },
+  {
+    "id": "coop",
+    "slug": "fox-in-the-chicken-pen",
+    "name": "Fox in the Chicken Pen",
+    "genre": "Chase & rescue",
+    "title": "Fox in the Chicken Pen – Free Chicken Rescue Game",
+    "desc": "Collect scattered eggs, hide from patrolling foxes and return your eggs to the home coop. Play Fox in the Chicken Pen free in your browser.",
+    "summary": "Play as a chicken trying to rescue scattered eggs in a fenced farmyard. Foxes patrol the pen, but the purple safe coops give you shelter. Carry every egg back to the red home coop to advance to the next level.",
+    "controls": "Move with WASD or the arrow keys, or use the on-screen directional pad. Walk into eggs to collect them and enter coops to shelter or bank your eggs.",
+    "tips": [
+      "Bank eggs in the red home coop in one trip or several.",
+      "Use purple safe coops to escape approaching foxes.",
+      "Getting caught costs a life and returns carried eggs to their original locations."
+    ]
+  }
+];
+export const gamePath=id=>{const game=gamePages.find(g=>g.id===id);return game?'/games/'+game.slug+'/':'/'};
