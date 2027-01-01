@@ -193,3 +193,96 @@ body.gameFocus{overflow:hidden;overscroll-behavior:none}
  .cabinet.focusMode.firstPerson .desktopAction{display:none}
 }
 @media (max-width:360px){.touch .dpad.joystick{width:128px;height:128px}}
+
+/* Landscape: the game canvas gets the full available playfield. Controls
+   float above its edges rather than reserving side columns. */
+@media (orientation:landscape) and (max-height:600px) and (any-pointer:coarse){
+ .cabinet.focusMode,.cabinet.focusMode.firstPerson,.cabinet.focusMode.movementOnly,.cabinet.focusMode.oneButton{
+  --game-left:max(6px,env(safe-area-inset-left));
+  --game-right:max(6px,env(safe-area-inset-right));
+  --game-top:max(2px,env(safe-area-inset-top));
+  --game-bottom:max(6px,env(safe-area-inset-bottom));
+  --rpg-width:clamp(118px,18vw,156px);
+  grid-template-columns:minmax(0,1fr) auto;
+  grid-template-rows:auto minmax(0,1fr);
+  gap:2px 5px;
+  padding:var(--game-top) var(--game-right) var(--game-bottom) var(--game-left);
+  background:#05070b;
+ }
+ .cabinet.focusMode .hud{
+  grid-column:1;grid-row:1;display:flex;justify-content:flex-start;
+  align-items:center;flex-wrap:wrap;gap:2px 8px;min-width:0;
+  padding:1px 0;font-size:clamp(9px,1.6vw,12px);line-height:1.2;
+ }
+ .cabinet.focusMode .hud span{white-space:nowrap}
+ .cabinet.focusMode .focusToolbar{
+  grid-column:2;grid-row:1;justify-content:flex-end;gap:4px;
+ }
+ .cabinet.focusMode .focusToolbar span{display:none}
+ .cabinet.focusMode .focusToolbar button{
+  min-height:32px;padding:4px 7px;font-size:11px;
+ }
+ .cabinet.focusMode .screen,.cabinet.focusMode.firstPerson .screen,.cabinet.focusMode.oneButton .screen{
+  grid-column:1/-1;grid-row:2;min-width:0;min-height:0;
+  width:100%;height:100%;border:0;aspect-ratio:auto;
+  display:grid;place-items:center;container-type:size;
+ }
+ /* Size the canvas element itself (not merely its image) to the 640x384
+    game aspect ratio, so pointer coordinates still align with the picture. */
+ @supports (width:1cqw){
+  .cabinet.focusMode .screen canvas{
+   width:min(100cqw,166.6667cqh);height:auto;max-width:100%;max-height:100%;
+   aspect-ratio:5/3;object-fit:contain;
+  }
+ }
+ .cabinet.focusMode .touch .dpad.joystick,.cabinet.focusMode.firstPerson .touch .dpad.joystick{
+  position:absolute;grid-area:auto;left:var(--game-left);bottom:var(--game-bottom);
+  width:clamp(94px,29vh,128px);height:auto;max-width:none;z-index:3;
+  background:radial-gradient(circle,#30394cbf 0 20%,#202636b8 21% 61%,#181d29b8 62%);
+  border-color:#75829a99;box-shadow:inset 0 0 0 4px #171c2766;
+  opacity:.84;
+ }
+ .cabinet.focusMode .touch .dpad.joystick:has(.engaged){opacity:1}
+ .cabinet.focusMode .touch .action,.cabinet.focusMode.oneButton .touch .action{
+  position:absolute;grid-area:auto;right:var(--game-right);bottom:var(--game-bottom);
+  width:clamp(68px,18vh,88px);height:clamp(54px,18vh,78px);
+  min-height:44px;border-radius:50%;z-index:3;
+  background:#232b3ddd;border:1px solid #8794acaa;color:#f2ffc4;
+ }
+ .cabinet.focusMode .touch .action.held,.cabinet.focusMode .touch .action:active{
+  background:#414c2cee;border-color:var(--acid);
+ }
+ .cabinet.focusMode.firstPerson .actionStack{
+  position:absolute;grid-area:auto;right:var(--game-right);bottom:var(--game-bottom);
+  width:var(--rpg-width);max-width:none;z-index:3;
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;
+ }
+ .cabinet.focusMode.firstPerson .touch .action,.cabinet.focusMode.firstPerson .touch .rpgAction{
+  position:static;grid-area:auto;width:100%;max-width:none;min-width:0;
+  height:44px;min-height:44px;padding:1px 3px;border-radius:7px;
+  background:#222a3bdc;border:1px solid #76839ca6;font-size:11px;
+ }
+ .cabinet.focusMode.firstPerson .touch .rpgAction[aria-pressed="true"],.cabinet.focusMode.firstPerson .touch .held{
+  background:#344b31ee;border-color:var(--acid);
+ }
+ .cabinet.focusMode.firstPerson .depthExtra{
+  position:absolute;grid-area:auto;right:var(--game-right);
+  bottom:calc(var(--game-bottom) + 96px);width:var(--rpg-width);
+  max-height:calc(100% - var(--game-top) - var(--game-bottom) - 136px);
+  z-index:3;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  align-content:start;gap:4px;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;
+ }
+ .cabinet.focusMode.firstPerson .depthExtra button{
+  background:#20283bdc;border-color:#74839ca6;min-height:44px;
+ }
+ .cabinet.focusMode.firstPerson .depthExtra #gameEndTurn{
+  background:#b9df85e8;color:#182019;border-color:#b9df85;
+ }
+ /* Keep start, pause, story and game-over dialogs unobstructed. */
+ .cabinet.focusMode:has(#overlay:not([hidden])) .touch .dpad,
+ .cabinet.focusMode:has(#overlay:not([hidden])) .touch .action,
+ .cabinet.focusMode:has(#overlay:not([hidden])) .actionStack,
+ .cabinet.focusMode:has(#overlay:not([hidden])) .depthExtra{
+  visibility:hidden;pointer-events:none;
+ }
+}
