@@ -3,10 +3,11 @@ import {chapters} from '../dist/dungeon-chapters.js';
 import {castRay,canOccupy,moveBody,lineOfSight,nextStep,cameraPoint,doorSegments,doorHits} from '../dist/raycast.js';
 import {DungeonDepths,attackRoll,combatTiming,enemyCanSee,stealthRules} from '../dist/dungeon-depths.js';
 import {games} from '../dist/games.js';
+import {visionSample,soundDistance,updateAwareness} from '../dist/dungeon-stealth.js';
 assert.equal(games.find(g=>g.id==='depths').ranked,false);
 for(const f of chapters[0].floors){
  const map=f.map;assert(map[0].every(x=>x===1));assert(map.at(-1).every(x=>x===1));assert(map.every(r=>r[0]===1&&r.at(-1)===1));
- for(const target of [...f.enemies,...f.items,f.exit]){assert(canOccupy(map,target.x,target.y));assert(nextStep(map,f.spawn,target),'unreachable '+f.name)}
+ for(const target of [...f.enemies,...f.enemies.flatMap(e=>e.patrol),...f.items,f.exit]){assert(canOccupy(map,target.x,target.y));assert(nextStep(map,f.spawn,target),'unreachable '+f.name)}
 }
 const map=[[1,1,1,1],[1,0,0,1],[1,0,0,1],[1,1,1,1]];
 assert.equal(castRay(map,1.5,1.5,1,0).distance,1.5);
@@ -123,10 +124,62 @@ const openMap=Array.from({length:7},(_,y)=>Array.from({length:7},(_,x)=>x===0||y
 const watcher={x:3.5,y:3.5,angle:0};
 assert(enemyCanSee(openMap,watcher,{x:5.5,y:3.5}));assert(!enemyCanSee(openMap,watcher,{x:1.5,y:3.5}));assert(!enemyCanSee(openMap,watcher,{x:3.5,y:5.5}));assert(enemyCanSee(openMap,watcher,{x:3.1,y:3.5}));openMap[3][4]=1;assert(!enemyCanSee(openMap,watcher,{x:5.5,y:3.5}));
 const sneakRng=[.1,.8,.5,.5,.7,.5];const sneak=new DungeonDepths(api,()=>sneakRng.shift()??.75),sentry=sneak.enemies[0];
-Object.assign(sentry,{x:sneak.p.x+1.3,y:sneak.p.y,angle:0,hp:100,maxHp:100});sneak.enemies=[sentry];sneak.update(.05);assert(!sentry.awake);assert.equal(sneak.sneakTarget(),sentry);assert(!sneak.encounter);
+Object.assign(sentry,{x:sneak.p.x+1.3,y:sneak.p.y,angle:0,hp:100,maxHp:100});sneak.enemies=[sentry];assert(!sneak.sneakTarget(),'Standing cannot sneak');assert(sneak.toggleCrouch());sneak.update(.05);assert(!sentry.awake);assert.equal(sneak.sneakTarget(),sentry);assert(!sneak.encounter);
 keys.add('Space');sneak.update(.05);keys.clear();assert.equal(sneak.encounter.phase,'sneakRoll');assert.equal(sneak.playerRoll,null);
 advance(sneak,'sneakResult');assert.deepEqual(sneak.playerRoll.roll.attackDice,[3,17]);assert.equal(sneak.playerRoll.roll.roll,17);assert.deepEqual(sneak.playerRoll.roll.extraDice,[4]);assert(sentry.awake);assert(!sneak.enemyRoll);advance(sneak,'initiativeResult');assert(sneak.encounter.initiative);
 const face=new DungeonDepths(api,()=>.65),facing=face.enemies[0];Object.assign(facing,{x:face.p.x+1.3,y:face.p.y,angle:Math.PI});face.enemies=[facing];keys.add('Space');face.update(.05);keys.clear();assert.equal(face.encounter.phase,'initiative');assert(!face.playerRoll);
-const aware=new DungeonDepths(api,()=>.65),alert=aware.enemies[0];Object.assign(alert,{x:aware.p.x+1.3,y:aware.p.y,angle:0,awake:true});aware.enemies=[alert];assert(!aware.sneakTarget());
+const aware=new DungeonDepths(api,()=>.65),alert=aware.enemies[0];Object.assign(alert,{x:aware.p.x+1.3,y:aware.p.y,angle:0,awake:true});aware.enemies=[alert];aware.toggleCrouch();assert(!aware.sneakTarget());
 const critSneak=attackRoll(()=>.999,3,99,8,3,true);assert.deepEqual(critSneak.attackDice,[20,20]);assert.deepEqual(critSneak.extraDice,[6,6]);assert.equal(critSneak.damage,31);
 console.log('Swing geometry, retained door and lintel, both approach directions, physical collision, vision cone, close awareness, surprise advantage, extra d6 and normal initiative verified.');
+
+// Patrols, stance, actual motion noise, proximity, sound propagation and suspicion.
+const empty=Array.from({length:9},(_,y)=>Array.from({length:9},(_,x)=>x===0||y===0||x===8||y===8?1:0));
+const perceiver={x:4.5,y:4.5,angle:0,suspicion:0,awake:false,alertTime:0};
+assert(visionSample(empty,perceiver,{x:3.5,y:4.5},[]).close,'Standing behind within 1.08 is detected');
+assert(!visionSample(empty,perceiver,{x:3.5,y:4.5,crouched:true},[]).close,'Crouch has a narrower proximity threshold');
+assert(visionSample(empty,perceiver,{x:3.8,y:4.5,crouched:true},[]).close);
+const plain={x:6.5,y:4.5,crouched:true};assert(visionSample(empty,perceiver,plain,[],torch,[{x:6.6,y:4.5}]).signal>visionSample(empty,perceiver,plain,[],torch,[]).signal,'Light exposure increases visual suspicion');
+const front={x:6.1,y:4.5,crouched:false};
+updateAwareness(empty,perceiver,front,[],torch,[],[],.05);assert(perceiver.suspicion>0&&perceiver.suspicion<1&&!perceiver.awake,'Awareness builds gradually');
+for(let i=0;i<40&&!perceiver.awake;i++)updateAwareness(empty,perceiver,front,[],torch,[],[],.05);
+assert(perceiver.awake);const last={...perceiver.lastSeen};empty[4][5]=1;
+for(let i=0;i<4;i++)updateAwareness(empty,perceiver,{x:6.5,y:4.5},[],torch,[],[],.05);
+assert.deepEqual(perceiver.lastSeen,last,'A wall prevents omniscient tracking');
+for(let i=0;i<100;i++)updateAwareness(empty,perceiver,{x:6.5,y:4.5},[],torch,[],[],.05);
+assert(!perceiver.awake,'Alert eventually fades when sight is lost');
+const listener={x:4.5,y:4.5,angle:0,suspicion:0,awake:false,alertTime:0};
+const behind={x:2.8,y:4.5};
+updateAwareness(empty,listener,behind,[],torch,[],[{...behind,radius:stealthRules.walkNoise}],.05);
+assert(listener.suspicion>stealthRules.suspicious&&!listener.awake);assert.deepEqual(listener.investigate,behind);
+const initialSuspicion=listener.suspicion;
+updateAwareness(empty,listener,behind,[],torch,[],[{...behind,radius:stealthRules.crouchNoise}],.05);
+assert(listener.suspicion<initialSuspicion,'Crouched footsteps at same distance are inaudible');
+const doorMap=[[1,1,1,1,1,1,1],[1,0,0,2,0,0,1],[1,1,1,1,1,1,1]];
+const ds={x:3.5,y:1.5,axis:'x',swing:1,progress:0};const src={x:2.5,y:1.5},dst={x:4.5,y:1.5};
+assert(soundDistance(doorMap,src,dst,[ds],6)>distanceForTest(src,dst));
+assert.equal(soundDistance(doorMap,src,dst,[ds],2.85),Infinity);
+ds.progress=1;doorMap[1][3]=0;assert.equal(soundDistance(doorMap,src,dst,[ds],6),2);
+function distanceForTest(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+const steps=new DungeonDepths(api);steps.enemies=[];const walkStart={...steps.p};
+keys.add('ArrowUp');for(let i=0;i<8;i++)steps.update(.05);keys.clear();const walking=distanceForTest(steps.p,walkStart);assert(steps.noiseLevel>.3);
+steps.toggleCrouch();const crouchStart={...steps.p};steps.noiseLevel=0;
+keys.add('ArrowUp');for(let i=0;i<8;i++)steps.update(.05);keys.clear();assert(distanceForTest(steps.p,crouchStart)<walking*.6);assert(steps.noiseLevel<.3);assert(steps.p.eyeHeight<.4);
+const patrolGame=new DungeonDepths(api);const patrol=patrolGame.enemies[0];patrolGame.enemies=[patrol];Object.assign(patrolGame.p,{x:12.5,y:10.5});const patrolStart={...patrol};for(let i=0;i<100;i++)patrolGame.update(.05);assert(distanceForTest(patrol,patrolStart)>.2&&!patrol.awake,'Unaware guards patrol');
+const closeGame=new DungeonDepths(api),rear=closeGame.enemies[0];Object.assign(rear,{x:closeGame.p.x+.95,y:closeGame.p.y,angle:0});closeGame.enemies=[rear];closeGame.update(.05);assert.equal(closeGame.encounter.phase,'initiative','Standing too close from behind starts combat');
+const quietGame=new DungeonDepths(api),quietFoe=quietGame.enemies[0];Object.assign(quietFoe,{x:quietGame.p.x+.95,y:quietGame.p.y,angle:0});quietGame.enemies=[quietFoe];quietGame.toggleCrouch();quietGame.update(.05);assert.equal(quietGame.sneakTarget(),quietFoe);assert(!quietGame.encounter);
+quietFoe.suspicion=.55;assert(!quietGame.sneakTarget(),'Suspicious foe denies surprise attack');
+console.log('Patrols, standing/crouched proximity, noise attenuation, light exposure, gradual suspicion, search memory, quiet movement and sneak eligibility verified.');
+
+// A player starting at the actual entrance can sneak up to the first
+// moving patrol without teleporting, using only crouched movement and strike.
+const naturalKeys=new Set(),natural=new DungeonDepths({keys:naturalKeys,fx(){},hud(){},finish(){}},()=>.65);
+natural.toggleCrouch();const first=natural.enemies[0];for(let i=0;i<500&&!natural.encounter;i++){
+ naturalKeys.clear();natural.p.angle=Math.atan2(first.y-natural.p.y,first.x-natural.p.x);
+ if(natural.sneakTarget()===first)naturalKeys.add('Space');else naturalKeys.add('ArrowUp');
+ natural.update(.05);
+}
+assert.equal(natural.encounter?.phase,'sneakRoll','Quiet approach from true entrance remains practical');
+const corner=[[1,1,1,1,1],[1,0,1,0,1],[1,0,0,0,1],[1,1,1,1,1]];
+assert.equal(soundDistance(corner,{x:1.5,y:1.5},{x:3.5,y:1.5},[],5),4);
+assert.equal(soundDistance(corner,{x:1.5,y:1.5},{x:3.5,y:1.5},[],3),Infinity);
+console.log('A real crouched approach from spawn and sound around corners verified.');

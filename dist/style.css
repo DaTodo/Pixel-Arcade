@@ -117,3 +117,8 @@ body.gameFocus{overflow:hidden;overscroll-behavior:none}
 .firstPerson .touch .guardAction{color:#aacee7;border-color:#657f9b}.firstPerson .touch .useAction{color:#f8cf86;border-color:#9a7950}
 .firstPerson .touch .action{height:53px;min-height:44px;width:100%;min-width:0;padding:0 8px;border-radius:7px}
 @media (orientation:landscape) and (max-height:600px) and (any-pointer:coarse){.cabinet.focusMode.firstPerson .actionStack{grid-column:3;grid-row:3;align-self:center;justify-self:center;width:100%;max-width:88px}.cabinet.focusMode.firstPerson .touch .action{height:53px}.cabinet.focusMode.firstPerson .touch .rpgAction{min-height:44px;height:44px;padding:0;font-size:12px}}
+
+/* Crouch is a toggle, separate from the turn-based guard action. */
+.firstPerson .touch .crouchAction{color:#b0d6a3;border-color:#608660}
+.firstPerson .touch .crouchAction[aria-pressed="true"]{background:#31543b;color:#e1f6c9;border-color:#a3d697}
+@media (orientation:landscape) and (max-height:600px) and (any-pointer:coarse){.cabinet.focusMode.firstPerson .actionStack{gap:4px}.cabinet.focusMode.firstPerson .touch .action{height:44px;min-height:44px}.cabinet.focusMode.firstPerson .touch .rpgAction{height:44px;min-height:44px}}

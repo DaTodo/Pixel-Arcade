@@ -1,8 +1,9 @@
 import {chapters} from './dungeon-chapters.js';
 import {FOV_PLANE,clamp,castRay,moveBody,lineOfSight,nextStep,cameraPoint,visibleCells,inSight,cellKey,doorHits,doorSegments} from './raycast.js';
 import {lightProfiles,lightStrength,lightColor,lightFlicker,VOID} from './dungeon-lighting.js';
+import {stealthRules,enemyCanSee,updateAwareness} from './dungeon-stealth.js';
+export {stealthRules,enemyCanSee} from './dungeon-stealth.js';
 const W=640,H=384,VH=300,STEP=4;
-export const stealthRules=Object.freeze({range:3.15,halfAngle:Math.PI*50/180,close:.62,reach:1.60,search:2.8});
 export const combatTiming=Object.freeze({initiative:1.65,initiativeResult:1.10,attack:1.40,result:1.05,guard:.70,retreat:1.0});
 const enemyStats={
  shade:{name:'Hollow shade',hp:11,ac:10,attack:1,damage:4,speed:1.02,xp:20,score:120,sprite:'shade'},
@@ -31,13 +32,6 @@ const rect=(g,x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(Math.floor(x),Math.floor(y),
 const label=(g,s,x,y,color='#e9e5db',size=14)=>{g.fillStyle=color;g.font='bold '+size+'px monospace';g.fillText(s,x,y)};
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const signedAngle=a=>Math.atan2(Math.sin(a),Math.cos(a));
-// Enemy awareness is independent of the player's camera. Close proximity
-// can reveal the player even from behind, but walls and doors always block it.
-export function enemyCanSee(map,enemy,player,doors=null){
- const dx=player.x-enemy.x,dy=player.y-enemy.y,d=Math.hypot(dx,dy);
- if(d>stealthRules.range||!lineOfSight(map,enemy,player,doors))return false;
- return d<=stealthRules.close||Math.abs(signedAngle(Math.atan2(dy,dx)-(enemy.angle||0)))<=stealthRules.halfAngle;
-}
 function drawSprite(g,s,player,depth,w,h,profile,flicker,t,masks=[]){
  const spec=sprites[s.sprite];if(!spec)return;
  const p=cameraPoint(player,s.x,s.y,w,h),strength=lightStrength(distance(s,player),profile);if(!p||strength<=.015)return;
@@ -47,7 +41,7 @@ function drawSprite(g,s,player,depth,w,h,profile,flicker,t,masks=[]){
  const sh=Math.min(h*3,p.scale*spec.h*pulse),sw=Math.min(w*3,p.scale*spec.w*pulse);
  const bob=s.hp!=null?Math.sin((s.walkPhase||0)*7)*Math.min(7,p.scale*.025)*(s.moving?1:.16):0;
  const recoil=s.hurt>0?Math.sin(s.hurt*28)*Math.min(8,p.scale*.035):0;
- const bottom=h*.5+p.scale*.5+bob,top=bottom-sh,left=p.x-sw*.5+recoil;
+ const bottom=h*.5+p.scale*(player.eyeHeight??.5)+bob,top=bottom-sh,left=p.x-sw*.5+recoil;
  const shade=clamp(strength*flicker,0,1);
  for(let x=Math.max(0,Math.floor(left/STEP)*STEP);x<Math.min(w,left+sw);x+=STEP){
   if(p.depth>depth[Math.floor(x/STEP)]+.03)continue;
@@ -71,11 +65,11 @@ function drawSprite(g,s,player,depth,w,h,profile,flicker,t,masks=[]){
  }
  if(s.hp!=null&&shade>.26&&p.depth<3.4&&p.x>=0&&p.x<w&&depth[Math.floor(p.x/STEP)]>p.depth-.03&&top>9&&!(masks[Math.floor(p.x/STEP)]||[]).some(m=>m.d<p.depth&&top>=m.lo&&top-9<=m.hi)){
   const bar=Math.min(sw*.72,90);rect(g,p.x-bar*.5,top-9,bar,5,'#17141e');rect(g,p.x-bar*.5,top-9,bar*clamp(s.hp/s.maxHp,0,1),5,s.windup>0?'#ffd16d':s.type==='warden'?'#ffb563':'#ed7e84');
-  if(s.windup>0)label(g,'!',p.x-4,Math.max(15,top-14),'#ffcc73',20);
+  if(s.windup>0||s.awake)label(g,'!',p.x-4,Math.max(15,top-14),'#f58a70',20);else if(s.suspicion>=stealthRules.suspicious)label(g,'?',p.x-5,Math.max(15,top-14),'#ffce75',18);
  }
 }
 export function renderWorld(g,map,player,entities,theme='slate',w=W,h=VH,profile=lightProfiles.torch,t=0,doors=[]){
- const pal=palettes[theme]||palettes.slate,mid=h/2,flicker=lightFlicker(t,profile);
+ const pal=palettes[theme]||palettes.slate,mid=h/2,flicker=lightFlicker(t,profile),eye=player.eyeHeight??.5;
  const cos=Math.cos(player.angle),sin=Math.sin(player.angle),depth=[],masks=[];
  rect(g,0,0,w,h,'rgb('+VOID.join(',')+')');
  // A perspective floor and ceiling illuminated by the player's light, not
@@ -83,15 +77,14 @@ export function renderWorld(g,map,player,entities,theme='slate',w=W,h=VH,profile
  const bases=[pal.floor.map(v=>v*1.02),pal.floor.map(v=>v*1.35),pal.floor.map(v=>v*.56),pal.ceiling.map(v=>v*1.24),pal.ceiling.map(v=>v*.92)];
   // Quantized shade palettes reduce string creation on low-end devices.
   const shades=bases.map(base=>Array.from({length:21},(_,i)=>lightColor(base,i/20,profile,flicker)));
- for(let y=Math.ceil(mid)+5;y<h;y+=5){
-  const rowDistance=h*.5/(y-mid);if(rowDistance>=profile.radius)continue;
+ for(const floor of [true,false])for(let offset=5;offset<mid;offset+=5){
+  const y=floor?mid+offset:mid-offset-5,rowDistance=h*(floor?eye:1-eye)/offset;if(rowDistance>=profile.radius)continue;
   for(let x=0;x<w;x+=8){
    const cx=2*(x+4)/w-1,range=rowDistance*Math.hypot(1,cx*FOV_PLANE),light=lightStrength(range,profile);
    if(light<=0)continue;
    const fx=player.x+rowDistance*(cos-sin*FOV_PLANE*cx),fy=player.y+rowDistance*(sin+cos*FOV_PLANE*cx);
    const u=fx-Math.floor(fx),v=fy-Math.floor(fy),odd=(Math.floor(fx)+Math.floor(fy))%2!==0,q=Math.round(light*20);
-   rect(g,x,y,8,5,shades[(u<.035||v<.035)?2:odd?1:0][q]);
-   rect(g,x,h-y-5,8,5,shades[odd?3:4][q]);
+   rect(g,x,y,8,5,shades[floor?((u<.035||v<.035)?2:odd?1:0):(odd?3:4)][q]);
   }
  }
  for(let x=0;x<w;x+=STEP){
@@ -100,7 +93,7 @@ export function renderWorld(g,map,player,entities,theme='slate',w=W,h=VH,profile
   depth.push(d);
   const strength=lightStrength(range,profile);
   if(strength>0){
-  const height=h/d,top=mid-height/2,low=Math.max(0,top),high=Math.min(h,top+height);
+  const height=h/d,top=mid-height*(1-eye),low=Math.max(0,top),high=Math.min(h,top+height);
   const variation=.9+((hit.x*17+hit.y*37+1000)%5)*.035;
   const light=(hit.side?.76:1)*variation;
   for(let j=0;j<5;j++){
@@ -121,7 +114,7 @@ export function renderWorld(g,map,player,entities,theme='slate',w=W,h=VH,profile
   // order. Lintels occlude only the upper part of each ray, never the opening.
   const surfaces=doorHits(doors,player.x,player.y,rx,ry).filter(v=>v.distance<d).reverse(),column=[];
   for(const hit of surfaces){
-   const dh=h/hit.distance,top=mid-dh/2,lintel=top+dh*.22,bot=top+dh,lo=hit.kind==='panel'?lintel:top,hi=hit.kind==='lintel'?lintel:bot;
+   const dh=h/hit.distance,top=mid-dh*(1-eye),lintel=top+dh*.22,bot=top+dh,lo=hit.kind==='panel'?lintel:top,hi=hit.kind==='lintel'?lintel:bot;
    const start=Math.max(0,lo),end=Math.min(h,hi);if(end<=start)continue;
    column.push({d:hit.distance,lo:start,hi:end});
    const amt=lightStrength(hit.distance*Math.hypot(rx,ry),profile),sideLight=hit.side?.83:1;
@@ -240,11 +233,11 @@ export class DungeonDepths {
   this.enterFloor(0);this.message=this.light===lightProfiles.orb?'Find the bronze sigil. Explore by orb light.':'Find the bronze sigil. Explore by torchlight.';
  }
  enterFloor(index){
-  this.floorIndex=index;const f=this.chapter.floors[index];this.floor=f;this.map=f.map.map(row=>row.slice());this.p={...f.spawn};
+  this.floorIndex=index;const f=this.chapter.floors[index];this.floor=f;this.map=f.map.map(row=>row.slice());this.p={...f.spawn,crouched:false,eyeHeight:.5};this.api.stance?.(false);this.noises=[];this.stepTravel=0;this.noiseLevel=0;
   this.doors=f.doors.map(d=>{const x=Math.floor(d.x),y=Math.floor(d.y);return {...d,axis:!f.map[y][x-1]&&!f.map[y][x+1]?'x':'y',swing:1,progress:0,opening:false,open:false}});for(const d of this.doors)this.map[Math.floor(d.y)][Math.floor(d.x)]=2;
   this.chests=f.chests.map(o=>({...o,sprite:'chest',opened:false}));
   this.encounter=null;this.swing=0;this.guard=false;this.combatEffects=[];
-  this.enemies=f.enemies.map(e=>({...e,...enemyStats[e.type],maxHp:enemyStats[e.type].hp,cool:0,pathTime:0,target:null,lastSeen:null,alertTime:0,awake:false,windup:0,lunge:0,hurt:0,walkPhase:0,moving:false}));
+  this.enemies=f.enemies.map((e,index)=>({...e,...enemyStats[e.type],suspicion:0,investigate:null,searchSweep:0,patrolIndex:e.patrol.length>1?1:0,patrolWait:.8+index*.18,maxHp:enemyStats[e.type].hp,cool:0,pathTime:0,target:null,lastSeen:null,alertTime:0,awake:false,windup:0,lunge:0,hurt:0,walkPhase:0,moving:false}));
   this.items=f.items.map(i=>({...i,sprite:i.type}));this.exit={...f.exit};
   this.sigil=false;this.relic=false;this.wardenDefeated=false;
   this.lastExplored=null;this.explored=new Set();this.visible=new Set();this.seenMarkers=new Set();this.playerRoll=null;this.enemyRoll=null;
@@ -276,21 +269,68 @@ export class DungeonDepths {
   if(this.over||this.encounter)return false;
   const target=this.interactionTarget();if(!target){this.message='No door or chest in reach';return false}
   const o=target.object;
-  if(target.kind==='door'){o.swing=(o.axis==='x'?this.p.x<o.x:this.p.y<o.y)?1:-1;o.opening=true;this.message='The iron-bound door swings open';this.api.fx('pop');return true}
-  o.opened=true;o.sprite='openChest';this.gold+=o.gold;this.score+=o.gold*3;
+  if(target.kind==='door'){o.swing=(o.axis==='x'?this.p.x<o.x:this.p.y<o.y)?1:-1;o.opening=true;this.message='The iron-bound door swings open';this.emitNoise(o,this.p.crouched?stealthRules.crouchDoorNoise:stealthRules.doorNoise);this.api.fx('pop');return true}
+  this.emitNoise(o,this.p.crouched?stealthRules.crouchChestNoise:stealthRules.chestNoise);o.opened=true;o.sprite='openChest';this.gold+=o.gold;this.score+=o.gold*3;
   const heal=Math.min(o.heal,this.maxHp-this.hp);this.hp+=heal;
   this.message='Chest opened · +'+o.gold+' gold'+(heal?' · +'+heal+' HP':'');this.api.fx('pop');this.addEffect(o,'+'+o.gold+' GOLD','#f3c776');return true;
+ }
+ emitNoise(at,radius){
+  this.noises.push({x:at.x,y:at.y,radius});this.noiseLevel=Math.max(this.noiseLevel,clamp(radius/stealthRules.doorNoise,0,1));
+ }
+ toggleCrouch(){
+  if(this.over||this.encounter)return false;
+  this.p.crouched=!this.p.crouched;this.stepTravel=0;this.api.stance?.(this.p.crouched);
+  this.message=this.p.crouched?'Crouched · Move quietly':'Standing · Normal movement';return true;
+ }
+ // Make patrol and investigation navigation reuse the same physical collision
+ // as the player. Turn before walking, pause at route points, and search locally.
+ moveEnemy(e,goal,dt,speed){
+  if(!goal)return;
+  const direct=lineOfSight(this.map,e,goal,this.doors);
+  if(direct)e.target=goal;else if(e.pathTime<=0||!e.target){e.target=nextStep(this.map,e,goal);e.pathTime=.28}
+  if(!e.target)return;
+  const dx=e.target.x-e.x,dy=e.target.y-e.y,len=Math.hypot(dx,dy);if(len<.09)return;
+  const heading=Math.atan2(dy,dx),delta=signedAngle(heading-e.angle);
+  e.angle=signedAngle(e.angle+clamp(delta,-2.9*dt,2.9*dt));
+  if(Math.abs(delta)>.65)return;
+  let vx=dx/len*Math.min(len,speed*dt),vy=dy/len*Math.min(len,speed*dt);
+  for(const other of this.enemies)if(other!==e&&distance(other,e)<.45){vx+=(e.x-other.x)*dt*.5;vy+=(e.y-other.y)*dt*.5}
+  const oldX=e.x,oldY=e.y;moveBody(this.map,e,vx,vy,.19,this.doors);
+  const moved=Math.hypot(e.x-oldX,e.y-oldY);e.moving=moved>.001;e.walkPhase+=moved*3;
+ }
+ updateEnemyMovement(e,dt){
+  if(e.cool>0)return;
+  if(e.awake&&e.lastSeen){if(distance(e,e.lastSeen)>.28)this.moveEnemy(e,e.lastSeen,dt,e.speed*1.35);else e.angle=signedAngle(e.angle+2.1*dt);return}
+  if(e.investigate&&e.suspicion>=stealthRules.suspicious){
+   if(distance(e,e.investigate)>.28){
+    // A mildly suspicious guard first faces the sound, then approaches once
+    // suspicion has built. Searching enemies don't magically track the player.
+    const a=Math.atan2(e.investigate.y-e.y,e.investigate.x-e.x);
+    if(e.suspicion<stealthRules.investigate){e.angle=signedAngle(e.angle+clamp(signedAngle(a-e.angle),-3.8*dt,3.8*dt));return}
+    this.moveEnemy(e,e.investigate,dt,e.speed*.88);
+   }else{
+    e.searchSweep-=dt;e.angle=signedAngle(e.angle+1.8*dt);
+    if(e.searchSweep<=0){e.investigate=null;e.target=null;e.suspicion=Math.min(.23,e.suspicion);e.patrolWait=.45}
+   }
+   return;
+  }
+  e.patrolWait=Math.max(0,e.patrolWait-dt);
+  if(e.patrolWait>0)return;
+  const route=e.patrol||[],goal=route[e.patrolIndex];if(!goal)return;
+  if(distance(e,goal)<.16){e.patrolIndex=(e.patrolIndex+1)%route.length;e.patrolWait=.8;e.target=null;e.pathTime=0;return}
+  this.moveEnemy(e,goal,dt,e.speed*.60);
  }
  addEffect(target,text,color){this.combatEffects.push({x:target.x,y:target.y,text,color,at:this.t});if(this.combatEffects.length>12)this.combatEffects.shift()}
  // Real-time movement pauses for a one-on-one encounter. The other enemies
  // wait until the duel ends; no inputs or RNG can skip an encounter phase.
  sneakTarget(){
-  return this.enemies.filter(e=>e.hp>0&&!e.awake&&e.cool<=0&&distance(e,this.p)<=stealthRules.reach&&!enemyCanSee(this.map,e,this.p,this.doors)&&inSight(this.map,this.p,e,stealthRules.reach+.01,this.doors)&&Math.abs(signedAngle(Math.atan2(e.y-this.p.y,e.x-this.p.x)-this.p.angle))<.47).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0]||null;
+  if(!this.p.crouched)return null;
+  return this.enemies.filter(e=>e.hp>0&&!e.awake&&e.suspicion<stealthRules.sneakLimit&&e.cool<=0&&distance(e,this.p)<=stealthRules.reach&&!enemyCanSee(this.map,e,this.p,this.doors)&&inSight(this.map,this.p,e,stealthRules.reach+.01,this.doors)&&Math.abs(signedAngle(Math.atan2(e.y-this.p.y,e.x-this.p.x)-this.p.angle))<.47).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0]||null;
  }
  beginEncounter(enemy,surprise=false){
-  this.p.angle=Math.atan2(enemy.y-this.p.y,enemy.x-this.p.x);this.explore();
+  this.p.angle=Math.atan2(enemy.y-this.p.y,enemy.x-this.p.x);this.p.crouched=false;this.api.stance?.(false);this.stepTravel=0;this.noises=[];this.explore();
   this.encounter={enemy,phase:surprise?'sneakRoll':'initiative',timer:surprise?combatTiming.attack:combatTiming.initiative,round:1,first:null,initiative:null,focus:false};
-  if(!surprise){enemy.awake=true;enemy.angle=Math.atan2(this.p.y-enemy.y,this.p.x-enemy.x)}
+  if(!surprise){enemy.awake=true;enemy.suspicion=1;enemy.lastSeen={x:this.p.x,y:this.p.y};enemy.alertTime=stealthRules.search;enemy.angle=Math.atan2(this.p.y-enemy.y,this.p.x-enemy.x)}
   this.guard=false;this.playerRoll=null;this.enemyRoll=null;this.message=surprise?'Sneak attack · Advantage + d6':enemy.name+' · Roll initiative';this.api.fx(surprise?'shoot':'pop');
  }
  startStrike(){
@@ -324,7 +364,7 @@ export class DungeonDepths {
   c.timer-=dt;if(c.timer>1e-8)return;
   switch(c.phase){
    case 'sneakRoll':
-    this.strike(e,0,true);e.awake=true;e.angle=Math.atan2(this.p.y-e.y,this.p.x-e.x);c.phase='sneakResult';c.timer=combatTiming.result;break;
+    this.strike(e,0,true);e.awake=true;e.suspicion=1;e.lastSeen={x:this.p.x,y:this.p.y};e.alertTime=stealthRules.search;e.angle=Math.atan2(this.p.y-e.y,this.p.x-e.x);c.phase='sneakResult';c.timer=combatTiming.result;break;
    case 'sneakResult':
     if(e.hp<=0){this.encounter=null;this.enemies=this.enemies.filter(o=>o.hp>0);this.message+=' · Explore'}
     else{c.phase='initiative';c.timer=combatTiming.initiative;this.message='Surprise ends · Roll initiative'}
@@ -372,7 +412,7 @@ export class DungeonDepths {
   else this.api.finish(this.score,{title:'The depths claimed you',description:'Your expedition ended in '+this.floor.name+'. Level '+this.level+' · Gold '+this.gold+' · Score '+this.score});
  }
  update(dt){
-  if(this.over)return;dt=clamp(dt,0,.05);this.t+=dt;this.cool-=dt;this.swing=Math.max(0,this.swing-dt);this.hitFlash=Math.max(0,this.hitFlash-dt);
+  if(this.over)return;dt=clamp(dt,0,.05);this.t+=dt;this.cool-=dt;this.noiseLevel=Math.max(0,this.noiseLevel-dt*1.35);this.p.eyeHeight+=( (this.p.crouched?.34:.5)-this.p.eyeHeight )*Math.min(1,dt*10);this.swing=Math.max(0,this.swing-dt);this.hitFlash=Math.max(0,this.hitFlash-dt);
   this.combatEffects=this.combatEffects.filter(e=>this.t-e.at<1.05);
   for(const door of this.doors)if(door.opening){door.progress=Math.min(1,door.progress+dt*1.35);this.lastExplored=null;if(door.progress>=1){door.opening=false;door.open=true;this.map[Math.floor(door.y)][Math.floor(door.x)]=0;this.lastExplored=null}}
   const held={strike:this.down('Space','KeyZ'),guard:this.down('KeyQ'),retreat:this.down('ArrowDown','KeyS')};
@@ -383,34 +423,26 @@ export class DungeonDepths {
   }
   const turn=+this.down('ArrowRight')-+this.down('ArrowLeft');this.look(turn*2.2*dt);
   const forward=+this.down('ArrowUp','KeyW')-+this.down('ArrowDown','KeyS'),strafe=+this.down('KeyD')-+this.down('KeyA'),l=Math.hypot(forward,strafe)||1;
-  const cos=Math.cos(this.p.angle),sin=Math.sin(this.p.angle),speed=2.45*dt/l;
+  const cos=Math.cos(this.p.angle),sin=Math.sin(this.p.angle),speed=(this.p.crouched?stealthRules.crouchSpeed:stealthRules.walkSpeed)*dt/l,old={x:this.p.x,y:this.p.y};
   moveBody(this.map,this.p,(cos*forward-sin*strafe)*speed,(sin*forward+cos*strafe)*speed,.19,this.doors);
+  const moved=distance(old,this.p);this.stepTravel+=moved;
+  const stepSize=this.p.crouched?stealthRules.crouchStep:stealthRules.walkStep;
+  if(this.stepTravel>=stepSize){this.stepTravel-=stepSize;this.emitNoise(this.p,this.p.crouched?stealthRules.crouchNoise:stealthRules.walkNoise)}
   this.explore();this.enemies=this.enemies.filter(e=>e.hp>0);
-  // Update perception first; a sneak attack can only target an unalerted
-  // enemy before movement starts. Alerted enemies pursue the last seen point.
+  // Evaluate noise and vision before resolving any player attack.
   for(const e of this.enemies){
-   e.cool-=dt;e.pathTime-=dt;
-   if(e.cool>0)continue;
-   const visible=lineOfSight(this.map,e,this.p,this.doors);
-   if(enemyCanSee(this.map,e,this.p,this.doors)||(e.awake&&visible&&distance(e,this.p)<=stealthRules.range)){
-    e.awake=true;e.lastSeen={x:this.p.x,y:this.p.y};e.alertTime=stealthRules.search;
-   }else if(e.awake){e.alertTime-=dt;if(e.alertTime<=0){e.awake=false;e.lastSeen=null;e.target=null}}
+   e.cool-=dt;e.pathTime-=dt;if(e.cool>0)continue;
+   updateAwareness(this.map,e,this.p,this.doors,this.light,this.torches,this.noises,dt);
   }
+  this.noises=[];
   const threat=this.enemies.filter(e=>e.awake&&e.cool<=0&&distance(e,this.p)<=1.4&&lineOfSight(this.map,e,this.p,this.doors)).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0];
   if(threat){this.beginEncounter(threat);return}
-  if(pressed.strike){const sneak=this.sneakTarget();if(sneak){this.beginEncounter(sneak,true);return}}
-  for(const e of this.enemies){
-   if(e.cool>0||!e.awake||!e.lastSeen)continue;
-   const visible=lineOfSight(this.map,e,e.lastSeen,this.doors);
-   if(visible)e.target=e.lastSeen;else if(e.pathTime<=0){e.target=nextStep(this.map,e,e.lastSeen);e.pathTime=.35}
-   if(e.target&&distance(e,e.target)>.12){const dx=e.target.x-e.x,dy=e.target.y-e.y,len=Math.hypot(dx,dy)||1;
-    let vx=dx/len*e.speed*dt,vy=dy/len*e.speed*dt;
-    for(const other of this.enemies)if(other!==e&&distance(other,e)<.55){vx+=(e.x-other.x)*dt;vy+=(e.y-other.y)*dt}
-    const oldX=e.x,oldY=e.y;moveBody(this.map,e,vx,vy,.19,this.doors);
-    const moved=Math.hypot(e.x-oldX,e.y-oldY);e.moving=moved>.001;e.walkPhase+=moved*3;
-    e.angle=Math.atan2(dy,dx);
-   }
+  if(pressed.strike){
+   const sneak=this.sneakTarget();if(sneak){this.beginEncounter(sneak,true);return}
+   const target=this.enemies.filter(e=>e.cool<=0&&inSight(this.map,this.p,e,1.61,this.doors)&&Math.abs(signedAngle(Math.atan2(e.y-this.p.y,e.x-this.p.x)-this.p.angle))<.47).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0];
+   if(target){this.beginEncounter(target);return}
   }
+  for(const e of this.enemies)this.updateEnemyMovement(e,dt);
   for(const i of this.items){
    if(distance(i,this.p)>.48)continue;
    if(i.type==='potion'){if(this.hp===this.maxHp)continue;const heal=Math.min(20,this.maxHp-this.hp);this.hp+=heal;this.message='Healing draught · +'+heal+' HP'}
@@ -455,6 +487,15 @@ export class DungeonDepths {
   label(g,'HP '+Math.max(0,this.hp)+'/'+this.maxHp,12,VH+43,'#b8ddb1',14);rect(g,105,VH+32,85,10,'#383b45');rect(g,105,VH+32,85*clamp(this.hp/this.maxHp,0,1),10,'#9dbd78');
   label(g,'LV '+this.level+'  XP '+this.xp+'  GOLD '+this.gold,12,VH+61,'#e7c990',13);
   if(c)label(g,this.guard?'GUARD ACTIVE':c.focus?'FOCUSED +2':'ROUND '+c.round,211,VH+43,this.guard?'#d2ffb3':'#c1b2a0',12);
+  else{
+   const visible=this.enemies.filter(e=>inSight(this.map,this.p,e,this.light.radius,this.doors)&&lightStrength(distance(e,this.p),this.light)>.08);
+   const danger=visible.reduce((max,e)=>Math.max(max,e.awake?1:e.suspicion||0),0);
+   const color=danger>=1?'#f18c7d':danger>=stealthRules.suspicious?'#f3cd81':'#a9d7a2';
+   label(g,this.p.crouched?'CROUCHED · C':'WALKING · C',211,VH+35,this.p.crouched?'#a9d7a2':'#b5bac9',11);
+   label(g,'NOISE',211,VH+47,'#a3acbd',10);rect(g,251,VH+40,137,7,'#343744');rect(g,251,VH+40,137*this.noiseLevel,7,'#e3ba78');
+   label(g,danger>=1?'DETECTED':danger>=stealthRules.investigate?'INVESTIGATING':danger>=stealthRules.suspicious?'SUSPICIOUS':visible.length?'UNAWARE':'NO FOE IN VIEW',211,VH+62,color,10);
+   rect(g,304,VH+55,84,7,'#343744');rect(g,304,VH+55,84*danger,7,color);
+  }
   const goal=this.unlocked()?(this.seenMarkers.has('exit')?'EXIT OPEN · GREEN MARKER':'EXIT OPEN · EXPLORE TO FIND IT'):this.floor.goal.toUpperCase();
   label(g,hudLine(goal,50),12,H-7,'#b5bac9',12);
   rect(g,398,VH+2,1,H-VH-2,'#54483e');const initiative=c?.phase==='initiative'||c?.phase==='initiativeResult';
