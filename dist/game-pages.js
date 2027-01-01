@@ -8,7 +8,7 @@ export const gamePages=[
     "title": "Star Assault – Free Space Shooter Browser Game",
     "desc": "Pilot a retro space fighter, battle enemy formations, collect upgrades and defeat bosses in Star Assault. Play free in your browser.",
     "summary": "Fly a space fighter through increasingly intense enemy waves. Dodge projectiles, collect upgrades and take on bosses to push your score higher.",
-    "controls": "Move with WASD or the arrow keys. Hold Space to fire. Touch controls are available on smaller screens.",
+    "controls": "Move with WASD or the arrow keys. Hold Space to fire. On a touchscreen, slide the directional pad and hold FIRE with your other thumb.",
     "tips": [
       "Keep moving to avoid incoming fire.",
       "Collect upgrades when you can safely reach them.",
@@ -23,7 +23,7 @@ export const gamePages=[
     "title": "Last Survivor – Free Survival Arcade Game",
     "desc": "Outrun enemy hordes, collect experience gems and choose upgrades in Last Survivor, a free retro survival game you can play in your browser.",
     "summary": "Survive an ever-growing horde while your weapon automatically targets nearby enemies. Gather green experience gems, choose upgrades and build a loadout that helps you last longer.",
-    "controls": "Move with WASD or the arrow keys, or use the onscreen directional pad. Your weapon fires automatically.",
+    "controls": "Move with WASD or the arrow keys, or use the on-screen directional pad (tap or slide). Your weapon fires automatically.",
     "tips": [
       "Keep moving instead of getting surrounded.",
       "Circle back for experience gems when it is safe.",
@@ -38,7 +38,7 @@ export const gamePages=[
     "title": "Dungeon Legends – Free Dungeon Crawler Browser Game",
     "desc": "Explore randomized dungeons, fight enemies, recover health and collect treasure in Dungeon Legends. Play this free retro dungeon crawler online.",
     "summary": "Descend through randomized rooms, fight enemies with your sword, collect treasure and find the unlocked portal. Each chamber presents a new challenge as you try to survive deeper into the dungeon.",
-    "controls": "Move with WASD or the arrow keys. Press Space to swing your sword in the direction you are facing. On-screen controls provide movement and action.",
+    "controls": "Move with WASD or the arrow keys. Press Space to swing your sword in the direction you are facing. On a touchscreen, slide the directional pad and hold SWORD with your other thumb.",
     "tips": [
       "Face the enemy before swinging.",
       "Collect healing and treasure as you explore.",
@@ -68,7 +68,7 @@ export const gamePages=[
     "title": "Fox in the Chicken Pen – Free Chicken Rescue Game",
     "desc": "Collect scattered eggs, hide from patrolling foxes and return your eggs to the home coop. Play Fox in the Chicken Pen free in your browser.",
     "summary": "Play as a chicken trying to rescue scattered eggs in a fenced farmyard. Foxes patrol the pen, but the purple safe coops give you shelter. Carry every egg back to the red home coop to advance to the next level.",
-    "controls": "Move with WASD or the arrow keys, or use the on-screen directional pad. Walk into eggs to collect them and enter coops to shelter or bank your eggs.",
+    "controls": "Move with WASD or the arrow keys, or tap or slide the on-screen directional pad. Walk into eggs to collect them and enter coops to shelter or bank your eggs.",
     "tips": [
       "Bank eggs in the red home coop in one trip or several.",
       "Use purple safe coops to escape approaching foxes.",

@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {GameInput,directionsAt} from '../dist/game-input.js';
+let input=new GameInput(),r={left:10,top:20,width:150,height:150};
+assert.deepEqual(directionsAt(85,95,r),[]);
+assert.deepEqual(directionsAt(85,22,r),['ArrowUp']);
+assert.deepEqual(directionsAt(159,22,r),['ArrowRight','ArrowUp']);
+assert.deepEqual(directionsAt(11,169,r),['ArrowLeft','ArrowDown']);
+input.setPointer(1,['ArrowUp']);input.setPointer(2,['Space']);
+assert.deepEqual([...input.keys],['ArrowUp','Space']);
+input.movePointer(1,['ArrowLeft','ArrowUp']);assert(input.keys.has('ArrowLeft'));
+input.keyDown('Space');input.releasePointer(2);assert(input.keys.has('Space'));
+input.keyUp('Space');assert(!input.keys.has('Space'));
+input.setPointer(3,['ArrowUp']);input.releasePointer(1);assert(input.keys.has('ArrowUp'));
+input.clear();assert.equal(input.keys.size,0);
+input.movePointer(3,['ArrowDown']);assert.equal(input.keys.size,0);
+input.keyDown('KeyW');input.setPointer(4,['ArrowRight']);input.releasePointer(4);assert(input.keys.has('KeyW'));
+input.clear();assert.equal(input.keys.size,0);
+console.log('Mobile input: diagonal directions, multi-touch, keyboard independence, clear and canceled pointers passed.');

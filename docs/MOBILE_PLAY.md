@@ -1,0 +1,7 @@
+# Touch and small-screen play
+All five original games keep their existing keyboard bindings. On smaller screens and touch-capable devices, the arcade shows a slideable eight-direction pad (except Sky Courier), with a separate action button for Star Assault and Dungeon Legends. Last Survivor and Fox in the Chicken Pen need movement only. Sky Courier accepts a tap/click on the canvas or BOOST. Simultaneous pointers and keyboard input are independent; cancellation, pause, loss of focus, and visibility changes clear held inputs.
+
+Game view uses the Fullscreen API when available and an in-page viewport-sized layout otherwise. Its Pause and Exit view controls remain inside the cabinet. Touch landscape layouts place game controls alongside the playfield. Browser scrolling and zoom remain available outside the controls.
+
+## Verification
+Run `node tests/mobile-input.mjs`, `node tests/smoke.mjs` and `npm run test:seo`. Test actual Chrome on Android/Chromebook, Safari on iPhone/iPad, and desktop Chrome. In portrait and landscape, confirm start/restart, pause/resume, touch movement, diagonal slides, movement plus FIRE/SWORD, Sky boost, upgrade selection, fullscreen/fallback exit, backgrounding, and guest versus ranked play. Confirm a 320px-wide screen does not horizontally scroll and account inputs remain usable. Device performance and OS fullscreen behavior require physical-device checking.

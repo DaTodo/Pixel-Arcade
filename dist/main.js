@@ -1,10 +1,13 @@
 import {W,H,games,drawArt} from './games.js';
+import {GameInput,directionsAt} from './game-input.js';
 import {gamePath} from './game-pages.js';
 import {ageEligibility,guestBlocked,blockGuestSignup} from './age-screen.js';
 import {CaptchaGate,createTurnstileLoader,captchaOptions} from './turnstile.js';
 import {turnstileSiteKey} from './turnstile-config.js';
 import {connectCloud,ArcadeCloud,cloudConfigured} from './cloud.js';
-const $=id=>document.getElementById(id), keys=new Set(), canvas=$('playfield'), ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id), canvas=$('playfield'), ctx=canvas.getContext('2d');
+const input=new GameInput(held=>{for(const b of document.querySelectorAll('[data-key]'))b.classList.toggle('held',held.has(b.dataset.key))});
+const keys=input.keys;
 ctx.imageSmoothingEnabled=false;
 let active=null,model=null,mode='idle',last=performance.now(),sound=false,audio=null,upgradePending=false;
 let cloudQueue=Promise.resolve(),runEpoch=0,localRunNotice='';
@@ -201,19 +204,19 @@ $('deleteForm').onsubmit=async e=>{
 $('recoveryForm').onsubmit=async e=>{e.preventDefault();try{let {error}=await cloud.client.auth.updateUser({password:$('newPassword').value});if(error)throw error;$('newPassword').value='';recovery=false;renderAccount();$('profileStatus').textContent='Password updated.'}catch(e){$('recoveryStatus').textContent=e.message}};
 async function initCloud(){if(!cloudConfigured){renderAccount();return}try{const client=await connectCloud();cloud=new ArcadeCloud(client,renderAccount);cloudReady=true;client.auth.onAuthStateChange((event,session)=>{if(event==='PASSWORD_RECOVERY'){recovery=true;view('account')}setTimeout(()=>cloud.sync(session),0)});const {data,error}=await client.auth.getSession();if(error)throw error;await cloud.sync(data.session)}catch(e){cloudReady=false;$('cloudStatus').textContent='Online account service is unavailable. Guest play still works.';renderAccount()}}
 
-function view(name){if(document.body.dataset.gamePage&&name!=='game'){location.assign('/'+(name==='library'?'':'#'+name));return}if(name!=='account')authCaptcha.reset();if(active&&model)record(model.score);if(name!=='game'){runEpoch++;mode='idle';keys.clear();cloudRun=null;model=null;active=null;upgradePending=false;if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}for(let id of ['library','scores','game','account'])$(id).hidden=id!==name;document.querySelectorAll('.navlink').forEach(b=>b.classList.toggle('active',b.dataset.view===name));if(name==='library')renderLibrary();if(name==='scores')renderScores();if(name==='account')renderAccount();window.scrollTo({top:0,behavior:'instant'})}
+function view(name){if(document.body.dataset.gamePage&&name!=='game'){location.assign('/'+(name==='library'?'':'#'+name));return}if(name!=='account')authCaptcha.reset();if(active&&model)record(model.score);if(name!=='game'){runEpoch++;mode='idle';input.clear();cloudRun=null;model=null;active=null;upgradePending=false;if(isFocused())void exitGameView()}for(let id of ['library','scores','game','account'])$(id).hidden=id!==name;document.querySelectorAll('.navlink').forEach(b=>b.classList.toggle('active',b.dataset.view===name));if(name==='library')renderLibrary();if(name==='scores')renderScores();if(name==='account')renderAccount();window.scrollTo({top:0,behavior:'instant'})}
 function overlay(label,title,description,button,fn){$('overlay').hidden=false;$('overLabel').textContent=label;$('overTitle').textContent=title;$('overText').textContent=description;$('upgradeChoices').replaceChildren();$('overButton').hidden=!button;$('overButton').textContent=button||'';$('overButton').onclick=fn||null}
 function hideOverlay(){$('overlay').hidden=true}
-function api(){return {keys,fx:tone,hud:(a,b,c)=>{$('stat1').textContent=a;$('stat2').textContent=b;$('stat3').textContent=c;record(model?.score||0)},finish:score=>{record(score);mode='over';keys.clear();const id=active.id,epoch=runEpoch,run=cloudRun,client=cloud;cloudRun=null;const summary='Personal best: '+best(id).toLocaleString();overlay('GAME OVER','Score: '+score.toLocaleString(),summary+(run?' · Saving cloud score…':localRunNotice?' · '+localRunNotice:''),'Play again',start);if(run)queueCloud(()=>client.finish(run,score)).then(()=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent=summary+' · Cloud score saved.'}).catch(e=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent='Local best saved. Online score not saved: '+e.message})},upgrade:choices=>{if(mode==='over')return;mode='upgrade';upgradePending=true;keys.clear();overlay('LEVEL UP','Choose an upgrade','Select one ability to continue.',null);for(let c of choices){let b=document.createElement('button');b.className='upgrade';b.textContent=c.name;b.onclick=()=>{if(!upgradePending)return;c.apply();upgradePending=false;mode='running';hideOverlay()};$('upgradeChoices').appendChild(b)}}}}
+function api(){return {keys,fx:tone,hud:(a,b,c)=>{$('stat1').textContent=a;$('stat2').textContent=b;$('stat3').textContent=c;record(model?.score||0)},finish:score=>{record(score);mode='over';input.clear();const id=active.id,epoch=runEpoch,run=cloudRun,client=cloud;cloudRun=null;const summary='Personal best: '+best(id).toLocaleString();overlay('GAME OVER','Score: '+score.toLocaleString(),summary+(run?' · Saving cloud score…':localRunNotice?' · '+localRunNotice:''),'Play again',start);if(run)queueCloud(()=>client.finish(run,score)).then(()=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent=summary+' · Cloud score saved.'}).catch(e=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent='Local best saved. Online score not saved: '+e.message})},upgrade:choices=>{if(mode==='over')return;mode='upgrade';upgradePending=true;input.clear();overlay('LEVEL UP','Choose an upgrade','Select one ability to continue.',null);for(let c of choices){let b=document.createElement('button');b.className='upgrade';b.textContent=c.name;b.onclick=()=>{if(!upgradePending)return;c.apply();upgradePending=false;mode='running';hideOverlay()};$('upgradeChoices').appendChild(b)}}}}
 function playRun(run,notice=''){
- cloudRun=run;localRunNotice=notice;keys.clear();upgradePending=false;model=new active.Game(api());
- mode='running';$('pause').textContent='Pause';hideOverlay();model.update(0);model.draw(ctx,0);
+ cloudRun=run;localRunNotice=notice;input.clear();upgradePending=false;model=new active.Game(api());
+ mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);
 }
 async function start(){
  if(!active||mode==='starting')return;
  if(sound){try{audio ||=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}}
  const game=active,epoch=++runEpoch,client=cloud,owner=client?.user?.id;
- keys.clear();upgradePending=false;cloudRun=null;model=null;
+ input.clear();upgradePending=false;cloudRun=null;model=null;
  if(!owner||!client.username){playRun(null);return}
  mode='starting';overlay('RANKED RUN','Starting game','Connecting to the score server…',null);
  const stillCurrent=()=>runEpoch===epoch&&active===game&&mode==='starting';
@@ -232,14 +235,78 @@ async function start(){
   overlay('LOCAL PLAY','Online score unavailable',e.message+' You can still play and save your device best.','Play locally',()=>{if(runEpoch===epoch&&active===game&&mode==='localReady')playRun(null,'Local run only.')});
  }
 }
-function launch(id){let picked=games.find(g=>g.id===id);if(!picked)return;runEpoch++;cloudRun=null;view('game');active=picked;model=null;mode='ready';$('gameTitle').textContent=active.title;$('gameSubtitle').textContent=active.genre;$('instructions').innerHTML=active.keys;$('cabinet').classList.toggle('oneButton',active.id==='sky');$('cabinet').classList.toggle('movementOnly',active.id==='coop'||active.id==='survive');document.querySelector('.touch .action').textContent=active.id==='sky'?'BOOST':'ACTION';$('stat1').textContent='SCORE 0';$('stat2').textContent='READY';$('stat3').textContent='';$('best').textContent='BEST '+best(id);$('pause').textContent='Pause';drawArt(ctx,id,W,H);overlay(active.genre,active.title,active.help,'Start game',start)}
-function pause(){if(mode==='running'){mode='paused';keys.clear();$('pause').textContent='Resume';overlay('PAUSED','Take a breather','Your game is right where you left it.','Resume',pause)}else if(mode==='paused'){mode='running';$('pause').textContent='Pause';hideOverlay()}}
+function launch(id){let picked=games.find(g=>g.id===id);if(!picked)return;runEpoch++;cloudRun=null;view('game');active=picked;input.clear();model=null;mode='ready';$('gameTitle').textContent=active.title;$('gameSubtitle').textContent=active.genre;$('instructions').innerHTML=active.keys;$('cabinet').classList.toggle('oneButton',active.id==='sky');$('cabinet').classList.toggle('movementOnly',active.id==='coop'||active.id==='survive');const action=$('gameAction'),actionLabel=active.id==='sky'?'BOOST':active.id==='star'?'FIRE':'SWORD';action.textContent=actionLabel;action.setAttribute('aria-label',actionLabel);$('focusTitle').textContent=active.title;$('touchHint').textContent=active.id==='sky'?'Tap the playfield or BOOST to fly.':active.id==='survive'||active.id==='coop'?'Tap or slide the pad to move in eight directions.':'Slide the pad to move; hold '+actionLabel+' with your other thumb.';$('stat1').textContent='SCORE 0';$('stat2').textContent='READY';$('stat3').textContent='';$('best').textContent='BEST '+best(id);$('pause').textContent='Pause';drawArt(ctx,id,W,H);overlay(active.genre,active.title,active.help,'Start game',start)}
+function pause(){if(mode==='running'){mode='paused';input.clear();setPauseLabel('Resume');overlay('PAUSED','Take a breather','Your game is right where you left it.','Resume',pause)}else if(mode==='paused'){mode='running';$('pause').textContent='Pause';hideOverlay()}}
 document.addEventListener('click',e=>{let b=e.target.closest('[data-view],[data-play],.logo');if(!b)return;if(b.classList.contains('logo'))return;else if(b.dataset.play)location.assign(gamePath(b.dataset.play));else view(b.dataset.view)});
-$('pause').onclick=pause;$('restart').onclick=()=>{if(active)start()};$('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('cabinet').requestFullscreen()}catch{}};
+function setPauseLabel(label){$('pause').textContent=label;$('focusPause').textContent=label}
+const cabinet=$('cabinet'),focusToolbar=cabinet.querySelector('.focusToolbar');
+let fallbackFocus=false,focusTransition=false;
+function isFocused(){return cabinet.classList.contains('focusMode')}
+function setFocusMode(on){
+ cabinet.classList.toggle('focusMode',on);document.body.classList.toggle('gameFocus',on);
+ focusToolbar.hidden=!on;$('full').setAttribute('aria-pressed',String(on));
+ for(const el of document.querySelectorAll('body > header,body > footer,#game > .gameTop,#game > .gameDetails'))el.inert=on;
+ input.clear();
+}
+async function enterGameView(){
+ if(focusTransition||isFocused())return;
+ focusTransition=true;fallbackFocus=false;
+ try{
+  if(typeof cabinet.requestFullscreen==='function'&&document.fullscreenEnabled!==false){
+   try{await cabinet.requestFullscreen()}catch{}
+  }
+  fallbackFocus=document.fullscreenElement!==cabinet;setFocusMode(true);
+  $('focusExit').focus({preventScroll:true});
+ }finally{focusTransition=false}
+}
+async function exitGameView(){
+ if(focusTransition)return;
+ focusTransition=true;
+ try{
+  if(document.fullscreenElement===cabinet){try{await document.exitFullscreen()}catch{if(document.fullscreenElement===cabinet)return}}
+  fallbackFocus=false;setFocusMode(false);$('full').focus({preventScroll:true});
+ }finally{focusTransition=false}
+}
+document.addEventListener('fullscreenchange',()=>{
+ if(document.fullscreenElement===cabinet){fallbackFocus=false;setFocusMode(true)}
+ else if(isFocused()&&!fallbackFocus){setFocusMode(false);$('full').focus({preventScroll:true})}
+});
+$('pause').onclick=pause;$('focusPause').onclick=pause;$('restart').onclick=()=>{if(active)start()};
+$('full').onclick=()=>void (isFocused()?exitGameView():enterGameView());$('focusExit').onclick=()=>void exitGameView();
 const playable=new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','Space','KeyZ','Escape','KeyP','Enter']);
-window.addEventListener('keydown',e=>{if(!active||!playable.has(e.code))return;if(e.target instanceof HTMLButtonElement&&['Space','Enter'].includes(e.code)&&mode!=='running')return;e.preventDefault();if(!e.repeat&&(e.code==='Escape'||e.code==='KeyP')){pause();return}if(mode==='ready'&&e.code==='Enter'){start();return}if(mode==='running'){if(active.id==='sky'&&['Space','ArrowUp','KeyW','KeyZ'].includes(e.code)){if(!e.repeat)model.pulse();return}keys.add(e.code)}});
-window.addEventListener('keyup',e=>keys.delete(e.code));window.addEventListener('blur',()=>{keys.clear();if(mode==='running')pause()});document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='running')pause()});
-for(let b of document.querySelectorAll('[data-key]')){const k=b.dataset.key;let release=()=>keys.delete(k);b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);if(mode==='running'){if(active.id==='sky'&&['Space','ArrowUp'].includes(k))model.pulse();else keys.add(k)}});for(let ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,release)}
-canvas.addEventListener('pointerdown',e=>{if(mode==='running'&&active?.id==='sky'){e.preventDefault();model.pulse()}});
+window.addEventListener('keydown',e=>{
+ if(!active||!playable.has(e.code))return;
+ if(e.target instanceof HTMLButtonElement&&['Space','Enter'].includes(e.code)&&mode!=='running')return;
+ if(e.code==='Enter'&&e.target instanceof HTMLButtonElement&&e.target.closest('.focusToolbar,.gameButtons'))return;
+ e.preventDefault();
+ if(!e.repeat&&(e.code==='Escape'||e.code==='KeyP')){pause();return}
+ if(mode==='ready'&&e.code==='Enter'){start();return}
+ if(mode==='running'){
+  if(active.id==='sky'&&['Space','ArrowUp','KeyW','KeyZ'].includes(e.code)){if(!e.repeat)model.pulse();return}
+  input.keyDown(e.code)
+ }
+});
+window.addEventListener('keyup',e=>input.keyUp(e.code));
+window.addEventListener('blur',()=>{input.clear();if(mode==='running')pause()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){input.clear();if(mode==='running')pause()}});
+window.addEventListener('pagehide',()=>input.clear());
+const pad=$('directionPad'),action=$('gameAction');
+function capture(el,e){try{el.setPointerCapture(e.pointerId)}catch{}}
+function primaryPointer(e){return e.pointerType!=='mouse'||e.button===0}
+pad.addEventListener('pointerdown',e=>{
+ if(mode!=='running'||!primaryPointer(e))return;
+ e.preventDefault();capture(pad,e);
+ input.setPointer(e.pointerId,directionsAt(e.clientX,e.clientY,pad.getBoundingClientRect()));
+});
+pad.addEventListener('pointermove',e=>{if(mode==='running')input.movePointer(e.pointerId,directionsAt(e.clientX,e.clientY,pad.getBoundingClientRect()))});
+action.addEventListener('pointerdown',e=>{
+ if(mode!=='running'||!primaryPointer(e))return;
+ e.preventDefault();capture(action,e);
+ if(active.id==='sky')model.pulse()
+ else input.setPointer(e.pointerId,['Space']);
+});
+for(const el of [pad,action])el.addEventListener('lostpointercapture',e=>input.releasePointer(e.pointerId));
+for(const event of ['pointerup','pointercancel'])window.addEventListener(event,e=>input.releasePointer(e.pointerId));
+canvas.addEventListener('pointerdown',e=>{if(mode==='running'&&active?.id==='sky'&&primaryPointer(e)){e.preventDefault();model.pulse()}});
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(mode==='running'&&model){model.update(dt);model.draw(ctx,dt)}requestAnimationFrame(frame)}
 const hero=$('heroArt');drawArt(hero.getContext('2d'),'star',hero.width,hero.height,true);renderLibrary();if(document.body.dataset.gamePage)launch(document.body.dataset.gamePage);else if(location.hash==='#account'||location.hash==='#scores')view(location.hash.slice(1));initCloud();requestAnimationFrame(frame);
