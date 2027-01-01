@@ -10,6 +10,7 @@ export const stealthRules=Object.freeze({
 });
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 export const signedAngle=a=>Math.atan2(Math.sin(a),Math.cos(a));
+// Sample visibility using facing, cover, lighting and line of sight.
 export function visionSample(map,enemy,player,doors=null,profile=lightProfiles.torch,torches=[]){
  const dx=player.x-enemy.x,dy=player.y-enemy.y,d=Math.hypot(dx,dy);
  const angle=Math.abs(signedAngle(Math.atan2(dy,dx)-(enemy.angle||0)));
@@ -26,11 +27,13 @@ export function visionSample(map,enemy,player,doors=null,profile=lightProfiles.t
  const signal=close?4:direct?(0.60+1.55*exposure+0.65*(1-d/range))*(player.crouched?.62*stealth:1):peripheral?.40*exposure:0;
  return {direct,close,signal,exposure,visible:true};
 }
+// Boolean visibility used for discrete checks.
 export function enemyCanSee(map,enemy,player,doors=null){
  const v=visionSample(map,enemy,player,doors);return v.close||v.direct;
 }
 // Approximate sound travel along corridors rather than straight through stone.
 // A shut door costs extra distance; an open line of sight uses radial distance.
+// Calculate sound travel through connected walkable cells rather than straight through walls.
 export function soundDistance(map,source,listener,doors=null,max=6){
  const d=distance(source,listener);if(d>max)return Infinity;
  if(lineOfSight(map,source,listener,doors))return d;

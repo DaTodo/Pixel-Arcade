@@ -5,6 +5,7 @@ import {getClass,deriveCharacter,describeCharacter} from './dungeon-characters.j
 import {Inventory,itemInfo,withEquipment} from './dungeon-inventory.js';
 import {stealthRules,enemyCanSee,updateAwareness} from './dungeon-stealth.js';
 export {stealthRules,enemyCanSee} from './dungeon-stealth.js';
+// ===== VIEWPORT AND RENDERING CONSTANTS =====
 const W=640,H=384,VH=300,STEP=4;
 export const combatTiming=Object.freeze({initiative:1.65,initiativeResult:1.10,attack:1.40,result:1.05,guard:.70,retreat:1.0});
 const enemyStats={
@@ -34,6 +35,7 @@ const rect=(g,x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(Math.floor(x),Math.floor(y),
 const label=(g,s,x,y,color='#e9e5db',size=14)=>{g.fillStyle=color;g.font='bold '+size+'px monospace';g.fillText(s,x,y)};
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const signedAngle=a=>Math.atan2(Math.sin(a),Math.cos(a));
+// Project a world-space entity into the first-person view and hide it behind nearer walls.
 function drawSprite(g,s,player,depth,w,h,profile,flicker,t,masks=[],map){
  const spec=sprites[s.sprite];if(!spec)return;
  const p=cameraPoint(player,s.x,s.y,w,h),strength=lightStrength(distance(s,player),profile);if(!p||strength<=.015)return;
@@ -70,6 +72,8 @@ function drawSprite(g,s,player,depth,w,h,profile,flicker,t,masks=[],map){
   if(s.windup>0||s.awake)label(g,'!',p.x-4,Math.max(15,top-14),'#f58a70',20);else if(s.suspicion>=stealthRules.suspicious)label(g,'?',p.x-5,Math.max(15,top-14),'#ffce75',18);
  }
 }
+// ===== FIRST-PERSON RAYCAST RENDERER =====
+// Cast a ray for each screen strip, calculate wall/terrain heights, lighting and occlusion.
 export function renderWorld(g,map,player,entities,theme='slate',w=W,h=VH,profile=lightProfiles.torch,t=0,doors=[]){
  const pal=palettes[theme]||palettes.slate,mid=h/2,flicker=lightFlicker(t,profile),eye=(player.eyeHeight??.5)+(player.elevation??groundHeight(map,player.x,player.y));
  player={...player,eyeHeight:eye};const elevations=[...new Set([0,...map.flat().map(tileHeight)])].sort((a,b)=>a-b);
@@ -148,6 +152,8 @@ export function renderWorld(g,map,player,entities,theme='slate',w=W,h=VH,profile
  }
  for(const entity of entities.slice().sort((a,b)=>distance(b,player)-distance(a,player)))drawSprite(g,entity,player,depth,w,h,profile,flicker,t,masks,map);
 }
+// ===== EXPLORATION MAP =====
+// Draw explored cells and visible objects; unexplored rooms stay hidden.
 function miniMap(g,game){
  const tile=7,map=game.map,x=W-map[0].length*tile-12,y=24;
  rect(g,x-6,y-18,map[0].length*tile+12,map.length*tile+24,'#10121bea');
@@ -165,6 +171,7 @@ function miniMap(g,game){
  rect(g,x+game.p.x*tile-2,y+game.p.y*tile-2,4,4,'#fcf4ce');
  rect(g,x+game.p.x*tile+Math.cos(game.p.angle)*4-1,y+game.p.y*tile+Math.sin(game.p.angle)*4-1,3,3,'#d2ff55');
 }
+// Draw the held torch or magic orb in the foreground.
 function carriedLight(g,profile,t,viewH=VH){
  const x=93+Math.sin(t*2.3)*2,y=viewH-36+Math.sin(t*3.1)*2;
  if(profile===lightProfiles.orb){
@@ -192,6 +199,7 @@ function sword(g,swing,t,viewH=VH,guard=false){
  g.restore();
 }
 // Original pixel weapons give each class a recognizable first-person silhouette.
+// Render the current character class weapon and its attack animation.
 function heldWeapon(g,template,swing,t,guard){
  if(template.id==='warrior'){sword(g,swing,t,VH,guard);return}
  const motion=swing>0?Math.sin(swing*9)*55:Math.sin(t*2)*2;
@@ -219,6 +227,8 @@ function attackMotion(g,template,swing){
  g.save();g.globalAlpha=alpha;g.strokeStyle=color;g.lineWidth=template.id==='ranger'?2:6;g.beginPath();g.moveTo(470,VH-64);g.lineTo(W/2,VH/2);g.stroke();rect(g,W/2-5,VH/2-5,10,10,color);g.restore();
 }
 const die=(sides,rng)=>1+Math.floor(rng()*sides);
+// ===== DICE MECHANICS =====
+// Resolve d20 hit checks, criticals and damage; rng can be seeded for tests.
 export function attackRoll(rng,bonus,armor,sides,damageBonus=0,advantage=false){
  const attackDice=[die(20,rng),...(advantage?[die(20,rng)]:[])],roll=Math.max(...attackDice),hit=roll===20||(roll!==1&&roll+bonus>=armor);
  const damageDice=hit?[die(sides,rng),...(roll===20?[die(sides,rng)]:[])]:[];
@@ -234,6 +244,7 @@ function diceFace(g,x,y,n,color,age,scale=1){
  g.beginPath();g.moveTo(x,cy-r);g.lineTo(x+r*.62,cy+r*.34);g.lineTo(x-r*.62,cy+r*.34);g.closePath();g.strokeStyle=color+'77';g.lineWidth=1;g.stroke();
  label(g,String(n??'–'),x-(n>=10?10:5)*scale,cy+6*scale,color,Math.round(18*scale));
 }
+// Draw the rolling/settled initiative, attack and damage dice.
 function rollPanel(g,entry,y,t,side,rolling=false,initiative=false,remaining=0,sneak=false,healSides=0){
  const x=404,roll=entry?.roll,color=side==='YOU'?'#f3d095':'#e8a2aa';
  rect(g,x,y,230,40,rolling?'#332a2a':'#1c202d');
@@ -249,6 +260,7 @@ function rollPanel(g,entry,y,t,side,rolling=false,initiative=false,remaining=0,s
  const damage=roll.damageDice.length?'d'+roll.sides+' '+roll.damageDice.join('+')+(roll.extraDice?.length?' d6 '+roll.extraDice.join('+'):'')+sign(roll.damageBonus)+' = '+roll.damage:'No damage';
  label(g,damage,x+49,y+30,'#c2c6d2',roll.advantage?10:11);
 }
+// Display floating damage and combat feedback.
 function drawCombatEffects(g,game){
  for(const f of game.combatEffects){
   const p=cameraPoint(game.p,f.x,f.y,W,VH);if(!p||!inSight(game.map,game.p,f,game.light.radius,game.doors))continue;
@@ -266,12 +278,16 @@ function drawSlash(g,swing,windup){
 
 function hudLine(s,max){return s.length>max?s.slice(0,max-1)+'…':s}
 
+// ===== RPG GAME MODEL =====
+// Single source of truth for character, map, encounters, inventory and progression.
 export class DungeonDepths {
+ // Initialize character/class and load the first floor.
  constructor(api,rng=Math.random,options={}){
   this.api=api;this.keys=api.keys;this.rng=rng;this.template=getClass(options?.classId);this.stats={...this.template.stats};this.inventory=new Inventory(this.template);this.derived=withEquipment(deriveCharacter(this.template,this.stats,1),this.inventory);this.light=lightProfiles[typeof options==='string'?options:this.template.light]||lightProfiles.torch;this.chapter=chapters[0];this.floorIndex=0;this.score=0;
   this.level=1;this.xp=0;this.gold=0;this.maxHp=this.derived.startingHP;this.hp=this.maxHp;this.skillUses=this.template.skill.uses;this.t=0;this.swing=0;this.cool=0;this.hitFlash=0;this.over=false;this.guard=false;this.encounter=null;this.actionHeld={};this.combatEffects=[];
   this.enterFloor(0);this.message=this.light===lightProfiles.orb?'Find the bronze sigil. Explore by orb light.':'Find the bronze sigil. Explore by torchlight.';
  }
+ // Load chapter map, enemies, lighting, doors, treasure and floor objectives from campaign data.
  enterFloor(index){
   this.floorIndex=index;const f=this.chapter.floors[index];this.floor=f;this.map=f.map.map(row=>row.slice());this.p={...f.spawn,crouched:false,eyeHeight:.5,elevation:groundHeight(this.map,f.spawn.x,f.spawn.y),stealthFactor:this.derived.noise};this.skillUses=this.template.skill.uses;this.api.stance?.(false);this.noises=[];this.stepTravel=0;this.noiseLevel=0;
   this.doors=f.doors.map(d=>{const x=Math.floor(d.x),y=Math.floor(d.y);return {...d,axis:!f.map[y][x-1]&&!f.map[y][x+1]?'x':'y',swing:1,progress:0,opening:false,open:false}});for(const d of this.doors)this.map[Math.floor(d.y)][Math.floor(d.x)]=2;
@@ -286,9 +302,11 @@ export class DungeonDepths {
  }
  characterSheet(){return {...describeCharacter(this.template,this.stats,this.level),...this.derived,weapon:itemInfo(this.inventory.equipped.weapon,this.template).name,inventory:this.inventory.sheet(),level:this.level,xp:this.xp,hp:this.hp,maxHp:this.maxHp,skillUses:this.skillUses}}
  notifyCharacter(){this.api.character?.(this.characterSheet())}
+ // Recompute derived attributes when stats, level or equipment change.
  recalculate(){this.derived=withEquipment(deriveCharacter(this.template,this.stats,this.level),this.inventory);this.p.stealthFactor=this.derived.noise;this.notifyCharacter()}
  equipItem(id){if(this.over||this.encounter||!this.inventory.equip(id))return false;this.recalculate();this.message="Equipped "+itemInfo(id,this.template).name;return true}
  unequipItem(slot){if(this.over||this.encounter||!this.inventory.unequip(slot))return false;this.recalculate();return true}
+ // Consume healing item and apply its effect under the encounter action rules.
  usePotion(){
   if(this.over||(this.encounter&&!this.canAct())||this.hp>=this.maxHp||!this.inventory.consume("potion"))return false;
   const heal=Math.min(20+this.derived.healingBonus,this.maxHp-this.hp);this.hp+=heal;this.playerRoll={kind:"potion",roll:{healed:heal},at:this.t};this.message="Healing draught · +"+heal+" HP";this.api.fx("pop");this.notifyCharacter();
@@ -297,6 +315,7 @@ export class DungeonDepths {
  attackTarget(){
   return this.enemies.filter(e=>e.hp>0&&e.cool<=0&&inSight(this.map,this.p,e,Math.min(this.template.reach+.01,this.light.radius),this.doors)&&Math.abs(signedAngle(Math.atan2(e.y-this.p.y,e.x-this.p.x)-this.p.angle))<.47).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0]||null;
  }
+ // Update visible cells and remembered map from the current light radius.
  explore(){
   // Ignore the almost-black fringe of the light. The map never reveals cells
   // behind walls, behind the camera, or outside the illuminated view.
@@ -308,6 +327,8 @@ export class DungeonDepths {
   for(const item of this.items)if((item.type==='sigil'||item.type==='relic')&&inSight(this.map,this.p,item,radius,this.doors))this.seenMarkers.add(item.type);
   if(inSight(this.map,this.p,this.exit,radius,this.doors))this.seenMarkers.add('exit');
  }
+ // Select nearby doors/chests/objects subject to reach and line of sight.
+ // Resolve door/chest/object interaction and campaign goals.
  interactionTarget(){
   const face=o=>Math.abs(signedAngle(Math.atan2(o.y-this.p.y,o.x-this.p.x)-this.p.angle))<.88;
   const door=this.doors.filter(o=>!o.open&&!o.opening&&distance(o,this.p)<1.8&&face(o)).find(o=>{
@@ -327,9 +348,11 @@ export class DungeonDepths {
   const heal=Math.min(o.heal+this.derived.healingBonus,this.maxHp-this.hp);this.hp+=heal;
   this.inventory.add('potion');const loot=o.loot&&this.inventory.add(o.loot)?itemInfo(o.loot,this.template).name:null;this.message='Chest · '+(loot||'Healing draught')+' · +'+o.gold+' gold'+(heal?' · +'+heal+' HP':'');this.notifyCharacter();this.api.fx('pop');this.addEffect(o,'+'+o.gold+' GOLD','#f3c776');return true;
  }
+ // Record a noise event so enemies can investigate it.
  emitNoise(at,radius){
   radius*=this.derived.noise;this.noises.push({x:at.x,y:at.y,radius});this.noiseLevel=Math.max(this.noiseLevel,clamp(radius/stealthRules.doorNoise,0,1));
  }
+ // Toggle stealth stance and eye height.
  toggleCrouch(){
   if(this.over||this.encounter)return false;
   this.p.crouched=!this.p.crouched;this.stepTravel=0;this.api.stance?.(this.p.crouched);
@@ -339,6 +362,7 @@ export class DungeonDepths {
  // as the player. Turn before walking, pause at route points, and search locally.
  // Resolve terrain first, then prevent moving through a living combatant.
  // Axis fallback permits wall/body sliding; moving away from an overlap is legal.
+ // Movement obeys terrain cost, collision and the turn movement budget.
  combatMove(body,dx,dy,blockers,budget=Infinity){
   const old={x:body.x,y:body.y};
   const legal=p=>blockers.every(e=>distance(p,e)>=.38||distance(p,e)>distance(old,e)+1e-8);
@@ -349,6 +373,7 @@ export class DungeonDepths {
   }
   return 0;
  }
+ // Navigate an enemy toward a goal, optionally limited by a turn budget.
  moveEnemy(e,goal,dt,speed,budget=Infinity){
   if(!goal)return;
   const direct=lineOfSight(this.map,e,goal,this.doors)&&!pathBlockedByCover(this.map,e,goal);
@@ -376,6 +401,8 @@ export class DungeonDepths {
   else moveBody(this.map,e,vx,vy,.19,this.doors);
   const moved=Math.hypot(e.x-oldX,e.y-oldY);e.moving=moved>.001;e.walkPhase+=moved*3;return moved;
  }
+ // ===== STEALTH AND ENEMY AI =====
+ // Enemies patrol, investigate or pursue based on suspicion, noise and vision.
  updateEnemyMovement(e,dt){
   if(e.cool>0)return;
   if(e.awake&&e.lastSeen){if(distance(e,e.lastSeen)>.28)this.moveEnemy(e,e.lastSeen,dt,e.speed*1.35);else e.angle=signedAngle(e.angle+2.1*dt);return}
@@ -401,6 +428,7 @@ export class DungeonDepths {
  addEffect(target,text,color){this.combatEffects.push({x:target.x,y:target.y,text,color,at:this.t});if(this.combatEffects.length>12)this.combatEffects.shift()}
  // Unengaged foes continue patrol and awareness; each reinforcement rolls once.
  // Each participant takes one action per round, and dead entries are skipped.
+ // Identify an eligible unaware target for a surprise attack.
  sneakTarget(){
   if(!this.p.crouched)return null;
   return this.enemies.filter(e=>e.hp>0&&!e.awake&&e.suspicion<stealthRules.sneakLimit&&e.cool<=0&&distance(e,this.p)<=stealthRules.reach&&!enemyCanSee(this.map,e,this.p,this.doors)&&inSight(this.map,this.p,e,stealthRules.reach+.01,this.doors)&&Math.abs(signedAngle(Math.atan2(e.y-this.p.y,e.x-this.p.x)-this.p.angle))<.47).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0]||null;
@@ -411,6 +439,8 @@ export class DungeonDepths {
  selectTarget(e){const c=this.encounter;if(!c||c.phase!=='player'||!this.livingFoes(c).includes(e))return false;c.target=e;c.enemy=e;this.faceEnemy(e);this.message=e.name+' · '+(this.canStrike(e)?'In reach':'Out of reach · Guard or heal');return true}
  cycleTarget(){const c=this.encounter;if(!c||c.phase!=='player')return false;const foes=this.livingFoes(c);return this.selectTarget(foes[(foes.indexOf(c.target)+1)%foes.length])}
  alertEnemy(e){e.awake=true;e.suspicion=1;e.lastSeen={x:this.p.x,y:this.p.y};e.alertTime=stealthRules.search;e.angle=Math.atan2(this.p.y-e.y,this.p.x-e.x)}
+ // ===== INITIATIVE AND TURN-BASED COMBAT =====
+ // Create the encounter and roll initiative; surprise uses the same encounter system.
  beginEncounter(enemy,surprise=false){
   this.p.crouched=false;this.api.stance?.(false);this.stepTravel=0;this.noises=[];this.faceEnemy(enemy);
   const foes=[enemy,...this.enemies.filter(e=>e!==enemy&&e.hp>0&&e.cool<=0&&distance(e,this.p)<=3.2&&lineOfSight(this.map,e,this.p,this.doors)&&(e.awake||distance(e,enemy)<=1.8))];
@@ -418,6 +448,7 @@ export class DungeonDepths {
   this.encounter={enemy,target:enemy,foes,order:[],turnIndex:0,phase:surprise?'sneakRoll':'initiative',timer:surprise?combatTiming.attack:combatTiming.initiative,round:1,first:null,initiative:null,focus:false,noiseTimer:0,reinforcement:null,moveLeft:0,moveMax:0,actionAvailable:false};
   this.guard=false;this.playerRoll=null;this.enemyRoll=null;this.message=surprise?'Sneak attack · Advantage + d6':foes.length+' foe'+(foes.length===1?'':'s')+' · Roll initiative';this.api.fx(surprise?'shoot':'pop');
  }
+ // Add newly alerted enemies to an existing fight without resetting initiative.
  joinEncounter(enemy){
   const c=this.encounter;if(!c||c.foes.includes(enemy)||enemy.hp<=0||c.phase==='retreatResult')return false;
   c.foes.push(enemy);enemy.reactionReady=true;this.alertEnemy(enemy);
@@ -432,6 +463,7 @@ export class DungeonDepths {
   }else c.reinforcement={name:enemy.name,total:null,round:c.round,until:this.t+4};
   this.api.fx('pop');return true;
  }
+ // Keep foes outside the encounter active, allowing them to join when alerted.
  updateOutsideCombatants(dt){
   const c=this.encounter;if(!c)return;
   c.noiseTimer-=dt;
@@ -450,9 +482,11 @@ export class DungeonDepths {
   this.noises=[];
  }
  endEncounter(){this.encounter=null;this.guard=false;this.enemies=this.enemies.filter(e=>e.hp>0);this.message+=' · Explore'}
+ // Reset action, bonus action, reaction and movement allowances for the turn.
  beginPlayerTurn(){const c=this.encounter;if(!c)return;this.guard=false;c.phase='player';c.timer=0;c.moveMax=this.derived.movement;c.moveLeft=c.moveMax;c.actionAvailable=true;c.bonusAvailable=true;c.withdrawn=false;c.braced=false;c.playerReactionReady=true;const foes=this.livingFoes(c);const reachable=foes.filter(e=>this.canStrike(e));const target=reachable.includes(c.target)?c.target:reachable[0]||foes[0];c.target=target;c.enemy=target;this.faceEnemy(target);this.message='Your turn · Move and choose an action'}
  canAct(){return !this.over&&this.encounter?.phase==='player'&&this.encounter.actionAvailable}
  endPlayerTurn(){if(this.over||this.encounter?.phase!=='player')return false;this.encounter.actionAvailable=false;this.encounter.moveLeft=0;this.advanceTurn();return true}
+ // Report a completed adventure to the arcade shell.
  finishPlayerAction(){
   const c=this.encounter;if(!c)return;
   if(!this.livingFoes(c).length){this.endEncounter();return}
@@ -460,6 +494,7 @@ export class DungeonDepths {
   if(c.target.hp<=0){c.target=this.livingFoes(c).find(e=>this.canStrike(e))||this.livingFoes(c)[0];c.enemy=c.target;this.faceEnemy(c.target);}
   this.message='Action spent · Move or end turn (R)';
  }
+ // Read movement input during player turn and decrement the distance budget.
  playerCombatMove(dt){
   const c=this.encounter;if(!c||c.phase!=='player')return;
   this.look((+this.down('ArrowRight')-+this.down('ArrowLeft'))*2.2*dt);
@@ -472,8 +507,11 @@ export class DungeonDepths {
   this.explore();for(const e of this.livingFoes(c))if(lineOfSight(this.map,e,this.p,this.doors))e.lastSeen={x:this.p.x,y:this.p.y};
  }
  get bonusName(){return {warrior:'Brace',rogue:'Slip away',mage:'Channel',ranger:'Quickstep',cleric:'Minor mend',bard:'Inspire'}[this.template.id]||'Focus'}
+ // Dash trades the main action for additional movement.
  startDash(){if(!this.canAct())return false;const c=this.encounter;c.actionAvailable=false;c.moveMax+=this.derived.movement;c.moveLeft+=this.derived.movement;this.message='Dash · Additional movement';return true}
+ // Withdraw prevents opportunity attacks for this turn.
  startWithdraw(){if(!this.canAct())return false;this.encounter.actionAvailable=false;this.encounter.withdrawn=true;this.message='Withdraw · Safe movement this turn';return true}
+ // Apply the class-specific bonus action under the once-per-turn allowance.
  startBonus(){const c=this.encounter;if(this.over||c?.phase!=='player'||!c.bonusAvailable)return false;
   const id=this.template.id;if(id==='cleric'&&this.hp>=this.maxHp){this.message='Already at full health';return false}c.bonusAvailable=false;
   if(id==='warrior'){c.braced=true;this.message='Brace · +2 AC until next turn'}
@@ -497,17 +535,20 @@ export class DungeonDepths {
   c.actionAvailable=false;c.moveLeft=0;for(const foe of this.livingFoes(c)){foe.cool=2.8;foe.awake=true;foe.lastSeen={x:this.p.x,y:this.p.y};foe.alertTime=stealthRules.search}
   this.guard=false;c.phase='retreatResult';c.timer=combatTiming.retreat;this.message='You disengage from the group';return true;
  }
+ // Prepare a normal strike and begin its timed roll.
  startStrike(){
   const c=this.encounter;if(!this.canAct())return false;
   if(!this.canStrike(c.target)){this.message='Target out of reach · T to switch or Q to guard';return false}c.enemy=c.target;this.faceEnemy(c.target);c.actionAvailable=false;
   c.phase='playerRoll';c.timer=combatTiming.attack;this.guard=false;this.message='Your attack · Rolling d20';this.api.fx('shoot');return true;
  }
+ // Prepare the class special ability with its own effect and uses.
  startSkill(){
   const c=this.encounter;if(!this.canAct())return false;
   if(this.skillUses<=0){this.message='No ability uses left on this floor';return false}
   const skill=this.template.skill;if(!skill.heal&&!this.canStrike(c.target)){this.message='Target out of reach';return false}c.enemy=c.target;if(skill.heal&&this.hp===this.maxHp&&!skill.rally){this.message='Already at full health';return false}
   this.skillUses--;if(!skill.heal)this.faceEnemy(c.target);c.actionAvailable=false;this.guard=false;c.phase='skillRoll';c.timer=combatTiming.attack;this.message=skill.name+' · Rolling '+(skill.heal?'healing':'attack');this.notifyCharacter();this.api.fx('shoot');return true;
  }
+ // Resolve the skill after its animation/roll timer.
  resolveSkill(){
   const c=this.encounter,skill=this.template.skill;
   if(skill.heal){
@@ -520,6 +561,7 @@ export class DungeonDepths {
  }
  down(...codes){return codes.some(c=>this.keys.has(c))}
  look(delta){if(!this.over&&(!this.encounter||this.encounter.phase==="player")&&Number.isFinite(delta))this.p.angle=signedAngle(this.p.angle+clamp(delta,-.6,.6))}
+ // Initialize enemy turn movement and action.
  startEnemyTurn(){
   const c=this.encounter;c.moveMax=c.enemy.movement;c.moveLeft=c.moveMax;c.actionAvailable=true;c.enemy.pathTime=0;c.enemy.reactionReady=true;this.faceEnemy(c.enemy);if(distance(c.enemy,this.p)>1.4||!lineOfSight(this.map,c.enemy,this.p,this.doors)){c.phase='enemyApproach';c.timer=6;c.enemy.windup=0;this.message=c.enemy.name+' closes the distance';return}this.startEnemyRoll();
  }
@@ -527,11 +569,14 @@ export class DungeonDepths {
  startTurn(){const c=this.encounter;if(!c)return;if(!this.livingFoes(c).length){this.endEncounter();return}
   const entry=c.order[c.turnIndex];if(entry.player)this.beginPlayerTurn();else{c.enemy=entry.enemy;this.startEnemyTurn()}
  }
+ // Advance initiative order, skipping defeated enemies.
  advanceTurn(){
   const c=this.encounter;if(!this.livingFoes(c).length){this.endEncounter();return}
   do{c.turnIndex++;if(c.turnIndex>=c.order.length){c.turnIndex=0;c.round++}}while(!c.order[c.turnIndex].player&&c.order[c.turnIndex].enemy.hp<=0);
   this.startTurn();
  }
+ // ===== COMBAT STATE MACHINE =====
+ // Handle initiative, movement, dice timing, actions, results and transitions by phase.
  updateEncounter(dt,pressed){
   const c=this.encounter,e=c.enemy;
   if(c.phase==='player'){
@@ -591,10 +636,12 @@ export class DungeonDepths {
   }
  }
  unlocked(){return this.floorIndex===0?this.sigil:this.relic&&this.wardenDefeated}
+ // Award experience and calculate level progression.
  awardXP(n){
   this.xp+=n;
   while(this.xp>=this.level*55&&this.level<6){this.level++;this.stats[this.template.primary]=Math.min(20,this.stats[this.template.primary]+1);if(this.level%2===0)this.stats.CON=Math.min(20,this.stats.CON+1);this.recalculate();this.maxHp+=this.derived.hpGrowth;this.hp=Math.min(this.maxHp,this.hp+this.derived.hpGrowth+4);this.notifyCharacter();this.message+=' · Level '+this.level+'!';this.api.fx('pop')}
  }
+ // Apply attack roll outcome and damage to the selected enemy.
  strike(target=null,bonus=0,advantage=false,skill=null){
   this.swing=.30;
   target=target||this.attackTarget();
@@ -609,6 +656,8 @@ export class DungeonDepths {
   if(won){this.score+=1500;this.api.finish(this.score,{won:true,title:'Chapter I complete',description:this.template.name+' · '+this.chapter.ending+' Score: '+this.score+' · Level '+this.level+' · Gold '+this.gold})}
   else this.api.finish(this.score,{title:'The depths claimed you',description:this.template.name+' · Your expedition ended in '+this.floor.name+'. Level '+this.level+' · Gold '+this.gold+' · Score '+this.score});
  }
+ // ===== GAMEPLAY TICK =====
+ // Update timing, input, stealth, interactions, exploration or combat as appropriate.
  update(dt){
   if(this.over)return;dt=clamp(dt,0,.05);this.t+=dt;this.cool-=dt;this.noiseLevel=Math.max(0,this.noiseLevel-dt*1.35);this.p.eyeHeight+=( (this.p.crouched?.34:.5)-this.p.eyeHeight )*Math.min(1,dt*10);this.p.elevation+=(groundHeight(this.map,this.p.x,this.p.y)-this.p.elevation)*Math.min(1,dt*10);this.swing=Math.max(0,this.swing-dt);this.hitFlash=Math.max(0,this.hitFlash-dt);
   this.combatEffects=this.combatEffects.filter(e=>this.t-e.at<1.05);
@@ -660,6 +709,8 @@ export class DungeonDepths {
   }
   this.api.hud('HP '+this.hp+'/'+this.maxHp,'LV '+this.level+' · GOLD '+this.gold,'SCORE '+this.score);
  }
+ // ===== GAMEPLAY DRAW =====
+ // Compose world view, lighting, carried weapon, minimap and combat HUD.
  draw(g){
   const entities=[...this.torches,...this.items,...this.chests,...this.enemies.filter(e=>e.hp>0),{...this.exit,sprite:this.unlocked()?'openGate':'gate'}];
   renderWorld(g,this.map,this.p,entities,this.floor.theme,W,VH,this.light,this.t,this.doors);

@@ -1,5 +1,7 @@
 // Held keyboard and pointer controls are independent. Clearing gameplay input
 // invalidates all held sources so a canceled gesture cannot stick after pause.
+// ===== INPUT STATE =====
+// Merge multiple held input sources so one finger release does not erase another finger’s controls.
 export class GameInput {
  constructor(onChange=()=>{}){this.keys=new Set();this.keyboard=new Set();this.pointers=new Map();this.onChange=onChange}
  sync(){this.keys.clear();for(const code of this.keyboard)this.keys.add(code);for(const codes of this.pointers.values())for(const code of codes)this.keys.add(code);this.onChange(this.keys)}
@@ -35,6 +37,7 @@ export function joystickAt(x,y,rect,firstPerson=false){
  if(ay>=ax*.414&&ay>0)keys.push(dy<0?(firstPerson?'KeyW':'ArrowUp'):(firstPerson?'KeyS':'ArrowDown'));
  return {x:dx/scale,y:dy/scale,keys};
 }
+// Pure orientation decision function; main.js applies the actual fullscreen/UI transition.
 export function landscapeAction({landscape,eligible,transition,dismissed,focused,autoFocused}){
  if(!landscape)return autoFocused&&focused?'exit':null;
  return eligible&&!transition&&!dismissed&&!focused?'enter':null;

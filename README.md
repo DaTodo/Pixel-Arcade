@@ -1,14 +1,18 @@
 # RetroPlayForge
-An original retro browser arcade featuring six Canvas browser games (including an original first-person RPG), guest play, optional accounts, cloud scores, levels and achievements.
+An original retro browser arcade featuring seven original browser games (including a first-person RPG and a 3D horror adventure), guest play, optional accounts, cloud scores, levels and achievements.
 
 ## Run locally
-Serve the committed `dist` folder:
+For safe local experiments, use the demo branch (see above). To serve the committed production files without changing them:
 
 ```sh
 python3 -m http.server 8000 --directory dist
 ```
 
 Open http://localhost:8000 in Chrome.
+
+## Learn and edit the code
+
+Start with the [annotated code tour](docs/CODE_GUIDE.md). Use the separate [demo branch](https://github.com/DaTodo/Pixel-Arcade/tree/demo) and its local launcher for experiments; main is the live site.
 
 ## Architecture
 - `src/arcade.html` — shared HTML template

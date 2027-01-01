@@ -1,12 +1,15 @@
 // Original, data-driven campaign content. Add more chapters/floors here.
 const room=(map,x,y,w,h)=>{for(let yy=y;yy<y+h;yy++)for(let xx=x;xx<x+w;xx++)map[yy][xx]=0};
 const point=(x,y)=>({x:x+.5,y:y+.5});
+// Build a floor from data: rooms, terrain, spawn, enemies, goals, doors and items.
 function floor({name,story,rooms,spawn,angle,enemies,items,doors=[],chests=[],terrain=[],exit,theme,goal}){
  const map=Array.from({length:13},()=>Array(15).fill(1));
  for(const r of rooms)room(map,...r);
  for(const [x,y,tile] of terrain){if(map[y]?.[x]!==0)throw Error("Terrain must be placed on open floor");map[y][x]=tile;}
  return {name,story,map,spawn:{...point(...spawn),angle},enemies:enemies.map(([type,x,y,angle=0,route=[]])=>({type,...point(x,y),angle,patrol:[point(x,y),...route.map(([px,py])=>point(px,py))]})),items:items.map(([type,x,y])=>({type,...point(x,y)})),doors:doors.map(([x,y])=>point(x,y)),chests:chests.map(([x,y,gold,heal,loot])=>({...point(x,y),gold,heal,loot})),exit:point(...exit),theme,goal};
 }
+// ===== CAMPAIGN CONTENT =====
+// Edit level data here, not the core DungeonDepths game loop.
 export const chapters=[{
  id:'ember-seal',title:'Chapter I: The Ember Seal',
  opening:'A fire beneath the old watchtower has gone silent. The village needs the Ember Seal before the darkness spreads.',

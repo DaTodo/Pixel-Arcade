@@ -9,9 +9,13 @@ export async function connectCloud(){
  if(!window.supabase?.createClient)throw new Error('Account service unavailable.');
  return window.supabase.createClient(cloudConfig.url,cloudConfig.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 }
+// ===== BACKEND ADAPTER =====
+// The game models never call Supabase directly. This adapter wraps authorized database RPC functions.
 export class ArcadeCloud{
  constructor(client,onChange=()=>{}){this.client=client;this.onChange=onChange;this.user=null;this.isAdmin=false;this.username=null;this.bests={};this.progress=null;this.progressError='';this.generation=0;this.lastError=''}
+ // Shared error handling for database function calls.
  async rpc(name,args={}){let {data,error}=await this.client.rpc(name,args);if(error)throw Error(error.message);return data}
+ // Refresh profile, personal bests, progression and admin access after an auth change.
  async sync(session){const current=++this.generation;this.user=session?.user||null;this.isAdmin=false;this.username=null;this.bests={};this.progress=null;this.progressError='';this.lastError='';this.onChange();
  if(!this.user)return;
  try{const [name,rows]=await Promise.all([this.rpc('arcade_my_profile'),this.rpc('arcade_personal_bests')]);if(current!==this.generation)return;this.username=name||null;this.bests=Object.fromEntries((rows||[]).map(r=>[r.game_id,r.score]))}catch(e){if(current===this.generation)this.lastError=e.message}
@@ -21,8 +25,11 @@ export class ArcadeCloud{
  }
  async setName(name){await this.rpc('arcade_set_profile',{p_username:name});const {data}=await this.client.auth.getSession();await this.sync(data.session)}
  async setAvatar(avatar){const owner=this.user?.id;const saved=await this.rpc('arcade_set_avatar',{p_avatar:avatar});if(this.user?.id===owner&&this.progress){this.progress={...this.progress,avatar:saved};this.onChange()}return saved}
+ // Start a server-issued ranked run; no guest or unregistered run is submitted.
  begin(gameId){if(!this.user||!this.username)return null;const owner=this.user.id;const pending=this.rpc('arcade_begin_run',{p_game_id:gameId,p_version:'1'}).then(id=>({id,owner})).catch(error=>({error:error.message,owner}));return pending}
+ // Submit a finished run only for the account that originally started it.
  async finish(pending,score){if(!pending)return null;const run=await pending;if(run.error)throw Error(run.error);if(this.user?.id!==run.owner)throw Error('Account changed during the run.');const saved=await this.rpc('arcade_finish_run',{p_run_id:run.id,p_score:score});if(!Number.isInteger(saved)||saved!==score)throw Error('Run rejected or expired; no online score or XP awarded.');const {data}=await this.client.auth.getSession();await this.sync(data.session);return saved}
+ // Account deletion includes confirmation, authentication and CAPTCHA checks.
  async deleteAccount(password,confirmation,captchaToken){
   const owner=this.user?.id,email=this.user?.email;
   if(!owner||!email||this.isAdmin)throw Error('Account deletion is not available for this account.');
@@ -40,5 +47,6 @@ export class ArcadeCloud{
   await this.sync(null);
   return true;
  }
+ // Read a public leaderboard for a specific game and time period.
  leaderboard(game,period){return this.rpc('arcade_leaderboard',{p_game_id:game,p_period:period})}
 }

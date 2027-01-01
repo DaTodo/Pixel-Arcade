@@ -1,3 +1,5 @@
+// ===== MODULE IMPORTS =====
+// The arcade shell connects the HTML, input, models, graphics, audio and account system.
 import {BellAudio} from './after-bell-audio.js';
 import {loadThree,BellRenderer} from './after-bell-renderer.js';
 import {W,H,games,drawArt} from './games.js';
@@ -8,21 +10,30 @@ import {ageEligibility,guestBlocked,blockGuestSignup} from './age-screen.js';
 import {CaptchaGate,createTurnstileLoader,captchaOptions} from './turnstile.js';
 import {turnstileSiteKey} from './turnstile-config.js';
 import {connectCloud,ArcadeCloud,cloudConfigured} from './cloud.js';
+// ===== SHARED GAME STATE AND CANVAS =====
+// $ is a shorthand for finding HTML elements by id; ctx is the shared 2D drawing context.
 const $=id=>document.getElementById(id), canvas=$('playfield'), ctx=canvas.getContext('2d');
 let joystickPointer=null;
+// Combine keyboard and touch sources into one held-key Set that all game models read.
 const input=new GameInput(held=>{if(joystickPointer!==null&&!input.pointers.has(joystickPointer)){joystickPointer=null;paintJoystick(0,0)}for(const b of document.querySelectorAll('[data-key]'))b.classList.toggle('held',held.has(b.dataset.key))});
 const keys=input.keys;
 ctx.imageSmoothingEnabled=false;
+// active is the selected game definition; model is the run instance; mode is the UI state.
 let active=null,model=null,mode='idle',last=performance.now(),sound=false,audio=null,upgradePending=false;
+// Serialize cloud actions and use runEpoch to discard stale asynchronous results.
 let cloudQueue=Promise.resolve(),runEpoch=0,localRunNotice='',selectedClass='warrior',sheetMode=null;
 function queueCloud(task){const result=cloudQueue.then(task);cloudQueue=result.catch(()=>{});return result}
 let cloud=null,cloudRun=null,scoreTab='personal',authMode='login',recovery=false,boardRequest=0,cloudReady=false;
+// ===== LOCAL RECORDS AND SOUND SETTINGS =====
+// Device scores/preferences live in localStorage, independently of online records.
 let records={};
 try{records=JSON.parse(localStorage.getItem('pixel-arcade-scores')||'{}')||{};sound=localStorage.getItem('pixel-arcade-sound')==='true'}catch{}
 function save(){try{localStorage.setItem('pixel-arcade-scores',JSON.stringify(records));localStorage.setItem('pixel-arcade-sound',sound)}catch{}}
 function best(id){return Math.max(0,Number(records[id])||0)}
 function record(score){if(active&&score>best(active.id)){records[active.id]=score;save()}if(active)$('best').textContent='BEST '+best(active.id)}
+// Short legacy arcade sound effects, used by the original Canvas games.
 function tone(kind){if(!sound||!audio||audio.state!=='running')return;try{const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;o.type='square';o.frequency.setValueAtTime(kind==='shoot'?340:kind==='hit'?100:620,t);o.frequency.exponentialRampToValueAtTime(kind==='pop'?250:kind==='hit'?55:200,t+.07);g.gain.setValueAtTime(.025,t);g.gain.exponentialRampToValueAtTime(.001,t+.08);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.085)}catch{}}
+// Dungeon Depths uses a looped ambience track; BellAudio separately handles 3D horror.
 const ambience=new Audio();ambience.loop=true;ambience.volume=.20;ambience.preload="none";let ambienceWanted=false;
 function syncAmbience(){const wanted=sound&&active?.id==="depths"&&mode==="running"&&!document.hidden;if(wanted===ambienceWanted)return;ambienceWanted=wanted;if(wanted){if(!ambience.getAttribute('src'))ambience.src="/dungeon-ambience.ogg";ambience.play().catch(()=>{})}else ambience.pause()}
 function releaseMouse(){if(document.pointerLockElement===canvas)document.exitPointerLock?.()}
@@ -33,6 +44,8 @@ function updateSound(){$('focusBellSound').textContent=sound?'Sound on':'Sound o
 $('sound').onclick=()=>{sound=!sound;if(sound){try{audio ||=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}}updateSound();save();syncAmbience();syncBellAudio();if(sound&&active?.id==='bell'&&mode==='running')bellAudio.prime(audio)};
 $('focusBellSound').onclick=()=>$('sound').click();
 updateSound();
+// ===== GAME LIBRARY AND LEADERBOARDS =====
+// Generate the game cards from the registry (games.js).
 function renderLibrary(){$('gameGrid').innerHTML=games.map(g=>'<article class="gameCard"><a class="cover" href="'+gamePath(g.id)+'" aria-label="Play '+g.title+'"><canvas id="cover-'+g.id+'" width="320" height="180" aria-hidden="true"></canvas><span class="genre">'+g.genre+'</span></a><div class="cardBody"><h3><a class="gameNameLink" href="'+gamePath(g.id)+'">'+g.title+'</a></h3><p>'+g.details+'</p><div class="cardBottom"><span class="record">BEST <b>'+best(g.id).toLocaleString()+'</b></span><a class="playButton" href="'+gamePath(g.id)+'">▶ Play</a></div></div></article>').join('');for(let g of games){let c=$('cover-'+g.id);drawArt(c.getContext('2d'),g.id,c.width,c.height)}}
 function renderScores(){
  $('scoresSub').textContent=cloud?.username?'Your device and cloud records.':'Device records are available without an account.';
@@ -40,6 +53,7 @@ function renderScores(){
  if(scoreTab==='community')loadBoard();
 }
 function showTab(which){scoreTab=which;$('scoreList').hidden=which!=='personal';$('communityPanel').hidden=which!=='community';$('personalTab').classList.toggle('activeTab',which==='personal');$('communityTab').classList.toggle('activeTab',which==='community');renderScores()}
+// Load only the selected ranked leaderboard; ignore stale requests if the player switches tabs.
 async function loadBoard(){let req=++boardRequest,el=$('boardList');el.textContent='Loading scores…';if(!cloud){el.textContent=cloudConfigured?'Online scores unavailable. Try again shortly.':'Online leaderboard will be available after the database is connected.';return}try{const rows=await cloud.leaderboard($('boardGame').value,$('boardPeriod').value);if(req!==boardRequest)return;el.replaceChildren();if(!rows?.length){el.textContent='No completed runs yet. Be the first!';return}for(let i=0;i<rows.length;i++){let r=rows[i],row=document.createElement('article');row.className='scoreRow rankingRow';let rank=document.createElement('span');rank.className='rank';rank.textContent='#'+(i+1);let n=document.createElement('span');n.className='rankName';n.textContent=r.username;let score=document.createElement('strong');score.textContent=Number(r.score).toLocaleString();row.append(rank,n,score);el.append(row)}}catch(e){if(req===boardRequest)el.textContent='Could not load leaderboard: '+e.message}}
 const avatars={pilot:['🛸','Pilot'],robot:['🤖','Robot'],knight:['⚔️','Knight'],chicken:['🐔','Chicken'],fox:['🦊','Fox'],star:['⭐','Star']};
 const achievements=[
@@ -51,6 +65,8 @@ const achievements=[
  ['level_ten','Level Ten','Reach player level 10.','▲']
 ];
 let avatarSaving=false;
+// ===== ACCOUNT PROGRESSION =====
+// Display the server-provided profile, XP, avatar, levels and achievements.
 function renderProgress(){
  const p=cloud?.progress;
  $('progressPanel').hidden=!cloud?.username||!p;
@@ -85,6 +101,8 @@ function renderAccount(){
  renderProgress();
  if(!$('scores').hidden)renderScores();
 }
+// ===== AUTHENTICATION UI =====
+// Password visibility, confirmation, age screening, CAPTCHA and signed-in account actions.
 function setPasswordVisible(button,visible){
  const input=$(button.dataset.passwordInput);
  input.type=visible?'text':'password';
@@ -213,13 +231,20 @@ $('deleteForm').onsubmit=async e=>{
  finally{deleteCaptcha.reset();deletingAccount=false;$('confirmDelete').disabled=$('cancelDelete').disabled=false}
 };
 $('recoveryForm').onsubmit=async e=>{e.preventDefault();try{let {error}=await cloud.client.auth.updateUser({password:$('newPassword').value});if(error)throw error;$('newPassword').value='';recovery=false;renderAccount();$('profileStatus').textContent='Password updated.'}catch(e){$('recoveryStatus').textContent=e.message}};
+// Initialize Supabase only when public cloud configuration exists.
 async function initCloud(){if(!cloudConfigured){renderAccount();return}try{const client=await connectCloud();cloud=new ArcadeCloud(client,renderAccount);cloudReady=true;client.auth.onAuthStateChange((event,session)=>{if(event==='PASSWORD_RECOVERY'){recovery=true;view('account')}setTimeout(()=>cloud.sync(session),0)});const {data,error}=await client.auth.getSession();if(error)throw error;await cloud.sync(data.session)}catch(e){cloudReady=false;$('cloudStatus').textContent='Online account service is unavailable. Guest play still works.';renderAccount()}}
 
+// ===== NAVIGATION AND GAME LIFECYCLE =====
+// Leaving a game clears input, invalidates pending starts, and disposes its model.
 function view(name){if(document.body.dataset.gamePage&&name!=='game'){location.assign('/'+(name==='library'?'':'#'+name));return}if(name!=='account')authCaptcha.reset();if(active&&model)record(model.score);if(name!=='game'){runEpoch++;mode='idle';input.clear();cloudRun=null;model?.dispose?.();model=null;active=null;upgradePending=false;if(isFocused())void exitGameView()}for(let id of ['library','scores','game','account'])$(id).hidden=id!==name;document.querySelectorAll('.navlink').forEach(b=>b.classList.toggle('active',b.dataset.view===name));if(name==='library')renderLibrary();if(name==='scores')renderScores();if(name==='account')renderAccount();window.scrollTo({top:0,behavior:'instant'})}
+// The cabinet overlay provides starter instructions, pause, game over and upgrade choices.
 function overlay(label,title,description,button,fn){lookPointer=null;$('overlay').hidden=false;$('overLabel').textContent=label;$('overTitle').textContent=title;$('overText').textContent=description;$('upgradeChoices').replaceChildren();$('overButton').hidden=!button;$('overButton').textContent=button||'';$('overButton').onclick=fn||null}
 function hideOverlay(){$('overlay').hidden=true}
+// Shared contract passed into each game: keys, HUD, sound, score and finish callbacks.
 function api(){return {keys,fx:tone,footstep:bellStep,bellEvent:(kind,pos)=>bellAudio.event(kind,pos,model),stance:active=>{$('gameCrouch').setAttribute('aria-pressed',String(active));$('gameCrouch').textContent=active?'STAND':'CROUCH'},hud:(a,b,c)=>{$('stat1').textContent=a;$('stat2').textContent=b;$('stat3').textContent=c;record(model?.score||0)},finish:(score,result={})=>{record(score);mode='over';input.clear();const id=active.id,epoch=runEpoch,run=cloudRun,client=cloud;cloudRun=null;const summary='Personal best: '+best(id).toLocaleString();overlay(result.won?'CHAPTER COMPLETE':'GAME OVER',result.title||'Score: '+score.toLocaleString(),(result.description?result.description+' · ':'')+summary+(run?' · Saving cloud score…':localRunNotice?' · '+localRunNotice:''),'Play again',start);if(run)queueCloud(()=>client.finish(run,score)).then(()=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent=summary+' · Cloud score saved.'}).catch(e=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent='Local best saved. Online score not saved: '+e.message})},chapter:(label,title,description)=>{if(mode!=='running')return;mode='story';input.clear();overlay(label,title,description,'Continue',()=>{if(mode==='story'){mode='running';hideOverlay()}})},upgrade:choices=>{if(mode==='over')return;mode='upgrade';upgradePending=true;input.clear();overlay('LEVEL UP','Choose an upgrade','Select one ability to continue.',null);for(let c of choices){let b=document.createElement('button');b.className='upgrade';b.textContent=c.name;b.onclick=()=>{if(!upgradePending)return;c.apply();upgradePending=false;mode='running';hideOverlay()};$('upgradeChoices').appendChild(b)}}}}
 const signed=n=>n>=0?'+'+n:String(n);
+// ===== DUNGEON DEPTHS RPG UI =====
+// Character classes, equipment, character stats and turn-based controls.
 function statGrid(character){
  return '<div class="classStats">'+attributes.map(stat=>'<span class="'+(stat===getClass(character.id).primary?'statPrimary':'')+'" title="'+attributeNames[stat]+'"><small>'+stat+'</small><b>'+character.stats[stat]+' <small>('+signed(character.modifiers[stat])+')</small></b></span>').join('')+'</div>';
 }
@@ -284,16 +309,20 @@ $('gameDisengage').onclick=()=>{if(mode==='running'&&active?.id==='depths'){mode
 $('beginChapter').onclick=()=>void start(true);
 $('characterSheet').onclick=openCharacterSheet;$('focusSheet').onclick=openCharacterSheet;$('closeSheet').onclick=()=>$('characterDialog').close();
 $('characterDialog').addEventListener('close',()=>{if(mode==='sheet')mode=sheetMode||'running';sheetMode=null});
+// Instantiate the selected model and begin a local or ranked run.
 function playRun(run,notice=''){
  cloudRun=run;localRunNotice=notice;input.clear();upgradePending=false;model=active.id==='depths'?new active.Game(api(),Math.random,{classId:selectedClass}):new active.Game(api());
  mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncDepthControls();syncLandscape();
 }
+// ===== START GAME =====
+// Resume audio from a user gesture and invalidate previous runs before loading a new one.
 async function start(confirmed=false){
  if(!active||mode==='starting')return;
  if(active.id==='depths'){if(confirmed!==true){await showClassSelection();return}if(mode!=='classSelect')return;$('classSelect').hidden=true;$('cabinet').hidden=false;$('gameButtons').hidden=false;}
  if(sound){try{audio ||=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}}
  const game=active,epoch=++runEpoch,client=cloud,owner=client?.user?.id;
  input.clear();upgradePending=false;cloudRun=null;model?.dispose?.();model=null;releaseMouse();
+ // After the Bell lazily loads WebGL; failure falls back to a retry overlay.
  if(game.id==='bell'){
   bellAudio.stop();if(sound)bellAudio.prime(audio);
   mode='starting';overlay('3D HORROR','Loading school…','Initializing the 3D renderer.',null);
@@ -301,6 +330,7 @@ async function start(confirmed=false){
   catch(e){if(runEpoch!==epoch||active!==game)return;model?.dispose?.();model=null;$('bellScene')?.remove();canvas.width=W;canvas.height=H;drawArt(ctx,'bell',W,H);mode='ready';overlay('3D UNAVAILABLE','Unable to start 3D','Check that WebGL and the network are available. Other arcade games still work.','Try again',start);console.warn('After the Bell:',e)}
   return;
  }
+ // Local adventures never start a ranked server run.
  if(game.ranked===false){playRun(null,'Local adventure · no ranked score');return}
  if(!owner||!client.username){playRun(null);return}
  mode='starting';overlay('RANKED RUN','Starting game','Connecting to the score server…',null);
@@ -320,13 +350,18 @@ async function start(confirmed=false){
   overlay('LOCAL PLAY','Online score unavailable',e.message+' You can still play and save your device best.','Play locally',()=>{if(runEpoch===epoch&&active===game&&mode==='localReady')playRun(null,'Local run only.')});
  }
 }
+// Select a game, reset the canvas and configure controls/instructions/quality buttons.
 function launch(id){let picked=games.find(g=>g.id===id);if(!picked)return;runEpoch++;cloudRun=null;view('game');active=picked;input.clear();model?.dispose?.();model=null;canvas.width=W;canvas.height=H;ctx.imageSmoothingEnabled=false;mode='ready';$('classSelect').hidden=true;$('cabinet').hidden=false;$('gameButtons').hidden=false;$('characterSheet').hidden=picked.id!=='depths';$('focusSheet').hidden=picked.id!=='depths';$('gameUse').disabled=false;$('gameAction').disabled=false;$('gameGuard').disabled=false;$('gameCrouch').disabled=false;$('gameEndTurn').hidden=true;$('gameDisengage').hidden=true;$('gameUse').textContent='USE';$('depthExtra').hidden=picked.id!=='depths';$('gameTitle').textContent=active.title;$('gameSubtitle').textContent=active.genre;$('instructions').innerHTML=active.keys;$('cabinet').classList.toggle('firstPerson',!!active.firstPerson);$('cabinet').classList.toggle('bell3D',active.id==='bell');$('bellQuality').hidden=active.id!=='bell';$('focusBellQuality').hidden=active.id!=='bell';$('focusBellSound').hidden=active.id!=='bell';$('gameGuard').textContent=active.id==='bell'?'SPRINT':'GUARD';$('gameGuard').setAttribute('aria-label',active.id==='bell'?'Hold to sprint':'Guard on your turn');updateBellQuality();$('cabinet').classList.toggle('oneButton',active.id==='sky');$('cabinet').classList.toggle('movementOnly',active.id==='coop'||active.id==='survive');$('gameCrouch').setAttribute('aria-pressed','false');$('gameCrouch').textContent='CROUCH';const action=$('gameAction'),actionLabel=active.id==='sky'?'BOOST':active.id==='star'?'FIRE':active.id==='bell'?'LIGHT':active.firstPerson?'STRIKE':'SWORD';action.textContent=actionLabel;action.setAttribute('aria-label',actionLabel);$('focusTitle').textContent=active.title;$('touchHint').textContent=active.id==='bell'?'Joystick: walk and strafe. Swipe the view to look, hold SPRINT, tap CROUCH, LIGHT or USE.':active.firstPerson?'Tap CROUCH to move quietly, watch enemy suspicion, then STRIKE when SNEAK ATTACK appears. Use the joystick to walk and strafe, and drag the view to turn. On your turn move within your budget, take one action, then tap End turn. Disengage after moving away. USE for doors/chests. Drag to look.':active.id==='sky'?'Tap the playfield or BOOST to fly.':active.id==='survive'||active.id==='coop'?'Drag the joystick to move in eight directions.':'Drag the joystick to move; hold '+actionLabel+' with your other thumb.';$('stat1').textContent='SCORE 0';$('stat2').textContent='READY';$('stat3').textContent='';$('best').textContent='BEST '+best(id);setPauseLabel('Pause');drawArt(ctx,id,W,H);if(active.id==='depths')void showClassSelection();else {overlay(active.genre,active.title,active.help,'Start game',start);syncLandscape()}}
+// Pause/resume simulation without resetting the model.
 function pause(){if(mode==='running'){mode='paused';releaseMouse();input.clear();setPauseLabel('Resume');overlay('PAUSED','Take a breather','Your game is right where you left it.','Resume',pause)}else if(mode==='paused'){mode='running';setPauseLabel('Pause');hideOverlay()}}
 document.addEventListener('click',e=>{let b=e.target.closest('[data-view],[data-play],.logo');if(!b)return;if(b.classList.contains('logo'))return;else if(b.dataset.play)location.assign(gamePath(b.dataset.play));else view(b.dataset.view)});
 function setPauseLabel(label){$('pause').textContent=label;$('focusPause').textContent=label}
+// ===== MOBILE FULLSCREEN AND ORIENTATION =====
+// Landscape can enter a CSS fallback game view without requiring native fullscreen permission.
 const cabinet=$('cabinet'),focusToolbar=cabinet.querySelector('.focusToolbar');
 let fallbackFocus=false,focusTransition=false,autoFocus=false,landscapeDismissed=false;
 const landscapeMedia=matchMedia('(orientation: landscape) and (max-height: 600px) and (any-pointer: coarse)');
+// Determine automatic enter/exit from orientation and interaction capabilities.
 function syncLandscape(){
  const landscape=landscapeMedia.matches;
  if(!landscape)landscapeDismissed=false;
@@ -342,6 +377,7 @@ function setFocusMode(on){
  for(const el of document.querySelectorAll('body > header,body > footer,#game > .gameTop,#game > .gameDetails'))el.inert=on;
  input.clear();lookPointer=null;mouseX=null;
 }
+// Try native fullscreen, with a fallback for browsers that restrict it.
 async function enterGameView(){
  if(focusTransition||(isFocused()&&!autoFocus))return;
  focusTransition=true;autoFocus=false;fallbackFocus=false;
@@ -367,10 +403,14 @@ document.addEventListener('fullscreenchange',()=>{
 });
 $('pause').onclick=pause;$('focusPause').onclick=pause;$('restart').onclick=()=>{if(active)start()};
 $('full').onclick=()=>void (isFocused()?exitGameView(true):enterGameView());$('focusExit').onclick=()=>void exitGameView(true);$('focusNative').onclick=()=>void enterGameView();
+// ===== AFTER THE BELL QUALITY SETTING =====
+// Store low/medium/high locally; renderer handles resolution/shadow settings.
 let bellQuality='medium';try{const q=localStorage.getItem('bell-quality');if(['low','medium','high'].includes(q))bellQuality=q}catch{}
 function updateBellQuality(){const label=bellQuality[0].toUpperCase()+bellQuality.slice(1);$('bellQuality').textContent='Quality: '+label;$('focusBellQuality').textContent=label;if(active?.id==='bell'&&model)model.quality=bellQuality}
 function cycleBellQuality(){bellQuality=['low','medium','high'][(['low','medium','high'].indexOf(bellQuality)+1)%3];try{localStorage.setItem('bell-quality',bellQuality)}catch{}updateBellQuality()}
 $('bellQuality').onclick=cycleBellQuality;$('focusBellQuality').onclick=cycleBellQuality;
+// ===== KEYBOARD CONTROLS =====
+// Keyboard events dispatch actions or add held keys; pause/focus loss clears input.
 const playable=new Set(['ShiftLeft','ShiftRight','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','KeyC','KeyF','KeyI','KeyT','KeyH','KeyR','KeyG','KeyV','KeyB','KeyX','Space','KeyZ','Escape','KeyP','Enter']);
 window.addEventListener('keydown',e=>{
  if(mode==='sheet'){if(['Escape','KeyI'].includes(e.code)){e.preventDefault();$('characterDialog').close()}return}
@@ -392,10 +432,13 @@ window.addEventListener('keyup',e=>input.keyUp(e.code));
 window.addEventListener('blur',()=>{input.clear();if(mode==='running')pause()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){input.clear();if(mode==='running')pause()}});
 window.addEventListener('pagehide',()=>{input.clear();ambience.pause();bellAudio.stop();releaseMouse()});
+// ===== TOUCH JOYSTICK AND ACTION BUTTONS =====
+// Pointer IDs allow simultaneous movement, looking and button presses.
 const pad=$('directionPad'),action=$('gameAction'),guard=$('gameGuard'),use=$('gameUse'),crouch=$('gameCrouch');
 function capture(el,e){try{el.setPointerCapture(e.pointerId)}catch{}}
 function primaryPointer(e){return e.pointerType!=='mouse'||e.button===0}
 function paintJoystick(x,y){const knob=$('joystickKnob'),r=pad.getBoundingClientRect(),travel=Math.min(r.width,r.height)*.28;knob.style.setProperty('--stick-x',x*travel+'px');knob.style.setProperty('--stick-y',y*travel+'px');knob.classList.toggle('engaged',x!==0||y!==0)}
+// Translate CSS pointer position into a virtual stick and shared movement keys.
 function sampleJoystick(e,initial){const v=joystickAt(e.clientX,e.clientY,pad.getBoundingClientRect(),!!active?.firstPerson);paintJoystick(v.x,v.y);if(initial)input.setPointer(e.pointerId,v.keys);else input.movePointer(e.pointerId,v.keys)}
 pad.addEventListener('pointerdown',e=>{
  if(mode!=='running'||!primaryPointer(e)||joystickPointer!==null)return;
@@ -413,6 +456,8 @@ crouch.addEventListener('click',()=>{if(mode==='running'&&active?.firstPerson)mo
 use.addEventListener('pointerdown',e=>{if(mode!=='running'||!active?.firstPerson||!primaryPointer(e))return;e.preventDefault();if(model.encounter)model.startSkill();else model.interact();syncDepthControls()});
 for(const el of [pad,action,guard,use])el.addEventListener('lostpointercapture',e=>input.releasePointer(e.pointerId));
 for(const event of ['pointerup','pointercancel'])window.addEventListener(event,e=>input.releasePointer(e.pointerId));
+// ===== FIRST-PERSON DRAG LOOK =====
+// Touch look captures its own pointer, independent of the joystick.
 canvas.addEventListener('pointerdown',e=>{if(mode==='running'&&active?.id==='sky'&&primaryPointer(e)){e.preventDefault();model.pulse()}});
 // Drag look is opt-in for first-person adventures. It does not lock the cursor.
 let lookPointer=null,lookX=0,lookY=0;
@@ -427,6 +472,8 @@ let mouseX=null,mouseY=null;
  canvas.addEventListener('pointermove',e=>{if(e.pointerType!=='mouse'||document.pointerLockElement===canvas)return;const dx=mouseX===null?0:e.clientX-mouseX,dy=mouseY===null?0:e.clientY-mouseY;mouseX=e.clientX;mouseY=e.clientY;if(mode==='running'&&active?.firstPerson)model.look(dx/Math.max(1,canvas.getBoundingClientRect().width)*3.2,dy/Math.max(1,canvas.getBoundingClientRect().height)*2.2)});
  document.addEventListener('mousemove',e=>{if(document.pointerLockElement===canvas&&mode==='running'&&active?.firstPerson)model.look(e.movementX*.004,e.movementY*.003)});
  canvas.addEventListener('click',e=>{if(mode!=='running'||!active?.firstPerson||e.pointerType==='touch')return;if(active.id==='bell'){if(document.pointerLockElement===canvas){model.interact();return}try{const request=canvas.requestPointerLock?.();request?.catch?.(()=>{})}catch{}return}if(document.pointerLockElement===canvas){model.requestStrike();return}const r=canvas.getBoundingClientRect();model.selectAt((e.clientX-r.left)*canvas.width/r.width,(e.clientY-r.top)*canvas.height/r.height)});
+ // ===== GAME LOOP =====
+ // requestAnimationFrame drives input/model.update(dt), model.draw(ctx), sound and HUD.
  function frame(now){syncAmbience();if(mode!=='running'||!active?.firstPerson)releaseMouse();let dt=Math.min(.05,(now-last)/1000);last=now;syncBellAudio(dt);if(mode==='running'&&model){model.update(dt);model.draw(ctx,dt);syncDepthControls()}requestAnimationFrame(frame)}
 const hero=$('heroArt');drawArt(hero.getContext('2d'),'star',hero.width,hero.height,true);renderLibrary();if(document.body.dataset.gamePage)launch(document.body.dataset.gamePage);else if(location.hash==='#account'||location.hash==='#scores')view(location.hash.slice(1));initCloud();requestAnimationFrame(frame);
 

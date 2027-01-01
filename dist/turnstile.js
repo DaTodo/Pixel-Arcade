@@ -1,5 +1,6 @@
 // Turnstile loads only after a player requests an account action.
 // A token is never persisted or reused. Empty configuration leaves existing auth intact.
+// Load the CAPTCHA provider only when authentication requires it.
 export function createTurnstileLoader(win=window,doc=document){
  let pending=null,loaded=null,attempt=0;
  return ()=>{
@@ -29,6 +30,7 @@ export function createTurnstileLoader(win=window,doc=document){
   return pending;
  };
 }
+// Manage challenge state and single-use verification tokens.
 export class CaptchaGate{
  constructor({siteKey,container,status,load}){
   this.siteKey=siteKey;this.container=container;this.status=status;this.load=load;

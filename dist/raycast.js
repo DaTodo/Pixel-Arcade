@@ -9,6 +9,7 @@ export const groundHeight=(map,x,y)=>tileHeight(map[Math.floor(y)]?.[Math.floor(
 // Tile 8 rubble, 9 shallow water, 10 waist-high barricade.
 export const terrainCost=(map,x,y)=>{const tile=map[Math.floor(y)]?.[Math.floor(x)];return tile===8?2:tile===9?1.5:1};
 export const surfaceHeight=(map,x,y)=>map[Math.floor(y)]?.[Math.floor(x)]===10?.42:groundHeight(map,x,y);
+// Calculate terrain-adjusted movement distance for RPG turns.
 export function movementCost(map,a,b){
  const dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy);if(!length)return 0;
  const cuts=[0,1];for(const [start,delta] of [[a.x,dx],[a.y,dy]]){if(!delta)continue;for(let k=Math.floor(Math.min(start,start+delta))+1;k<Math.max(start,start+delta);k++){const t=(k-start)/delta;if(t>0&&t<1)cuts.push(t)}}
@@ -49,17 +50,21 @@ function segmentDistance(x,y,{a,b}){
  const dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy,t=clamp(((x-a.x)*dx+(y-a.y)*dy)/(len||1),0,1);
  return Math.hypot(x-a.x-t*dx,y-a.y-t*dy);
 }
+// Check body radius against walls, uneven terrain and door geometry.
 export function canOccupy(map,x,y,r=.19,doors=[]){
  if(wallAt(map,x-r,y-r)||wallAt(map,x-r,y+r)||wallAt(map,x+r,y-r)||wallAt(map,x+r,y+r))return false;
  for(const d of doors)for(const seg of doorSegments(d))if(seg.kind!=='lintel'&&segmentDistance(x,y,seg)<r+.017)return false;
  return true;
 }
+// Move along each axis independently; prevents clipping when moving diagonally.
 export function moveBody(map,p,dx,dy,r=.19,doors=[]){
  if(stepAllowed(map,p.x,p.y,p.x+dx,p.y)&&canOccupy(map,p.x+dx,p.y,r,doors))p.x+=dx;
  if(stepAllowed(map,p.x,p.y,p.x,p.y+dy)&&canOccupy(map,p.x,p.y+dy,r,doors))p.y+=dy;
 }
 // With a door list, grid tile 2 is metadata rather than a wall. Rays hit
 // the actual rotated slab/jambs, so visibility follows the swinging door.
+// ===== RAYCAST =====
+// Step through grid boundaries to find the first hit; optional doors participate in ray tests.
 export function castRay(map,x,y,rx,ry,visit=null,doors=null,backgroundOnly=false){
  let ix=Math.floor(x),iy=Math.floor(y);
  const solid=doors===null?null:backgroundOnly?null:doorHits(doors,x,y,rx,ry).find(h=>h.kind!=='lintel');
@@ -74,6 +79,7 @@ export function castRay(map,x,y,rx,ry,visit=null,doors=null,backgroundOnly=false
  }
  return {distance:64,side:0,u:0,x:ix,y:iy};
 }
+// Check whether a target can be seen without intervening walls or closed door geometry.
 export function lineOfSight(map,a,b,doors=null){
  const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);
  if(d<.01)return true;
@@ -83,6 +89,7 @@ export function lineOfSight(map,a,b,doors=null){
  for(let t=.10;t<d-.05;t+=.10){const f=t/d;if(surfaceHeight(map,a.x+dx*f,a.y+dy*f)>az+(bz-az)*f-.015)return false}
  return true;
 }
+// Find a path through the tile grid to an enemy target.
 export function nextStep(map,start,target){
  const sx=Math.floor(start.x),sy=Math.floor(start.y),tx=Math.floor(target.x),ty=Math.floor(target.y);
  if(sx===tx&&sy===ty)return target;
@@ -99,6 +106,7 @@ export function nextStep(map,start,target){
  }
  return null;
 }
+// Project a world point onto the screen using current camera direction and field of view.
 export function cameraPoint(player,x,y,width,height){
  const dx=x-player.x,dy=y-player.y,cos=Math.cos(player.angle),sin=Math.sin(player.angle);
  const depth=dx*cos+dy*sin,lateral=-dx*sin+dy*cos;
@@ -109,6 +117,7 @@ export function cameraPoint(player,x,y,width,height){
 // Cast the same camera cone as the renderer, using normalized rays so the range
 // is radial rather than a screen-depth limit. Remember the first visible wall.
 export const cellKey=(x,y)=>Math.floor(x)+','+Math.floor(y);
+// Cast visibility rays to discover cells within the carried light radius.
 export function visibleCells(map,player,radius,rays=161,doors=null){
  const visible=new Set([cellKey(player.x,player.y)]);
  const cos=Math.cos(player.angle),sin=Math.sin(player.angle);

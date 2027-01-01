@@ -1,4 +1,6 @@
 // Public URL and editorial metadata for built-in games.
+// ===== PUBLIC GAME PAGES =====
+// Each entry supplies URL slug, search description, controls and tips used by the SEO generator.
 export const gamePages=[
   {
     "id": "star",
