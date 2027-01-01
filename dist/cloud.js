@@ -10,12 +10,13 @@ export async function connectCloud(){
  return window.supabase.createClient(cloudConfig.url,cloudConfig.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 }
 export class ArcadeCloud{
- constructor(client,onChange=()=>{}){this.client=client;this.onChange=onChange;this.user=null;this.username=null;this.bests={};this.progress=null;this.progressError='';this.generation=0;this.lastError=''}
+ constructor(client,onChange=()=>{}){this.client=client;this.onChange=onChange;this.user=null;this.isAdmin=false;this.username=null;this.bests={};this.progress=null;this.progressError='';this.generation=0;this.lastError=''}
  async rpc(name,args={}){let {data,error}=await this.client.rpc(name,args);if(error)throw Error(error.message);return data}
- async sync(session){const current=++this.generation;this.user=session?.user||null;this.username=null;this.bests={};this.progress=null;this.progressError='';this.lastError='';this.onChange();
+ async sync(session){const current=++this.generation;this.user=session?.user||null;this.isAdmin=false;this.username=null;this.bests={};this.progress=null;this.progressError='';this.lastError='';this.onChange();
  if(!this.user)return;
  try{const [name,rows]=await Promise.all([this.rpc('arcade_my_profile'),this.rpc('arcade_personal_bests')]);if(current!==this.generation)return;this.username=name||null;this.bests=Object.fromEntries((rows||[]).map(r=>[r.game_id,r.score]))}catch(e){if(current===this.generation)this.lastError=e.message}
  if(current===this.generation&&this.username){try{const progress=await this.rpc('arcade_my_progress');if(current===this.generation)this.progress=progress}catch(e){if(current===this.generation)this.progressError='Player progression is not available yet.'}}
+ if(current===this.generation){try{const allowed=await this.rpc('arcade_is_admin');if(current===this.generation)this.isAdmin=allowed===true}catch{} }
  if(current===this.generation)this.onChange()
  }
  async setName(name){await this.rpc('arcade_set_profile',{p_username:name});const {data}=await this.client.auth.getSession();await this.sync(data.session)}

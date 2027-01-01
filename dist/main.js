@@ -62,7 +62,7 @@ function renderProgress(){
 }
 function renderAccount(){
  $('accountUnavailable').hidden=cloudReady;$('authPanel').hidden=!cloudReady||!!cloud?.user||recovery;$('profilePanel').hidden=!cloudReady||!cloud?.user||recovery;$('recoveryPanel').hidden=!cloudReady||!recovery;
- $('accountNav').textContent=cloud?.username||'Account';
+ $('accountNav').textContent=cloud?.username||'Account';$('adminLink').hidden=!cloud?.isAdmin;
  if(cloud?.user){$('profileTitle').textContent=cloud.username?'Welcome, '+cloud.username:'Choose a player name';$('playerName').value=cloud.username||'';$('profileStatus').textContent=cloud.lastError||''}
  renderProgress();
  if(!$('scores').hidden)renderScores();

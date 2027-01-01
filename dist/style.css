@@ -22,3 +22,5 @@
 
 /* Password visibility controls and sign-up confirmation. */
 #confirmPasswordField[hidden]{display:none}.passwordField{display:grid;gap:7px;min-width:0}.passwordEntry{position:relative;min-width:0}.passwordEntry input{width:100%;padding-right:72px}.passwordToggle{position:absolute;right:5px;top:4px;bottom:4px;min-width:58px;padding:0 8px;border:0;border-radius:4px;background:#202432;color:var(--acid);font-size:13px;font-weight:700}.passwordEntry input[aria-invalid="true"]{border-color:#fb7185}
+
+#adminLink[hidden]{display:none}#adminLink{display:inline-block;text-decoration:none;margin-top:8px}

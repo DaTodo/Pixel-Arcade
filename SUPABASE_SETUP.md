@@ -27,3 +27,15 @@ Run `supabase/migrations/003_arcade_anti_cheat.sql` once, after 001 and 002, in 
 - This version does NOT verify game inputs or replay gameplay. Patient cheaters can still submit plausible scores or automate play. Use community rankings only, not cash prizes. A later upgrade should verify deterministic replays on a trusted server.
 
 Test all five games signed in, check personal and community scores, restart a game, and try a second tab. The old ticket should no longer count online. Confirm guest play remains available. The database migration and regression SQL should be tested in a disposable Supabase project before production when possible; never run test fixtures against production.
+
+## Administrator dashboard
+
+Run `supabase/migrations/004_arcade_admin.sql` after 003. It creates a non-exposed `arcade_operator` schema, a private admin allowlist and a moderation audit log. No accounts receive administrator privileges by default. Bootstrap the verified owner account separately in the SQL Editor using its exact Auth user ID (obtain the ID in Authentication > Users). Never base authorization on a mutable display name.
+
+```sql
+insert into arcade_operator.admins(user_id) values ('OWNER_AUTH_UUID') on conflict do nothing;
+```
+
+The owner can then sign in at the arcade, open their profile and select **Admin dashboard**. The dashboard shows account/profile counts, ranked activity, player directory (no email addresses), and accepted/rejected/disqualified runs. Review evidence before disqualifying; restoration reverses score exclusion and both actions record a reason in the private audit log. Direct visits to admin.html do not grant data access. All admin calls require the allowlist and an active Auth session. To revoke admin rights, remove the matching allowlist row via the SQL editor.
+
+Ranked player activity is not website visitor analytics. The dashboard does not delete accounts, suspend players, change game availability or send announcements. Those are separate upgrades. Never put an admin or service-role key in the browser.
