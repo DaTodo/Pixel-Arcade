@@ -19,3 +19,6 @@
 .logo{gap:10px;letter-spacing:-.85px}
 @media(max-width:760px){.logo{font-size:16px;min-width:0;gap:8px}}
 @media(max-width:410px){.logo{font-size:14px;letter-spacing:-.55px}}
+
+/* Password visibility controls and sign-up confirmation. */
+#confirmPasswordField[hidden]{display:none}.passwordField{display:grid;gap:7px;min-width:0}.passwordEntry{position:relative;min-width:0}.passwordEntry input{width:100%;padding-right:72px}.passwordToggle{position:absolute;right:5px;top:4px;bottom:4px;min-width:58px;padding:0 8px;border:0;border-radius:4px;background:#202432;color:var(--acid);font-size:13px;font-weight:700}.passwordEntry input[aria-invalid="true"]{border-color:#fb7185}

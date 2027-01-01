@@ -65,12 +65,57 @@ function renderAccount(){
  renderProgress();
  if(!$('scores').hidden)renderScores();
 }
-function selectAuth(mode){authMode=mode;$('loginTab').classList.toggle('activeTab',mode==='login');$('signupTab').classList.toggle('activeTab',mode==='signup');$('authSubmit').textContent=mode==='login'?'Sign in':'Create account';$('password').autocomplete=mode==='login'?'current-password':'new-password';$('authStatus').textContent='';$('resetButton').hidden=mode!=='login'}
+function setPasswordVisible(button,visible){
+ const input=$(button.dataset.passwordInput);
+ input.type=visible?'text':'password';
+ button.textContent=visible?'Hide':'Show';
+ button.setAttribute('aria-pressed',String(visible));
+ button.setAttribute('aria-label',(visible?'Hide ':'Show ')+(input.id==='confirmPassword'?'confirm password':'password'));
+}
+const passwordToggles=document.querySelectorAll('[data-password-input]');
+for(const button of passwordToggles)button.onclick=()=>setPasswordVisible(button,$(button.dataset.passwordInput).type==='password');
+function hidePasswords(){for(const button of passwordToggles)setPasswordVisible(button,false)}
+function clearPasswordMismatch(){
+ if($('confirmPassword').getAttribute('aria-invalid')==='true'){
+  $('confirmPassword').removeAttribute('aria-invalid');
+  $('authStatus').textContent='';
+ }
+}
+$('password').addEventListener('input',clearPasswordMismatch);
+$('confirmPassword').addEventListener('input',clearPasswordMismatch);
+function selectAuth(mode){
+ authMode=mode;const signup=mode==='signup';
+ $('loginTab').classList.toggle('activeTab',!signup);$('signupTab').classList.toggle('activeTab',signup);
+ $('authSubmit').textContent=signup?'Create account':'Sign in';
+ $('password').autocomplete=signup?'new-password':'current-password';
+ $('confirmPasswordField').hidden=!signup;
+ $('confirmPassword').disabled=!signup;$('confirmPassword').required=signup;
+ $('confirmPassword').value='';clearPasswordMismatch();hidePasswords();
+ $('authStatus').textContent='';$('resetButton').hidden=signup;
+}
 $('personalTab').onclick=()=>showTab('personal');$('communityTab').onclick=()=>showTab('community');
 for(let g of games){let o=document.createElement('option');o.value=g.id;o.textContent=g.title;$('boardGame').append(o)}
 $('boardGame').onchange=loadBoard;$('boardPeriod').onchange=loadBoard;$('loginTab').onclick=()=>selectAuth('login');$('signupTab').onclick=()=>selectAuth('signup');
 const redirectUrl=()=>location.origin+location.pathname;
-$('authForm').onsubmit=async e=>{e.preventDefault();if(!cloud)return;let button=$('authSubmit');button.disabled=true;$('authStatus').textContent='Connecting…';try{let email=$('email').value.trim(),password=$('password').value;let result=authMode==='login'?await cloud.client.auth.signInWithPassword({email,password}):await cloud.client.auth.signUp({email,password,options:{emailRedirectTo:redirectUrl()}});if(result.error)throw result.error;$('password').value='';$('authStatus').textContent=result.data.session?'Signed in.':'Check your email to confirm your account, then return to sign in.'}catch(e){$('authStatus').textContent=e.message}finally{button.disabled=false}};
+$('authForm').onsubmit=async e=>{
+ e.preventDefault();if(!cloud||$('authSubmit').disabled)return;
+ const email=$('email').value.trim(),password=$('password').value,signup=authMode==='signup';
+ clearPasswordMismatch();
+ if(signup&&password!==$('confirmPassword').value){
+  $('confirmPassword').setAttribute('aria-invalid','true');
+  $('authStatus').textContent='Passwords do not match. Please re-enter your password.';
+  $('confirmPassword').focus();return;
+ }
+ const controls=[$('authSubmit'),$('loginTab'),$('signupTab')];
+ for(const control of controls)control.disabled=true;
+ $('authStatus').textContent='Connecting…';
+ try{
+  const result=signup?await cloud.client.auth.signUp({email,password,options:{emailRedirectTo:redirectUrl()}}):await cloud.client.auth.signInWithPassword({email,password});
+  if(result.error)throw result.error;
+  $('password').value='';$('confirmPassword').value='';hidePasswords();
+  $('authStatus').textContent=result.data.session?'Signed in.':'Check your email to confirm your account, then return to sign in.';
+ }catch(e){$('authStatus').textContent=e.message}finally{for(const control of controls)control.disabled=false}
+};
 $('resetButton').onclick=async()=>{let email=$('email').value.trim();if(!$('email').checkValidity()||!email){$('authStatus').textContent='Enter your email address first.';return}try{let {error}=await cloud.client.auth.resetPasswordForEmail(email,{redirectTo:redirectUrl()});if(error)throw error;$('authStatus').textContent='If that account exists, check your email for a reset link.'}catch(e){$('authStatus').textContent=e.message}};
 $('profileForm').onsubmit=async e=>{e.preventDefault();if(!cloud)return;try{await cloud.setName($('playerName').value.trim());$('profileStatus').textContent='Player name saved.'}catch(e){$('profileStatus').textContent=e.message}};
 $('signOut').onclick=async()=>{try{let {error}=await cloud.client.auth.signOut();if(error)throw error;recovery=false;await cloud.sync(null)}catch(e){$('profileStatus').textContent=e.message}};
