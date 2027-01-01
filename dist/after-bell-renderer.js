@@ -1,6 +1,6 @@
 // Three.js is loaded only when this optional 3D game is started.
 // Pinned MIT-licensed release; no other arcade game requires this CDN.
-import {UNIT,BELL_LOCKERS,BELL_EXIT,BELL_BREAKER} from './after-bell.js';
+import {UNIT,BELL_LOCKERS,BELL_DESKS,doorLeaf,BELL_EXIT,BELL_BREAKER} from './after-bell.js';
 export const THREE_URL='https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js';
 export async function loadThree(){return import(THREE_URL)}
 const rand=(seed)=>()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
@@ -14,7 +14,7 @@ export class BellRenderer{
   this.scene.add(new T.HemisphereLight(0x7999ac,0x453c32,.46));
   this.flashlight=new T.SpotLight(0xffefd3,125,20,.50,.72,2);this.flashlight.castShadow=true;this.flashlight.shadow.mapSize.set(512,512);this.flashlight.shadow.bias=-.00045;this.flashlight.shadow.normalBias=.025;this.scene.add(this.flashlight,this.flashlight.target);
   this.ambient=new T.PointLight(0x9bb7cd,2.8,4,2);this.scene.add(this.ambient);
-  this.lights=[];this.build(model.map);this.makeEnemy();this.makeItems(model);this.makeFlashlight();this.scene.add(this.camera);this.quality='medium';this.size='';
+  this.lights=[];this.build(model.map);this.makeDoors(model);this.makeEnemy();this.makeItems(model);this.makeFlashlight();this.scene.add(this.camera);this.quality='medium';this.size='';
  }
  texture(kind){
   const T=this.T,c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d'),r=rand(kind==='wall'?7381:kind==='floor'?1938:90831);
@@ -50,7 +50,7 @@ export class BellRenderer{
    front(0,1.08,.253,.64,.03,.023);for(let j=0;j<4;j++)front(0,1.78+j*.06,.254,.40,.018,.024);front(.24,1.12,.27,.06,.18,.05)
   }
   // Furnishings sit beside walls, leaving the room centers open.
-  for(const [x,y] of [[1.55,2],[1.55,4.4],[5.45,1.6],[11.55,2],[15.45,4.4],[1.55,11.0],[5.45,12.4],[15.45,11],[11.55,13]]){
+  for(const [x,y] of BELL_DESKS){
    const X=x*U,Z=y*U;this.put(wood,X,.81,Z,.68,.11,1.12);for(const dx of [-.25,.25])for(const dz of [-.43,.43])this.put(trim,X+dx,.37,Z+dz,.065,.74,.065);this.put(paper,X,.88,Z,.32,.025,.41,.12);
   }
   // Classroom notice boards and labels, outside direct traversable paths.
@@ -58,13 +58,30 @@ export class BellRenderer{
   this.put(dark,BELL_EXIT.x*U,1.26,1.14*U,1.8,2.52,.19);this.put(metal,BELL_EXIT.x*U+.6,1.02,1.25*U,.11,.30,.12);this.sign('EXIT',BELL_EXIT.x*U,2.80,1.28*U,0,'#a4ffae');
   const b=BELL_BREAKER;this.put(dark,b.x*U,1.15,b.y*U,.52,.76,.30);this.sign('POWER',b.x*U,1.83,b.y*U+.16,0,'#ffd294');this.flush();
  }
+ makeDoors(model){
+  const T=this.T,U=UNIT,frame=this.mat(0x354340),wood=this.mat(0x5b4c3e,{roughness:.7}),plate=this.mat(0x788987,{metalness:.6,roughness:.4}),windowMat=this.mat(0x172b30,{roughness:.35});
+  this.doorMeshes=[];
+  for(const d of model.doors){
+   const [h]=doorLeaf(d,0),g=new T.Group();g.position.set(h.x*U,0,h.y*U);this.scene.add(g);
+   const width=.68*U;
+   this.mesh(new T.BoxGeometry(width,2.45,.10),wood,g,width/2,1.225,0);
+   this.mesh(new T.BoxGeometry(.35,.58,.112),windowMat,g,width*.72,1.75,0);
+   for(const z of [-.085,.085])this.mesh(new T.BoxGeometry(.19,.06,.10),plate,g,width*.86,1.08,z);
+   this.doorMeshes.push(g);
+   // Jambs and transom never move with the leaf.
+   const ry=d.axis==='x'?Math.PI/2:0;
+   for(const side of [-1,1]){const x=d.x*U+(d.axis==='y'?side*.42*U:0),z=d.y*U+(d.axis==='x'?side*.42*U:0);this.put(frame,x,1.55,z,.16*U,3.1,.19,ry)}
+   this.put(frame,d.x*U,2.79,d.y*U,U,.65,.19,ry);
+  }
+  this.flush();
+ }
  mesh(geo,mat,parent,x,y,z){this.geometries.push(geo);const p=new this.T.Mesh(geo,mat);p.position.set(x,y,z);p.castShadow=true;p.receiveShadow=true;parent.add(p);return p}
  makeEnemy(){
   const T=this.T,root=new T.Group();this.enemy=root;this.scene.add(root);const coat=this.mat(0x182127),skin=this.mat(0x89918a),pants=this.mat(0x20282d),shoe=this.mat(0x10191e);
   this.mesh(new T.CapsuleGeometry(.34,.63,4,12),coat,root,0,1.35,0).scale.set(1,.98,.62);
-  const neck=this.mesh(new T.CylinderGeometry(.10,.12,.22,10),skin,root,0,2.0,0);
-  const head=this.mesh(new T.SphereGeometry(.225,18,14),skin,root,0,2.19,0);head.scale.set(.86,1.25,.87);
-  const eye=this.mat(0x1b1519,{emissive:0x381722,emissiveIntensity:.25});for(const x of [-.075,.075])this.mesh(new T.SphereGeometry(.036,8,6),eye,root,x,2.22,.177);
+  const face=new T.Group();face.position.set(0,2.10,0);root.add(face);this.head=face;const neck=this.mesh(new T.CylinderGeometry(.10,.12,.22,10),skin,root,0,2.0,0);
+  const head=this.mesh(new T.SphereGeometry(.225,18,14),skin,face,0,.09,0);head.scale.set(.86,1.25,.87);
+  const eye=this.mat(0x1b1519,{emissive:0x381722,emissiveIntensity:.25});for(const x of [-.075,.075])this.mesh(new T.SphereGeometry(.036,8,6),eye,face,x,.12,.177);
   this.arms=[];this.legs=[];for(const side of [-1,1]){const arm=new T.Group();arm.position.set(side*.34,1.77,0);root.add(arm);this.mesh(new T.CapsuleGeometry(.105,.58,4,10),coat,arm,0,-.34,0);this.mesh(new T.SphereGeometry(.105,10,8),skin,arm,0,-.72,0);this.arms.push(arm);const leg=new T.Group();leg.position.set(side*.16,.94,0);root.add(leg);this.mesh(new T.CapsuleGeometry(.13,.66,4,10),pants,leg,0,-.43,0);this.mesh(new T.BoxGeometry(.24,.14,.37),shoe,leg,0,-.88,.065);this.legs.push(leg)}
  }
  makeItems(model){
@@ -83,11 +100,14 @@ export class BellRenderer{
   const c=this.host.querySelector('#playfield'),cw=Math.round(w*dpr),ch=Math.round(h*dpr);if(c.width!==cw||c.height!==ch){c.width=cw;c.height=ch}
  }
  render(model){
-  this.resize(model.quality);const T=this.T,p=model.p,t=model.elapsed,U=UNIT;const bob=!model.hidden&&Math.hypot(Number(model.keys.has('KeyW'))-Number(model.keys.has('KeyS')),Number(model.keys.has('KeyD'))-Number(model.keys.has('KeyA')))?Math.sin(t*10)*.035:0;
+  this.resize(model.quality);const T=this.T,p=model.p,t=model.elapsed,U=UNIT;const bob=!model.hidden&&Math.hypot(Number(model.keys.has('KeyW'))-Number(model.keys.has('KeyS')),Number(model.keys.has('KeyD'))-Number(model.keys.has('KeyA')))?Math.sin(t*(model.running?15:10))*(model.running?.075:.035):0;
   this.camera.position.set(p.x*U,(model.crouched?1.13:1.68)+bob,p.y*U);this.camera.rotation.set(p.pitch,-p.angle-Math.PI/2,0,'YXZ');const dir=new T.Vector3();this.camera.getWorldDirection(dir);
   this.flashlight.position.copy(this.camera.position);this.flashlight.target.position.copy(this.camera.position).addScaledVector(dir,10);this.flashlight.intensity=model.flashlight&&!model.hidden?125*(model.battery<15?.75+.25*Math.sin(t*17):1):0;this.ambient.position.copy(this.camera.position);this.ambient.intensity=model.hidden?0:2.0;
-  this.lights.forEach((l,i)=>{l.intensity=(model.power?40:i%3===0?10:3.5)*(i%4===0?.87+.13*Math.sin(t*2+i):1)});
-  const e=model.enemy;this.enemy.position.set(e.x*U,0,e.y*U);this.enemy.rotation.y=Math.PI/2-e.angle;const phase=e.walk*7,amp=e.state==='CHASE'?.9:.50;this.arms.forEach((a,i)=>a.rotation.x=Math.sin(phase+i*Math.PI)*amp);this.legs.forEach((a,i)=>a.rotation.x=Math.sin(phase+(1-i)*Math.PI)*amp);
+  this.lights.forEach((l,i)=>{l.intensity=(model.power?40:i%3===0?10:3.5)*(i%4===0?.76+.24*Math.sin(t*2+i):1)*(model.tension>.65&&i%3===0?.65+.35*Math.sin(t*4+i)**2:1)});
+  for(const d of model.doors){const [a,b]=doorLeaf(d);this.doorMeshes[d.index].rotation.y=-Math.atan2(b.y-a.y,b.x-a.x);}
+  const e=model.enemy;const phase=e.walk*7,amp=e.moving?(e.state==='CHASE'?.95:.48):0;this.enemy.position.set(e.x*U,e.moving?Math.abs(Math.sin(phase))*.055:0,e.y*U);this.enemy.rotation.y=Math.PI/2-e.angle;this.enemy.rotation.x=model.caught?.30:e.state==='CHASE'?.13:0;this.head.rotation.y=-e.look;this.head.rotation.x=e.state==='SEARCH'?.13*Math.sin(t*2):0;
+  this.arms.forEach((a,i)=>{a.rotation.x=model.caught?-1.28:Math.sin(phase+i*Math.PI)*amp+(e.state==='CHASE'?-.23:0);a.rotation.z=(i===0?1:-1)*(e.state==='CHASE'?.16:.035)});
+  this.legs.forEach((a,i)=>a.rotation.x=Math.sin(phase+(1-i)*Math.PI)*amp);
   for(const i of model.items){const g=this.items.get(i.id);g.visible=!i.taken;g.rotation.y=t*.8;g.position.y=.62+Math.sin(t*1.6)*.05}
   this.renderer.render(this.scene,this.camera);
  }

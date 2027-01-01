@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+globalThis.Audio=class {play(){this.playing=true;return Promise.resolve()}pause(){this.playing=false}};
+const {BellAudio}=await import('../dist/after-bell-audio.js');
+const a=new BellAudio(),game={tension:0,exertion:0,p:{x:0,y:0,angle:0},sight:()=>true};
+a.sync(null,true,game,.05);for(let i=0;i<50;i++)a.sync(null,true,game,.05);const calm=a.music.playbackRate;
+game.tension=1;for(let i=0;i<50;i++)a.sync(null,true,game,.05);assert(a.music.playbackRate>calm+.6);assert(a.music.volume>.6);
+game.tension=0;for(let i=0;i<70;i++)a.sync(null,true,game,.05);assert(a.music.playbackRate<1);
+a.sync(null,false,game,.05);assert(!a.music.playing);
+let pos; a.enabled=true;a.noise=x=>{pos=x};a.event('enemyStep',{x:0,y:2},game);assert(pos.pan>.9);a.event('enemyStep',{x:0,y:-2},game);assert(pos.pan<-.9);
+a.stop();assert(!a.enabled&&!a.music.playing);
+console.log('Adaptive soundtrack speeds, stereo direction, and sound disable verified.');
