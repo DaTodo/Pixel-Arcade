@@ -1,7 +1,8 @@
 import {chapters} from './dungeon-chapters.js';
-import {FOV_PLANE,clamp,castRay,moveBody,lineOfSight,nextStep,cameraPoint,visibleCells,inSight,cellKey} from './raycast.js';
+import {FOV_PLANE,clamp,castRay,moveBody,lineOfSight,nextStep,cameraPoint,visibleCells,inSight,cellKey,doorHits,doorSegments} from './raycast.js';
 import {lightProfiles,lightStrength,lightColor,lightFlicker,VOID} from './dungeon-lighting.js';
 const W=640,H=384,VH=300,STEP=4;
+export const stealthRules=Object.freeze({range:3.15,halfAngle:Math.PI*50/180,close:.62,reach:1.60,search:2.8});
 export const combatTiming=Object.freeze({initiative:1.65,initiativeResult:1.10,attack:1.40,result:1.05,guard:.70,retreat:1.0});
 const enemyStats={
  shade:{name:'Hollow shade',hp:11,ac:10,attack:1,damage:4,speed:1.02,xp:20,score:120,sprite:'shade'},
@@ -30,9 +31,17 @@ const rect=(g,x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(Math.floor(x),Math.floor(y),
 const label=(g,s,x,y,color='#e9e5db',size=14)=>{g.fillStyle=color;g.font='bold '+size+'px monospace';g.fillText(s,x,y)};
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const signedAngle=a=>Math.atan2(Math.sin(a),Math.cos(a));
-function drawSprite(g,s,player,depth,w,h,profile,flicker,t){
+// Enemy awareness is independent of the player's camera. Close proximity
+// can reveal the player even from behind, but walls and doors always block it.
+export function enemyCanSee(map,enemy,player,doors=null){
+ const dx=player.x-enemy.x,dy=player.y-enemy.y,d=Math.hypot(dx,dy);
+ if(d>stealthRules.range||!lineOfSight(map,enemy,player,doors))return false;
+ return d<=stealthRules.close||Math.abs(signedAngle(Math.atan2(dy,dx)-(enemy.angle||0)))<=stealthRules.halfAngle;
+}
+function drawSprite(g,s,player,depth,w,h,profile,flicker,t,masks=[]){
  const spec=sprites[s.sprite];if(!spec)return;
  const p=cameraPoint(player,s.x,s.y,w,h),strength=lightStrength(distance(s,player),profile);if(!p||strength<=.015)return;
+ const back=s.hp!=null&&Number.isFinite(s.angle)&&Math.cos(Math.atan2(player.y-s.y,player.x-s.x)-s.angle)<-.2;
  const rows=spec.pattern.length,cols=Math.max(...spec.pattern.map(r=>r.length));
  const pulse=s.hp!=null?(s.windup>0?1+.08*Math.sin(t*17):s.lunge>0?1+.17*s.lunge/.22:1):1;
  const sh=Math.min(h*3,p.scale*spec.h*pulse),sw=Math.min(w*3,p.scale*spec.w*pulse);
@@ -44,24 +53,30 @@ function drawSprite(g,s,player,depth,w,h,profile,flicker,t){
   if(p.depth>depth[Math.floor(x/STEP)]+.03)continue;
   const cx=clamp(Math.floor((x+STEP/2-left)/sw*cols),0,cols-1);
   for(let y=0;y<rows;y++){
-   const col=spec.colors[spec.pattern[y][cx]];if(!col)continue;
+   const pixel=spec.pattern[y][cx],col=back&&['w','o'].includes(pixel)?(spec.colors.S||spec.colors.A):spec.colors[pixel];if(!col)continue;
    const sy=top+y*sh/rows,ey=top+(y+1)*sh/rows;
    if(ey<0||sy>=h)continue;
    const start=Math.max(0,sy),end=Math.min(h,ey);
-   rect(g,x,start,STEP,end-start+.4,col);
-   if(s.hurt>0)rect(g,x,start,STEP,end-start+.4,'rgba(255,227,170,'+Math.min(.62,s.hurt*2.2)+')');
-   if(s.windup>0&&y<3)rect(g,x,start,STEP,end-start+.4,'rgba(255,130,64,.36)');
-   if(shade<.99)rect(g,x,start,STEP,end-start+.4,'rgba('+VOID.join(',')+','+(1-shade)+')');
+   let spans=[[start,end]];
+   for(const m of masks[Math.floor(x/STEP)]||[])if(p.depth>m.d+.015){
+    spans=spans.flatMap(([a,b])=>m.hi<=a||m.lo>=b?[[a,b]]:[[a,Math.min(b,m.lo)],[Math.max(a,m.hi),b]].filter(([l,r])=>r>l));
+   }
+   for(const [a,b] of spans){
+    rect(g,x,a,STEP,b-a+.4,col);
+    if(s.hurt>0)rect(g,x,a,STEP,b-a+.4,'rgba(255,227,170,'+Math.min(.62,s.hurt*2.2)+')');
+    if(s.windup>0&&y<3)rect(g,x,a,STEP,b-a+.4,'rgba(255,130,64,.36)');
+    if(shade<.99)rect(g,x,a,STEP,b-a+.4,'rgba('+VOID.join(',')+','+(1-shade)+')');
+   }
   }
  }
- if(s.hp!=null&&shade>.26&&p.depth<3.4&&p.x>=0&&p.x<w&&depth[Math.floor(p.x/STEP)]>p.depth-.03&&top>9){
+ if(s.hp!=null&&shade>.26&&p.depth<3.4&&p.x>=0&&p.x<w&&depth[Math.floor(p.x/STEP)]>p.depth-.03&&top>9&&!(masks[Math.floor(p.x/STEP)]||[]).some(m=>m.d<p.depth&&top>=m.lo&&top-9<=m.hi)){
   const bar=Math.min(sw*.72,90);rect(g,p.x-bar*.5,top-9,bar,5,'#17141e');rect(g,p.x-bar*.5,top-9,bar*clamp(s.hp/s.maxHp,0,1),5,s.windup>0?'#ffd16d':s.type==='warden'?'#ffb563':'#ed7e84');
   if(s.windup>0)label(g,'!',p.x-4,Math.max(15,top-14),'#ffcc73',20);
  }
 }
 export function renderWorld(g,map,player,entities,theme='slate',w=W,h=VH,profile=lightProfiles.torch,t=0,doors=[]){
  const pal=palettes[theme]||palettes.slate,mid=h/2,flicker=lightFlicker(t,profile);
- const cos=Math.cos(player.angle),sin=Math.sin(player.angle),depth=[],doorByCell=new Map(doors.map(d=>[cellKey(d.x,d.y),d]));
+ const cos=Math.cos(player.angle),sin=Math.sin(player.angle),depth=[],masks=[];
  rect(g,0,0,w,h,'rgb('+VOID.join(',')+')');
  // A perspective floor and ceiling illuminated by the player's light, not
  // by the screen's distance from the center. Beyond the radius is darkness.
@@ -81,38 +96,13 @@ export function renderWorld(g,map,player,entities,theme='slate',w=W,h=VH,profile
  }
  for(let x=0;x<w;x+=STEP){
   const cx=2*(x+STEP/2)/w-1,rx=cos-sin*FOV_PLANE*cx,ry=sin+cos*FOV_PLANE*cx;
-  const hit=castRay(map,player.x,player.y,rx,ry),d=hit.distance,range=d*Math.hypot(rx,ry);
+  const hit=castRay(map,player.x,player.y,rx,ry,null,doors,true),d=hit.distance,range=d*Math.hypot(rx,ry);
   depth.push(d);
   const strength=lightStrength(range,profile);
-  if(strength<=0)continue;
+  if(strength>0){
   const height=h/d,top=mid-height/2,low=Math.max(0,top),high=Math.min(h,top+height);
   const variation=.9+((hit.x*17+hit.y*37+1000)%5)*.035;
   const light=(hit.side?.76:1)*variation;
-  const door=doorByCell.get(cellKey(hit.x,hit.y));
-  if(map[hit.y]?.[hit.x]===2&&door){
-   const u=hit.u,frame=u<.18||u>.82,lift=door.progress||0;
-   const stone=lightColor(pal.wall.map(v=>v*light*.82),strength,profile,flicker),trim=lightColor(pal.wall.map(v=>v*light*1.24),strength,profile,flicker);
-   const lintel=top+height*.22;
-   rect(g,x,low,STEP,high-low,stone);
-   if(!frame){
-    const openingTop=Math.max(0,lintel),openingBottom=Math.min(h,top+height);
-    if(openingBottom>openingTop)rect(g,x,openingTop,STEP,openingBottom-openingTop,lightColor([18,15,15],strength,profile,flicker));
-    const panelH=height*.78,panelTop=lintel-panelH*lift,panelBottom=panelTop+panelH,uu=(u-.18)/.64;
-    for(let j=0;j<12;j++){
-     const a=Math.max(lintel,panelTop+panelH*j/12),b=Math.min(panelBottom,panelTop+panelH*(j+1)/12);
-     if(b<=a||b<=0||a>=h)continue;
-     const seam=(uu*5)%1<.07,band=j===3||j===9,grain=((Math.floor(uu*71)+j*3)%7)*.035;
-     const base=band?[82,81,77]:seam?[45,30,25]:[101+grain*75,66+grain*45,39+grain*30];
-     rect(g,x,Math.max(0,a),STEP,Math.min(h,b)-Math.max(0,a)+.6,lightColor(base,strength,profile,flicker));
-    }
-    if(uu>.75&&uu<.85){const cy=panelTop+panelH*.60;if(cy>Math.max(0,lintel)&&cy<h&&cy<panelBottom)rect(g,x,cy,STEP,Math.max(2,height*.022),lightColor([211,166,90],strength,profile,flicker))}
-   }
-   // One tile of stone with a narrow inset timber panel, visibly framed on every side.
-   for(let j=1;j<6;j++){const y=top+height*j/6;if(y>low&&y<high&&(frame||y<lintel))rect(g,x,y,STEP,Math.max(1,height*.009),lightColor([40,39,38],strength,profile,flicker))}
-   if((u>.15&&u<.19)||(u>.81&&u<.85))rect(g,x,Math.max(low,lintel),STEP,Math.max(0,high-Math.max(low,lintel)),trim);
-   if(lintel>low&&lintel<high)rect(g,x,lintel-2,STEP,Math.min(4,height*.025),trim);
-   continue;
-  }
   for(let j=0;j<5;j++){
    const a=top+height*j/5,b=top+height*(j+1)/5;if(b<0||a>=h)continue;
    const seam=((hit.u+(j%2)*.5)*2)%1,brick=seam<.075;
@@ -126,8 +116,33 @@ export function renderWorld(g,map,player,entities,theme='slate',w=W,h=VH,profile
    if(a+mortar<h&&a>=0)rect(g,x,a+mortar,STEP,Math.max(1,Math.min(2,height*.009)),lightColor(pal.wall.map(v=>v*light*1.28),strength,profile,flicker));
    const fleck=a+(b-a)*(.25+(grain%5)*.11);if(!brick&&grain%3===0&&fleck>=0&&fleck<h)rect(g,x,fleck,STEP,1,lightColor(pal.wall.map(v=>v*light*(grain%2?.8:1.13)),strength,profile,flicker));
   }
+  }
+  // Paint the distant room first, then individual hinged surfaces in depth
+  // order. Lintels occlude only the upper part of each ray, never the opening.
+  const surfaces=doorHits(doors,player.x,player.y,rx,ry).filter(v=>v.distance<d).reverse(),column=[];
+  for(const hit of surfaces){
+   const dh=h/hit.distance,top=mid-dh/2,lintel=top+dh*.22,bot=top+dh,lo=hit.kind==='panel'?lintel:top,hi=hit.kind==='lintel'?lintel:bot;
+   const start=Math.max(0,lo),end=Math.min(h,hi);if(end<=start)continue;
+   column.push({d:hit.distance,lo:start,hi:end});
+   const amt=lightStrength(hit.distance*Math.hypot(rx,ry),profile),sideLight=hit.side?.83:1;
+   if(hit.kind==='panel'){
+    for(let j=0;j<12;j++){
+     const a=lo+(hi-lo)*j/12,b=lo+(hi-lo)*(j+1)/12;if(b<=0||a>=h)continue;
+     const grain=((Math.floor(hit.u*71)+j*3)%7)*.035,seam=(hit.u*5)%1<.07,band=j===3||j===9;
+     const base=band?[82,81,77]:seam?[45,30,25]:[101+grain*75,66+grain*45,39+grain*30];
+     rect(g,x,Math.max(0,a),STEP,Math.min(h,b)-Math.max(0,a)+.6,lightColor(base.map(v=>v*sideLight),amt,profile,flicker));
+    }
+    if(hit.u>.75&&hit.u<.85){const cy=lo+(hi-lo)*.60;if(cy>0&&cy<h)rect(g,x,cy,STEP,Math.max(2,dh*.022),lightColor([211,166,90],amt,profile,flicker))}
+   }else{
+    rect(g,x,start,STEP,end-start,lightColor(pal.wall.map(v=>v*sideLight*.95),amt,profile,flicker));
+    for(let j=1;j<6;j++){const y=top+dh*j/6;if(y>start&&y<end)rect(g,x,y,STEP,Math.max(1,dh*.009),lightColor([40,39,38],amt,profile,flicker))}
+    if(hit.kind==='lintel'&&hi>0&&hi<h)rect(g,x,hi-2,STEP,Math.min(4,dh*.025),lightColor(pal.wall.map(v=>v*1.28),amt,profile,flicker));
+   }
+  }
+  masks.push(column);
+
  }
- for(const entity of entities.slice().sort((a,b)=>distance(b,player)-distance(a,player)))drawSprite(g,entity,player,depth,w,h,profile,flicker,t);
+ for(const entity of entities.slice().sort((a,b)=>distance(b,player)-distance(a,player)))drawSprite(g,entity,player,depth,w,h,profile,flicker,t,masks);
 }
 function miniMap(g,game){
  const tile=7,map=game.map,x=W-map[0].length*tile-12,y=24;
@@ -137,6 +152,9 @@ function miniMap(g,game){
   const k=cellKey(xx,yy);if(!game.explored.has(k))continue;
   const live=game.visible.has(k);
   rect(g,x+xx*tile,y+yy*tile,tile-1,tile-1,map[yy][xx]===2?'#a97844':map[yy][xx]?(live?'#8c7862':'#51493f'):(live?'#514439':'#302e32'));
+ }
+ for(const door of game.doors)if(game.visible.has(cellKey(door.x,door.y))){
+  const seg=doorSegments(door).find(s=>s.kind==='panel');g.strokeStyle='#d9a561';g.lineWidth=1.5;g.beginPath();g.moveTo(x+seg.a.x*tile,y+seg.a.y*tile);g.lineTo(x+seg.b.x*tile,y+seg.b.y*tile);g.stroke();
  }
  for(const i of game.items)if((i.type==='sigil'||i.type==='relic')&&game.seenMarkers.has(i.type))rect(g,x+i.x*tile-2,y+i.y*tile-2,4,4,'#fbc368');
  if(game.seenMarkers.has('exit'))rect(g,x+game.exit.x*tile-2,y+game.exit.y*tile-2,4,4,game.unlocked()?'#9cffa8':'#b87f5a');
@@ -170,36 +188,37 @@ function sword(g,swing,t,viewH=VH,guard=false){
  g.restore();
 }
 const die=(sides,rng)=>1+Math.floor(rng()*sides);
-export function attackRoll(rng,bonus,armor,sides,damageBonus=0){
- const roll=die(20,rng),hit=roll===20||(roll!==1&&roll+bonus>=armor);
+export function attackRoll(rng,bonus,armor,sides,damageBonus=0,advantage=false){
+ const attackDice=[die(20,rng),...(advantage?[die(20,rng)]:[])],roll=Math.max(...attackDice),hit=roll===20||(roll!==1&&roll+bonus>=armor);
  const damageDice=hit?[die(sides,rng),...(roll===20?[die(sides,rng)]:[])]:[];
- return {roll,hit,critical:roll===20,damage:hit?damageDice.reduce((a,b)=>a+b,0)+damageBonus:0,bonus,armor,sides,damageDice,damageBonus};
+ const extraDice=hit&&advantage?[die(6,rng),...(roll===20?[die(6,rng)]:[])]:[];
+ return {roll,attackDice,advantage,hit,critical:roll===20,damage:hit?[...damageDice,...extraDice].reduce((a,b)=>a+b,0)+damageBonus:0,bonus,armor,sides,damageDice,extraDice,damageBonus};
 }
 // The die faces and damage lines report the actual combat RNG results.
 // Player and foe rolls have separate slots so a counterattack cannot erase yours.
-function diceFace(g,x,y,n,color,age){
- const r=19,bump=age<.28?Math.sin(age/.28*Math.PI)*2:0,cy=y-bump;
+function diceFace(g,x,y,n,color,age,scale=1){
+ const r=19*scale,bump=age<.28?Math.sin(age/.28*Math.PI)*2:0,cy=y-bump;
  const vertices=[[0,-r],[r*.87,-r*.5],[r*.87,r*.5],[0,r],[-r*.87,r*.5],[-r*.87,-r*.5]];
  g.beginPath();vertices.forEach(([dx,dy],i)=>i===0?g.moveTo(x+dx,cy+dy):g.lineTo(x+dx,cy+dy));g.closePath();g.fillStyle='#252331';g.fill();g.strokeStyle=color;g.lineWidth=1.5;g.stroke();
  g.beginPath();g.moveTo(x,cy-r);g.lineTo(x+r*.62,cy+r*.34);g.lineTo(x-r*.62,cy+r*.34);g.closePath();g.strokeStyle=color+'77';g.lineWidth=1;g.stroke();
- label(g,String(n??'–'),x-(n>=10?10:5),cy+6,color,18);
+ label(g,String(n??'–'),x-(n>=10?10:5)*scale,cy+6*scale,color,Math.round(18*scale));
 }
-function rollPanel(g,entry,y,t,side,rolling=false,initiative=false,remaining=0){
+function rollPanel(g,entry,y,t,side,rolling=false,initiative=false,remaining=0,sneak=false){
  const x=404,roll=entry?.roll,color=side==='YOU'?'#f3d095':'#e8a2aa';
  rect(g,x,y,230,40,rolling?'#332a2a':'#1c202d');
- if(rolling){diceFace(g,x+23,y+20,1+Math.floor(t*(remaining<.35?8:17)+(side==='FOE'?7:0))%20,color,0);label(g,side+' · ROLLING D20',x+47,y+15,color,12);label(g,initiative?'Initiative…':'Attack roll…',x+47,y+30,'#b8a992',11);return}
- diceFace(g,x+23,y+20,roll?.roll,color,entry?t-entry.at:1);
+ if(rolling){const face=1+Math.floor(t*(remaining<.35?8:17)+(side==='FOE'?7:0))%20;if(sneak){diceFace(g,x+13,y+20,face,color,0,.62);diceFace(g,x+35,y+20,1+Math.floor(t*(remaining<.35?6:21)+11)%20,color,0,.62)}else diceFace(g,x+23,y+20,face,color,0);label(g,sneak?'YOU · ROLLING 2D20':side+' · ROLLING D20',x+49,y+15,color,11);label(g,initiative?'Initiative…':sneak?'Keep highest':'Attack roll…',x+49,y+30,'#b8a992',11);return}
+ if(roll?.advantage){for(let i=0;i<2;i++)diceFace(g,x+13+i*22,y+20,roll.attackDice[i],roll.attackDice[i]===roll.roll?color:'#93919e',t-entry.at,.62)}else diceFace(g,x+23,y+20,roll?.roll,color,entry?t-entry.at:1);
  if(initiative&&roll){label(g,side+' · INITIATIVE',x+47,y+15,color,12);label(g,'d20 = '+roll.roll,x+47,y+30,'#d5d0c7',12);return}
  if(!roll){label(g,side+' · D20',x+47,y+15,color,12);label(g,'No attack rolled',x+47,y+30,'#7d8494',11);return}
  const sign=n=>n>=0?'+'+n:String(n);
  const result=roll.critical?'CRIT':roll.hit?'HIT':'MISS';
- label(g,side+' '+roll.roll+sign(roll.bonus)+' vs '+roll.armor+'  '+result,x+47,y+15,roll.hit?(roll.critical?'#ffe7a8':color):'#afb3c2',12);
- const damage=roll.damageDice.length?roll.damageDice.join('+')+sign(roll.damageBonus)+' = '+roll.damage:'No damage';
- label(g,roll.hit?'d'+roll.sides+': '+damage:damage,x+47,y+30,'#c2c6d2',11);
+ label(g,roll.advantage?'ADV '+roll.attackDice.join('/')+sign(roll.bonus)+' v'+roll.armor+' '+result:side+' '+roll.roll+sign(roll.bonus)+' vs '+roll.armor+'  '+result,x+49,y+15,roll.hit?(roll.critical?'#ffe7a8':color):'#afb3c2',roll.advantage?11:12);
+ const damage=roll.damageDice.length?'d'+roll.sides+' '+roll.damageDice.join('+')+(roll.extraDice?.length?' d6 '+roll.extraDice.join('+'):'')+sign(roll.damageBonus)+' = '+roll.damage:'No damage';
+ label(g,damage,x+49,y+30,'#c2c6d2',roll.advantage?10:11);
 }
 function drawCombatEffects(g,game){
  for(const f of game.combatEffects){
-  const p=cameraPoint(game.p,f.x,f.y,W,VH);if(!p||!inSight(game.map,game.p,f,game.light.radius))continue;
+  const p=cameraPoint(game.p,f.x,f.y,W,VH);if(!p||!inSight(game.map,game.p,f,game.light.radius,game.doors))continue;
   const age=game.t-f.at,alpha=clamp(1-age/1.05,0,1),y=clamp(VH*.5-p.scale*.30-age*31,34,VH-28);
   g.save();g.globalAlpha=alpha;const size=f.text.startsWith('CRIT')?21:17;label(g,f.text,clamp(p.x-25,8,W-100),y,f.color,size);
   if(age<.28&&!['MISS','GUARDED','EVADED'].includes(f.text)){for(let i=0;i<7;i++){const a=i*2.4,r=age*67;rect(g,p.x+Math.cos(a)*r,y+15+Math.sin(a)*r,3,3,f.color)}}
@@ -222,10 +241,10 @@ export class DungeonDepths {
  }
  enterFloor(index){
   this.floorIndex=index;const f=this.chapter.floors[index];this.floor=f;this.map=f.map.map(row=>row.slice());this.p={...f.spawn};
-  this.doors=f.doors.map(d=>({...d,progress:0,opening:false,open:false}));for(const d of this.doors)this.map[Math.floor(d.y)][Math.floor(d.x)]=2;
+  this.doors=f.doors.map(d=>{const x=Math.floor(d.x),y=Math.floor(d.y);return {...d,axis:!f.map[y][x-1]&&!f.map[y][x+1]?'x':'y',swing:1,progress:0,opening:false,open:false}});for(const d of this.doors)this.map[Math.floor(d.y)][Math.floor(d.x)]=2;
   this.chests=f.chests.map(o=>({...o,sprite:'chest',opened:false}));
   this.encounter=null;this.swing=0;this.guard=false;this.combatEffects=[];
-  this.enemies=f.enemies.map(e=>({...e,...enemyStats[e.type],maxHp:enemyStats[e.type].hp,cool:1.3,pathTime:0,target:null,awake:false,windup:0,lunge:0,hurt:0,walkPhase:0,moving:false}));
+  this.enemies=f.enemies.map(e=>({...e,...enemyStats[e.type],maxHp:enemyStats[e.type].hp,cool:0,pathTime:0,target:null,lastSeen:null,alertTime:0,awake:false,windup:0,lunge:0,hurt:0,walkPhase:0,moving:false}));
   this.items=f.items.map(i=>({...i,sprite:i.type}));this.exit={...f.exit};
   this.sigil=false;this.relic=false;this.wardenDefeated=false;
   this.lastExplored=null;this.explored=new Set();this.visible=new Set();this.seenMarkers=new Set();this.playerRoll=null;this.enemyRoll=null;
@@ -238,18 +257,18 @@ export class DungeonDepths {
   const p=this.p,prior=this.lastExplored;if(prior&&prior.x===p.x&&prior.y===p.y&&prior.angle===p.angle)return;
   this.lastExplored={x:p.x,y:p.y,angle:p.angle};
   const radius=this.light.inner+(this.light.radius-this.light.inner)*.82;
-  this.visible=visibleCells(this.map,this.p,radius);
+  this.visible=visibleCells(this.map,this.p,radius,161,this.doors);
   for(const cell of this.visible)this.explored.add(cell);
-  for(const item of this.items)if((item.type==='sigil'||item.type==='relic')&&inSight(this.map,this.p,item,radius))this.seenMarkers.add(item.type);
-  if(inSight(this.map,this.p,this.exit,radius))this.seenMarkers.add('exit');
+  for(const item of this.items)if((item.type==='sigil'||item.type==='relic')&&inSight(this.map,this.p,item,radius,this.doors))this.seenMarkers.add(item.type);
+  if(inSight(this.map,this.p,this.exit,radius,this.doors))this.seenMarkers.add('exit');
  }
  interactionTarget(){
   const face=o=>Math.abs(signedAngle(Math.atan2(o.y-this.p.y,o.x-this.p.x)-this.p.angle))<.88;
   const door=this.doors.filter(o=>!o.open&&!o.opening&&distance(o,this.p)<1.8&&face(o)).find(o=>{
    const dx=o.x-this.p.x,dy=o.y-this.p.y,l=Math.hypot(dx,dy)||1;
-   const h=castRay(this.map,this.p.x,this.p.y,dx/l,dy/l);return h.x===Math.floor(o.x)&&h.y===Math.floor(o.y);
+   const h=castRay(this.map,this.p.x,this.p.y,dx/l,dy/l,null,this.doors);return h.door===o;
   });
-  const chest=this.chests.filter(o=>!o.opened&&distance(o,this.p)<1.5&&face(o)&&lineOfSight(this.map,this.p,o)).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0];
+  const chest=this.chests.filter(o=>!o.opened&&distance(o,this.p)<1.5&&face(o)&&lineOfSight(this.map,this.p,o,this.doors)).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0];
   if(door&&chest)return distance(door,this.p)<distance(chest,this.p)?{kind:'door',object:door}:{kind:'chest',object:chest};
   return door?{kind:'door',object:door}:chest?{kind:'chest',object:chest}:null;
  }
@@ -257,7 +276,7 @@ export class DungeonDepths {
   if(this.over||this.encounter)return false;
   const target=this.interactionTarget();if(!target){this.message='No door or chest in reach';return false}
   const o=target.object;
-  if(target.kind==='door'){o.opening=true;this.message='The iron-bound door rises';this.api.fx('pop');return true}
+  if(target.kind==='door'){o.swing=(o.axis==='x'?this.p.x<o.x:this.p.y<o.y)?1:-1;o.opening=true;this.message='The iron-bound door swings open';this.api.fx('pop');return true}
   o.opened=true;o.sprite='openChest';this.gold+=o.gold;this.score+=o.gold*3;
   const heal=Math.min(o.heal,this.maxHp-this.hp);this.hp+=heal;
   this.message='Chest opened · +'+o.gold+' gold'+(heal?' · +'+heal+' HP':'');this.api.fx('pop');this.addEffect(o,'+'+o.gold+' GOLD','#f3c776');return true;
@@ -265,10 +284,14 @@ export class DungeonDepths {
  addEffect(target,text,color){this.combatEffects.push({x:target.x,y:target.y,text,color,at:this.t});if(this.combatEffects.length>12)this.combatEffects.shift()}
  // Real-time movement pauses for a one-on-one encounter. The other enemies
  // wait until the duel ends; no inputs or RNG can skip an encounter phase.
- beginEncounter(enemy){
+ sneakTarget(){
+  return this.enemies.filter(e=>e.hp>0&&!e.awake&&e.cool<=0&&distance(e,this.p)<=stealthRules.reach&&!enemyCanSee(this.map,e,this.p,this.doors)&&inSight(this.map,this.p,e,stealthRules.reach+.01,this.doors)&&Math.abs(signedAngle(Math.atan2(e.y-this.p.y,e.x-this.p.x)-this.p.angle))<.47).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0]||null;
+ }
+ beginEncounter(enemy,surprise=false){
   this.p.angle=Math.atan2(enemy.y-this.p.y,enemy.x-this.p.x);this.explore();
-  this.encounter={enemy,phase:'initiative',timer:combatTiming.initiative,round:1,first:null,initiative:null,focus:false};
-  this.guard=false;this.playerRoll=null;this.enemyRoll=null;this.message=enemy.name+' · Roll initiative';this.api.fx('pop');
+  this.encounter={enemy,phase:surprise?'sneakRoll':'initiative',timer:surprise?combatTiming.attack:combatTiming.initiative,round:1,first:null,initiative:null,focus:false};
+  if(!surprise){enemy.awake=true;enemy.angle=Math.atan2(this.p.y-enemy.y,this.p.x-enemy.x)}
+  this.guard=false;this.playerRoll=null;this.enemyRoll=null;this.message=surprise?'Sneak attack · Advantage + d6':enemy.name+' · Roll initiative';this.api.fx(surprise?'shoot':'pop');
  }
  startStrike(){
   const c=this.encounter;if(!c||c.phase!=='player'||this.over)return false;
@@ -292,14 +315,20 @@ export class DungeonDepths {
    else if(pressed.guard){this.guard=true;c.focus=true;c.phase='guardResult';c.timer=combatTiming.guard;this.message='Guard · +4 defense, next strike +2'}
    else if(pressed.retreat){
     const a=this.p.angle,old={...this.p};
-    for(let i=0;i<16;i++)moveBody(this.map,this.p,-Math.cos(a)*.085,-Math.sin(a)*.085);
-    if(distance(this.p,e)>1.9&&distance(this.p,old)>.3){this.explore();e.cool=2.8;e.awake=false;this.guard=false;c.phase='retreatResult';c.timer=combatTiming.retreat;this.message='You disengage from '+e.name}
+    for(let i=0;i<16;i++)moveBody(this.map,this.p,-Math.cos(a)*.085,-Math.sin(a)*.085,.19,this.doors);
+    if(distance(this.p,e)>1.9&&distance(this.p,old)>.3){this.explore();e.cool=2.8;e.awake=true;e.lastSeen={x:this.p.x,y:this.p.y};e.alertTime=stealthRules.search;this.guard=false;c.phase='retreatResult';c.timer=combatTiming.retreat;this.message='You disengage from '+e.name}
     else{Object.assign(this.p,old);this.lastExplored=null;this.explore();this.message='No room to retreat · Choose another action'}
    }
    return;
   }
   c.timer-=dt;if(c.timer>1e-8)return;
   switch(c.phase){
+   case 'sneakRoll':
+    this.strike(e,0,true);e.awake=true;e.angle=Math.atan2(this.p.y-e.y,this.p.x-e.x);c.phase='sneakResult';c.timer=combatTiming.result;break;
+   case 'sneakResult':
+    if(e.hp<=0){this.encounter=null;this.enemies=this.enemies.filter(o=>o.hp>0);this.message+=' · Explore'}
+    else{c.phase='initiative';c.timer=combatTiming.initiative;this.message='Surprise ends · Roll initiative'}
+    break;
    case 'initiative':{
     const you=die(20,this.rng),foe=die(20,this.rng);c.initiative={you,foe};c.first=you>=foe?'player':'enemy';c.phase='initiativeResult';c.timer=combatTiming.initiativeResult;this.message=c.first==='player'?'You win initiative':'Foe wins initiative';break;
    }
@@ -328,13 +357,13 @@ export class DungeonDepths {
   this.xp+=n;
   while(this.xp>=this.level*55&&this.level<6){this.level++;this.maxHp+=8;this.hp=Math.min(this.maxHp,this.hp+12);this.message+=' · Level '+this.level+'!';this.api.fx('pop')}
  }
- strike(target=null,bonus=0){
+ strike(target=null,bonus=0,advantage=false){
   this.swing=.30;
-  target=target||this.enemies.filter(e=>e.hp>0&&distance(e,this.p)<1.62&&Math.abs(signedAngle(Math.atan2(e.y-this.p.y,e.x-this.p.x)-this.p.angle))<.47&&lineOfSight(this.map,this.p,e)).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0];
+  target=target||this.enemies.filter(e=>e.hp>0&&distance(e,this.p)<1.62&&Math.abs(signedAngle(Math.atan2(e.y-this.p.y,e.x-this.p.x)-this.p.angle))<.47&&lineOfSight(this.map,this.p,e,this.doors)).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0];
   if(!target){this.message='Swing · No enemy in reach';return}
-  const roll=attackRoll(this.rng,2+this.level+bonus,target.ac,8,2+this.level);this.playerRoll={roll,at:this.t};
-  if(!roll.hit){this.message='d20 '+roll.roll+' · Missed '+target.name;this.addEffect(target,'MISS','#bac1d2');return}
-  target.hp-=roll.damage;target.hurt=.24;if(target.windup>0)target.windup=Math.min(.8,target.windup+.12);this.addEffect(target,(roll.critical?'CRIT ':'−')+roll.damage,roll.critical?'#ffda80':'#f4a69a');this.api.fx('hit');this.message='d20 '+roll.roll+(roll.critical?' CRITICAL':' HIT')+' · '+roll.damage+' damage';
+  const roll=attackRoll(this.rng,2+this.level+bonus,target.ac,8,2+this.level,advantage);this.playerRoll={roll,at:this.t};
+  if(!roll.hit){this.message=(advantage?'Sneak missed · d20 ':'d20 ')+roll.roll+(advantage?'':' · Missed '+target.name);this.addEffect(target,'MISS','#bac1d2');return}
+  target.hp-=roll.damage;target.hurt=.24;if(target.windup>0)target.windup=Math.min(.8,target.windup+.12);this.addEffect(target,(roll.critical?'CRIT ':'−')+roll.damage,roll.critical?'#ffda80':'#f4a69a');this.api.fx('hit');this.message=(advantage?'Sneak · d20 ':'d20 ')+roll.roll+(roll.critical?' CRITICAL':' HIT')+' · '+roll.damage+' damage';
   if(target.hp<=0){this.score+=target.score;this.gold+=target.type==='warden'?40:8;this.message=target.name+' defeated · +'+target.xp+' XP';if(target.type==='warden')this.wardenDefeated=true;this.awardXP(target.xp);this.api.fx('pop')}
  }
  finish(won){
@@ -345,7 +374,7 @@ export class DungeonDepths {
  update(dt){
   if(this.over)return;dt=clamp(dt,0,.05);this.t+=dt;this.cool-=dt;this.swing=Math.max(0,this.swing-dt);this.hitFlash=Math.max(0,this.hitFlash-dt);
   this.combatEffects=this.combatEffects.filter(e=>this.t-e.at<1.05);
-  for(const door of this.doors)if(door.opening){door.progress=Math.min(1,door.progress+dt*2.1);if(door.progress>=1){door.opening=false;door.open=true;this.map[Math.floor(door.y)][Math.floor(door.x)]=0;this.lastExplored=null}}
+  for(const door of this.doors)if(door.opening){door.progress=Math.min(1,door.progress+dt*1.35);this.lastExplored=null;if(door.progress>=1){door.opening=false;door.open=true;this.map[Math.floor(door.y)][Math.floor(door.x)]=0;this.lastExplored=null}}
   const held={strike:this.down('Space','KeyZ'),guard:this.down('KeyQ'),retreat:this.down('ArrowDown','KeyS')};
   const pressed=Object.fromEntries(Object.keys(held).map(k=>[k,held[k]&&!this.actionHeld[k]]));this.actionHeld=held;
   for(const e of this.enemies){e.hurt=Math.max(0,e.hurt-dt);e.lunge=Math.max(0,e.lunge-dt);e.moving=false}
@@ -355,20 +384,31 @@ export class DungeonDepths {
   const turn=+this.down('ArrowRight')-+this.down('ArrowLeft');this.look(turn*2.2*dt);
   const forward=+this.down('ArrowUp','KeyW')-+this.down('ArrowDown','KeyS'),strafe=+this.down('KeyD')-+this.down('KeyA'),l=Math.hypot(forward,strafe)||1;
   const cos=Math.cos(this.p.angle),sin=Math.sin(this.p.angle),speed=2.45*dt/l;
-  moveBody(this.map,this.p,(cos*forward-sin*strafe)*speed,(sin*forward+cos*strafe)*speed);
+  moveBody(this.map,this.p,(cos*forward-sin*strafe)*speed,(sin*forward+cos*strafe)*speed,.19,this.doors);
   this.explore();this.enemies=this.enemies.filter(e=>e.hp>0);
+  // Update perception first; a sneak attack can only target an unalerted
+  // enemy before movement starts. Alerted enemies pursue the last seen point.
   for(const e of this.enemies){
    e.cool-=dt;e.pathTime-=dt;
-   const d=distance(e,this.p),visible=lineOfSight(this.map,e,this.p);
-   if(e.cool>0&&!e.awake)continue;
-   if(d<this.light.radius&&visible)e.awake=true;if(!e.awake)continue;
-   if(d<=1.4&&visible){this.beginEncounter(e);return}
-   if(visible)e.target=this.p;else if(e.pathTime<=0){e.target=nextStep(this.map,e,this.p);e.pathTime=.35}
-   if(e.target){const dx=e.target.x-e.x,dy=e.target.y-e.y,len=Math.hypot(dx,dy)||1;
+   if(e.cool>0)continue;
+   const visible=lineOfSight(this.map,e,this.p,this.doors);
+   if(enemyCanSee(this.map,e,this.p,this.doors)||(e.awake&&visible&&distance(e,this.p)<=stealthRules.range)){
+    e.awake=true;e.lastSeen={x:this.p.x,y:this.p.y};e.alertTime=stealthRules.search;
+   }else if(e.awake){e.alertTime-=dt;if(e.alertTime<=0){e.awake=false;e.lastSeen=null;e.target=null}}
+  }
+  const threat=this.enemies.filter(e=>e.awake&&e.cool<=0&&distance(e,this.p)<=1.4&&lineOfSight(this.map,e,this.p,this.doors)).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0];
+  if(threat){this.beginEncounter(threat);return}
+  if(pressed.strike){const sneak=this.sneakTarget();if(sneak){this.beginEncounter(sneak,true);return}}
+  for(const e of this.enemies){
+   if(e.cool>0||!e.awake||!e.lastSeen)continue;
+   const visible=lineOfSight(this.map,e,e.lastSeen,this.doors);
+   if(visible)e.target=e.lastSeen;else if(e.pathTime<=0){e.target=nextStep(this.map,e,e.lastSeen);e.pathTime=.35}
+   if(e.target&&distance(e,e.target)>.12){const dx=e.target.x-e.x,dy=e.target.y-e.y,len=Math.hypot(dx,dy)||1;
     let vx=dx/len*e.speed*dt,vy=dy/len*e.speed*dt;
     for(const other of this.enemies)if(other!==e&&distance(other,e)<.55){vx+=(e.x-other.x)*dt;vy+=(e.y-other.y)*dt}
-    const oldX=e.x,oldY=e.y;moveBody(this.map,e,vx,vy,.19);
+    const oldX=e.x,oldY=e.y;moveBody(this.map,e,vx,vy,.19,this.doors);
     const moved=Math.hypot(e.x-oldX,e.y-oldY);e.moving=moved>.001;e.walkPhase+=moved*3;
+    e.angle=Math.atan2(dy,dx);
    }
   }
   for(const i of this.items){
@@ -394,19 +434,21 @@ export class DungeonDepths {
   renderWorld(g,this.map,this.p,entities,this.floor.theme,W,VH,this.light,this.t,this.doors);
   drawCombatEffects(g,this);
   carriedLight(g,this.light,this.t);sword(g,this.swing,this.t,VH,this.guard);if(this.swing>.04)drawSlash(g,this.swing,false);
-  const attackable=this.enemies.some(e=>distance(e,this.p)<1.62&&inSight(this.map,this.p,e,1.62)&&Math.abs(signedAngle(Math.atan2(e.y-this.p.y,e.x-this.p.x)-this.p.angle))<.47);
-  const cross=attackable?'#ffcf82':'#f6dfb9';rect(g,W/2-8,VH/2,16,1,cross);rect(g,W/2,VH/2-8,1,16,cross);miniMap(g,this);
+  const attackable=this.enemies.some(e=>distance(e,this.p)<1.62&&inSight(this.map,this.p,e,1.62,this.doors)&&Math.abs(signedAngle(Math.atan2(e.y-this.p.y,e.x-this.p.x)-this.p.angle))<.47);
+  const sneak=!this.encounter&&this.sneakTarget();
+  const cross=sneak?'#addcb0':attackable?'#ffcf82':'#f6dfb9';rect(g,W/2-8,VH/2,16,1,cross);rect(g,W/2,VH/2-8,1,16,cross);miniMap(g,this);
   const c=this.encounter;
   if(c){
    const phase=c.phase,initiative=phase==='initiative'||phase==='initiativeResult';
-   const title=initiative?'INITIATIVE':phase==='player'?'YOUR TURN':phase.startsWith('enemy')?'ENEMY TURN':phase==='retreatResult'?'DISENGAGING':'YOUR TURN';
-   const subtitle=phase==='player'?'SPACE / STRIKE   Q / GUARD   BACK / RETREAT':initiative?(c.initiative?'YOU '+c.initiative.you+'  vs  FOE '+c.initiative.foe+'  ·  '+(c.first==='player'?'YOU FIRST':'FOE FIRST'):'Rolling to determine who acts first…'):phase.endsWith('Roll')?'Rolling d20…':this.message;
+   const title=phase.startsWith('sneak')?'SNEAK ATTACK':initiative?'INITIATIVE':phase==='player'?'YOUR TURN':phase.startsWith('enemy')?'ENEMY TURN':phase==='retreatResult'?'DISENGAGING':'YOUR TURN';
+   const subtitle=phase==='player'?'SPACE / STRIKE   Q / GUARD   BACK / RETREAT':initiative?(c.initiative?'YOU '+c.initiative.you+'  vs  FOE '+c.initiative.foe+'  ·  '+(c.first==='player'?'YOU FIRST':'FOE FIRST'):'Rolling to determine who acts first…'):phase==='sneakRoll'?'Rolling two d20 · keep highest · bonus d6':phase.endsWith('Roll')?'Rolling d20…':this.message;
    rect(g,104,VH-62,432,52,'#17151fee');rect(g,104,VH-62,432,2,phase.startsWith('enemy')?'#d78778':'#d5ae69');
    label(g,title+'  ·  ROUND '+c.round,118,VH-43,'#f3d095',15);if(c.initiative)label(g,'INIT '+c.initiative.you+'/'+c.initiative.foe,414,VH-43,'#c1b3a2',11);label(g,hudLine(subtitle,60),118,VH-23,'#e2dccb',11);
    const max=phase==='initiative'?combatTiming.initiative:phase.endsWith('Roll')?combatTiming.attack:0;
    if(max){rect(g,118,VH-16,404,2,'#443d38');rect(g,118,VH-16,404*clamp(1-c.timer/max,0,1),2,'#edc37c')}
   }else{
-   const target=this.interactionTarget();if(target){rect(g,184,VH-36,272,24,'#131723e8');label(g,target.kind==='door'?'E / USE · OPEN DOOR':'E / USE · OPEN CHEST',194,VH-19,'#ffdb91',13)}
+   if(sneak){rect(g,142,VH-36,356,24,'#19352aef');label(g,'SPACE / STRIKE · SNEAK ATTACK',158,VH-19,'#b7e5a8',13)}
+   const target=this.interactionTarget();if(!sneak&&target){rect(g,184,VH-36,272,24,'#131723e8');label(g,target.kind==='door'?'E / USE · OPEN DOOR':'E / USE · OPEN CHEST',194,VH-19,'#ffdb91',13)}
   }
   rect(g,0,0,280,45,'#11131bd9');label(g,c?'ENCOUNTER  ·  ROUND '+c.round:'CHAPTER I  /  '+(this.floorIndex+1)+' OF '+this.chapter.floors.length,12,17,'#e6b86e',13);label(g,c?c.enemy.name+' · HP '+Math.max(0,c.enemy.hp)+'/'+c.enemy.maxHp:this.floor.name,12,36,'#f3ebdb',c?13:16);
   rect(g,0,VH,W,H-VH,'#141722');rect(g,0,VH,W,2,'#c49b65');label(g,hudLine(this.message,44),12,VH+20,'#f7e1b6',14);
@@ -417,7 +459,7 @@ export class DungeonDepths {
   label(g,hudLine(goal,50),12,H-7,'#b5bac9',12);
   rect(g,398,VH+2,1,H-VH-2,'#54483e');const initiative=c?.phase==='initiative'||c?.phase==='initiativeResult';
   const initEntry=n=>n==null?null:{roll:{roll:n},at:this.t};
-  rollPanel(g,initiative?initEntry(c.initiative?.you):this.playerRoll,VH+2,this.t,'YOU',c?.phase==='initiative'||c?.phase==='playerRoll',initiative,c?.timer);
+  rollPanel(g,initiative?initEntry(c.initiative?.you):this.playerRoll,VH+2,this.t,'YOU',c?.phase==='initiative'||c?.phase==='playerRoll'||c?.phase==='sneakRoll',initiative,c?.timer,c?.phase==='sneakRoll');
   rollPanel(g,initiative?initEntry(c.initiative?.foe):this.enemyRoll,VH+42,this.t,'FOE',c?.phase==='initiative'||c?.phase==='enemyRoll',initiative,c?.timer);
   if(this.hitFlash>0)rect(g,0,0,W,VH,'rgba(184,37,57,'+this.hitFlash*.8+')');
  }

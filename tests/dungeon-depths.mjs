@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {chapters} from '../dist/dungeon-chapters.js';
-import {castRay,canOccupy,moveBody,lineOfSight,nextStep,cameraPoint} from '../dist/raycast.js';
-import {DungeonDepths,attackRoll,combatTiming} from '../dist/dungeon-depths.js';
+import {castRay,canOccupy,moveBody,lineOfSight,nextStep,cameraPoint,doorSegments,doorHits} from '../dist/raycast.js';
+import {DungeonDepths,attackRoll,combatTiming,enemyCanSee,stealthRules} from '../dist/dungeon-depths.js';
 import {games} from '../dist/games.js';
 assert.equal(games.find(g=>g.id==='depths').ranked,false);
 for(const f of chapters[0].floors){
@@ -43,13 +43,14 @@ const run=new DungeonDepths({keys:controls,fx(){},hud(){},finish(score,result){v
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 for(let i=0;i<24000&&!victory;i++){
  controls.clear();if(run.encounter){if(run.encounter.phase==='player'&&!run.actionHeld.strike)controls.add('Space');run.update(1/30);continue}
- const near=run.enemies.filter(e=>lineOfSight(run.map,run.p,e)&&gap(e,run.p)<1.56).sort((a,b)=>gap(a,run.p)-gap(b,run.p))[0];
+ const near=run.enemies.filter(e=>lineOfSight(run.map,run.p,e,run.doors)&&gap(e,run.p)<1.56).sort((a,b)=>gap(a,run.p)-gap(b,run.p))[0];
  const potion=run.hp<run.maxHp-18&&run.items.find(o=>o.type==='potion');
  const target=near||potion||(run.floorIndex===0&&!run.sigil?run.items.find(o=>o.type==='sigil'):run.floorIndex===1&&!run.relic?run.items.find(o=>o.type==='relic'):run.floorIndex===1&&!run.wardenDefeated?run.enemies.find(o=>o.type==='warden'):run.exit);
- assert(target);const step=near||lineOfSight(run.map,run.p,target)?target:nextStep(run.floor.map,run.p,target);assert(step);
+ assert(target);const step=near||lineOfSight(run.map,run.p,target,run.doors)?target:nextStep(run.floor.map,run.p,target);assert(step);
  run.p.angle=Math.atan2(step.y-run.p.y,step.x-run.p.x);controls.clear();if(run.interactionTarget())run.interact();
- if(!near||gap(near,run.p)>1.32)controls.add('ArrowUp');run.update(1/30);
+ if(run.sneakTarget()&&!run.actionHeld.strike)controls.add('Space');else if(!near||gap(near,run.p)>(near.awake?1.32:.58))controls.add('ArrowUp');run.update(1/30);
 }
+if(!victory?.won)console.log('Bot stopped',run.floorIndex,run.p,run.message,run.hp,run.encounter?.phase,run.enemies.map(e=>[e.name,e.x,e.y,e.awake]));
 assert(victory?.won,'Normal movement and combat must be able to complete Chapter I');
 console.log('Full campaign simulation completed through the final boss and exit.');
 
@@ -98,10 +99,34 @@ console.log('Torch falloff, fog-of-war, dice rules, initiative for both sides, f
 const room=new DungeonDepths(api,()=>.65);room.enemies=[];
 const door=room.doors[0];assert.equal(room.map[Math.floor(door.y)][Math.floor(door.x)],2);assert(!canOccupy(room.map,door.x,door.y));
 Object.assign(room.p,{x:door.x-1,y:door.y,angle:0});assert(room.interact());room.update(.05);assert(!door.open);
-for(let i=0;i<12;i++)room.update(.05);assert(door.open);assert(canOccupy(room.map,door.x,door.y));
+for(let i=0;i<20;i++)room.update(.05);assert(door.open);assert(canOccupy(room.map,door.x,door.y,.19,room.doors));
 const chest=room.chests[0];Object.assign(room.p,{x:chest.x-1,y:chest.y,angle:0});room.hp=20;const gold=room.gold;assert(room.interact());assert(chest.opened);assert(room.gold>gold);assert(room.hp>20);assert(!room.interact());
 const {game:guard,e:foe}=duel();advance(guard,'player');keys.add('KeyQ');guard.update(.05);keys.clear();assert(guard.guard);assert.equal(guard.encounter.phase,'guardResult');advance(guard,'enemyResult');assert.equal(guard.enemyRoll.roll.armor,17);assert(!guard.enemyRoll.roll.hit);advance(guard,'player');keys.add('Space');guard.update(.05);keys.clear();advance(guard,'playerResult');assert.equal(guard.playerRoll.roll.bonus,5);
 const {game:retreat,e:attacker}=duel();advance(retreat,'player');keys.add('ArrowDown');retreat.update(.05);keys.clear();assert.equal(retreat.encounter.phase,'retreatResult');for(let i=0;i<24;i++)retreat.update(.05);assert.equal(retreat.encounter,null);assert.equal(retreat.hp,retreat.maxHp);assert(!retreat.enemyRoll);
 const {game:blocked,e:obstacle}=duel();advance(blocked,'player');Object.assign(blocked.p,{x:1.25,y:2.5,angle:0});Object.assign(obstacle,{x:2.15,y:2.5});keys.add('ArrowDown');blocked.update(.05);keys.clear();assert.equal(blocked.encounter.phase,'player');assert.equal(blocked.p.x,1.25);
 const {game:death}=duel(()=>.95);advance(death,'player');death.hp=1;keys.add('Space');death.update(.05);keys.clear();advance(death,'enemyResult');for(let i=0;i<25;i++)death.update(.05);assert(death.over);
 console.log('Physical one-cell doors, one-time chests, guard bonus, blocked/unblocked retreat, encounter defeat verified.');
+
+// Door geometry stays in the world after opening. Center rays pass through the
+// open doorway, while the angled slab/jambs retain both occlusion and collision.
+for(let floor=0;floor<2;floor++)for(let index=0;index<chapters[0].floors[floor].doors.length;index++)for(const direction of [-1,1]){
+ const g=new DungeonDepths(api);g.enterFloor(floor);g.enemies=[];const d=g.doors[index],nx=d.axis==='x'?1:0,ny=d.axis==='y'?1:0;
+ Object.assign(g.p,{x:d.x-direction*nx,y:d.y-direction*ny,angle:Math.atan2(direction*ny,direction*nx)});
+ const end={x:d.x+direction*nx,y:d.y+direction*ny};assert(!lineOfSight(g.map,g.p,end,g.doors));assert(g.interact());assert.equal(d.swing,direction);
+ const before=doorSegments(d).find(s=>s.kind==='panel');for(let i=0;i<8;i++)g.update(.05);const during=doorSegments(d).find(s=>s.kind==='panel');assert.notDeepEqual(during.b,before.b);assert.deepEqual(during.a,before.a);
+ for(let i=0;i<15;i++)g.update(.05);assert(d.open);const after=doorSegments(d).find(s=>s.kind==='panel');assert.deepEqual(after.a,before.a);assert.notDeepEqual(after.b,before.b);
+ assert(lineOfSight(g.map,g.p,end,g.doors));assert(doorHits(g.doors,g.p.x,g.p.y,direction*nx,direction*ny).some(h=>h.kind==='lintel'));
+ const mid={x:(after.a.x+after.b.x)/2,y:(after.a.y+after.b.y)/2};assert(!canOccupy(g.map,mid.x,mid.y,.19,g.doors),'Open leaf is solid');
+ for(let i=0;i<25;i++)moveBody(g.map,g.p,direction*nx*.08,direction*ny*.08,.19,g.doors);assert(gap(g.p,end)<.15,'Pass through either direction on every door');
+}
+const openMap=Array.from({length:7},(_,y)=>Array.from({length:7},(_,x)=>x===0||y===0||x===6||y===6?1:0));
+const watcher={x:3.5,y:3.5,angle:0};
+assert(enemyCanSee(openMap,watcher,{x:5.5,y:3.5}));assert(!enemyCanSee(openMap,watcher,{x:1.5,y:3.5}));assert(!enemyCanSee(openMap,watcher,{x:3.5,y:5.5}));assert(enemyCanSee(openMap,watcher,{x:3.1,y:3.5}));openMap[3][4]=1;assert(!enemyCanSee(openMap,watcher,{x:5.5,y:3.5}));
+const sneakRng=[.1,.8,.5,.5,.7,.5];const sneak=new DungeonDepths(api,()=>sneakRng.shift()??.75),sentry=sneak.enemies[0];
+Object.assign(sentry,{x:sneak.p.x+1.3,y:sneak.p.y,angle:0,hp:100,maxHp:100});sneak.enemies=[sentry];sneak.update(.05);assert(!sentry.awake);assert.equal(sneak.sneakTarget(),sentry);assert(!sneak.encounter);
+keys.add('Space');sneak.update(.05);keys.clear();assert.equal(sneak.encounter.phase,'sneakRoll');assert.equal(sneak.playerRoll,null);
+advance(sneak,'sneakResult');assert.deepEqual(sneak.playerRoll.roll.attackDice,[3,17]);assert.equal(sneak.playerRoll.roll.roll,17);assert.deepEqual(sneak.playerRoll.roll.extraDice,[4]);assert(sentry.awake);assert(!sneak.enemyRoll);advance(sneak,'initiativeResult');assert(sneak.encounter.initiative);
+const face=new DungeonDepths(api,()=>.65),facing=face.enemies[0];Object.assign(facing,{x:face.p.x+1.3,y:face.p.y,angle:Math.PI});face.enemies=[facing];keys.add('Space');face.update(.05);keys.clear();assert.equal(face.encounter.phase,'initiative');assert(!face.playerRoll);
+const aware=new DungeonDepths(api,()=>.65),alert=aware.enemies[0];Object.assign(alert,{x:aware.p.x+1.3,y:aware.p.y,angle:0,awake:true});aware.enemies=[alert];assert(!aware.sneakTarget());
+const critSneak=attackRoll(()=>.999,3,99,8,3,true);assert.deepEqual(critSneak.attackDice,[20,20]);assert.deepEqual(critSneak.extraDice,[6,6]);assert.equal(critSneak.damage,31);
+console.log('Swing geometry, retained door and lintel, both approach directions, physical collision, vision cone, close awareness, surprise advantage, extra d6 and normal initiative verified.');
