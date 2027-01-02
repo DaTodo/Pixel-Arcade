@@ -164,12 +164,13 @@ export function drawMarsh(g,t,rise,ducks){
 }
 export function drawMarshArt(g,w,h){
     g.save();g.scale(w/W,h/H);
-    drawMarsh(g,.6,.85,[
-        {type:'flight',x:215,y:77,direction:1,phase:0,female:false},
-        {type:'flight',x:269,y:103,direction:1,phase:2,female:true},
-        {type:'flight',x:331,y:65,direction:1,phase:4,female:false},
-        {type:'swim',x:378,y:232,direction:-1,phase:2,female:false},
-        {type:'swim',x:470,y:262,direction:1,phase:3,female:true}
+    // The ready screen and game card depict the same resting flock as a new round.
+    drawMarsh(g,.6,0,[
+        {type:'swim',x:95,y:192,direction:1,phase:0,female:false},
+        {type:'swim',x:207,y:207,direction:-1,phase:2,female:true},
+        {type:'swim',x:320,y:190,direction:1,phase:4,female:false},
+        {type:'swim',x:433,y:209,direction:-1,phase:2,female:false},
+        {type:'swim',x:545,y:193,direction:1,phase:3,female:true}
     ]);g.restore();
 }
 
@@ -195,12 +196,12 @@ export function drawHuntingHUD(g,game){
     g.moveTo(x-19,y);g.lineTo(x-12,y);g.moveTo(x+12,y);g.lineTo(x+19,y);
     g.moveTo(x,y-19);g.lineTo(x,y-12);g.moveTo(x,y+12);g.lineTo(x,y+19);g.stroke();
     ellipse(g,x,y,1.5,1.5,'#f9f5dc');
-    for(const p of game.particles){g.globalAlpha=Math.min(1,p.life*2);g.font='bold 14px system-ui';g.textAlign='center';g.fillStyle='#fff3bd';g.fillText('+'+p.points,p.x,p.y-(1-p.life)*24)}
+    for(const p of game.particles){g.globalAlpha=Math.min(1,p.life*2);g.font='bold 14px system-ui';g.textAlign='center';g.fillStyle='#fff3bd';g.fillText('+1',p.x,p.y-(1-p.life)*24)}
     g.restore();
     // Compact overlay; the surrounding arcade HUD also displays these values.
     g.fillStyle='#0d211bd9';g.fillRect(8,8,135,43);g.fillRect(W-146,8,138,43);
     g.font='bold 12px system-ui';g.fillStyle='#e7f0d6';g.textAlign='left';g.fillText('ROUND '+game.round,16,23);
-    g.fillText(game.hits+' HIT · '+(game.target-game.hits-game.escaped)+' LEFT',16,40);g.textAlign='right';g.fillText(game.score+' PTS',W-16,23);
+    g.fillText(game.hits+' HIT · '+(game.target-game.hits-game.escaped)+' LEFT',16,40);g.textAlign='right';g.fillText(game.score+' DUCKS',W-16,23);
     g.fillText(game.reload?'RELOADING…':game.ammo+'/'+MARSH.magazine+' AMMO',W-16,40);
     if(game.reload){g.fillStyle='#c0da7b';g.fillRect(W-138,46,122*(1-game.reload/MARSH.reloadSeconds),3)}
     if(game.phase==='waiting'||game.noticeTime>0){g.fillStyle='#12271ebd';g.fillRect(138,H-37,364,29);g.textAlign='center';g.font='bold 12px system-ui';g.fillStyle='#f3efd8';g.fillText(game.phase==='waiting'?(game.needsRelease?'Release the joystick / keys to crouch':'FLOCK READY · Rise when you are ready'):game.notice,W/2,H-18)}

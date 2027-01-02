@@ -30,8 +30,10 @@ let cloud=null,cloudRun=null,scoreTab='personal',authMode='login',recovery=false
 let records={};
 try{records=JSON.parse(localStorage.getItem('pixel-arcade-scores')||'{}')||{};sound=localStorage.getItem('pixel-arcade-sound')==='true'}catch{}
 function save(){try{localStorage.setItem('pixel-arcade-scores',JSON.stringify(records));localStorage.setItem('pixel-arcade-sound',sound)}catch{}}
-function best(id){return Math.max(0,Number(records[id])||0)}
-function record(score){if(active&&score>best(active.id)){records[active.id]=score;save()}if(active)$('best').textContent='BEST '+best(active.id)}
+// Marsh Hunter now counts ducks, so keep legacy point totals separate.
+function scoreKey(id){return id==='marsh'?'marsh-ducks-v1':id}
+function best(id){return Math.max(0,Number(records[scoreKey(id)])||0)}
+function record(score){if(active&&score>best(active.id)){records[scoreKey(active.id)]=score;save()}if(active)$('best').textContent='BEST '+best(active.id)}
 // Short legacy arcade sound effects, used by the original Canvas games.
 function tone(kind){if(!sound||!audio||audio.state!=='running')return;try{const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;o.type='square';o.frequency.setValueAtTime(kind==='shoot'?340:kind==='hit'?100:620,t);o.frequency.exponentialRampToValueAtTime(kind==='pop'?250:kind==='hit'?55:200,t+.07);g.gain.setValueAtTime(.025,t);g.gain.exponentialRampToValueAtTime(.001,t+.08);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.085)}catch{}}
 // Dungeon Depths uses a looped ambience track; BellAudio separately handles 3D horror.

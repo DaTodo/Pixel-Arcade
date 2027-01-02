@@ -5,46 +5,46 @@ const between=(rng,[a,b])=>a+rng()*(b-a);
 // ===== DUCK FACTORY =====
 // Difficulty climbs smoothly without eventually making targets unplayable.
 export function roundSpeed(round){return 1+(MARSH.maxSpeedMultiplier-1)*(1-Math.exp(-MARSH.speedGrowth*(round-1)))}
-export function createDuck(type,rng=Math.random,initial=true,round=1){
-    const flying=type==='flight',direction=rng()<.5?-1:1;
-    return {type,direction,x:initial?between(rng,[45,MARSH.width-45]):direction===1?-50:MARSH.width+50,
-        y:between(rng,flying?MARSH.flightHeight:MARSH.swimHeight),
-        speed:between(rng,flying?MARSH.flightSpeed:MARSH.swimSpeed)*(flying?roundSpeed(round):1),
-        phase:rng()*Math.PI*2,female:rng()<.45,decision:3+rng()*7,alert:0,hitTime:0};
+// All actual game ducks are created swimming; only flushFlock can launch them.
+export function createDuck(x,rng=Math.random){
+    return {type:'swim',direction:rng()<.5?-1:1,x,homeX:x,
+        y:between(rng,MARSH.swimHeight),speed:between(rng,MARSH.swimSpeed),
+        phase:rng()*Math.PI*2,female:rng()<.45,hitTime:0};
 }
 export class MarshHunter{
     constructor(api,rng=Math.random){
         this.api=api;this.rng=rng;this.keys=api.keys;this.score=0;this.hp=1;this.over=false;this.elapsed=0;
         this.p={x:320,y:155,rise:0};this.stick={x:0,y:0,held:false};this.mouseStand=0;this.fireHeld=false;
-        this.round=1;this.totalHits=0;this.shots=0;this.streak=0;this.ammo=MARSH.magazine;
+        this.round=1;this.totalHits=0;this.shots=0;this.ammo=MARSH.magazine;
         this.reload=0;this.cooldown=0;this.flash=0;this.recoil=0;this.pending=0;this.notice='Hold to stand. Aim and fire.';this.noticeTime=3;
         this.ducks=[];this.transition=0;this.particles=[];this.beginRound();
     }
     beginRound(){
         // Each wave is one finite flock. No targets respawn mid-round.
         this.hits=0;this.escaped=0;this.target=MARSH.flockSize;this.phase='waiting';
-        this.ammo=MARSH.magazine;this.reload=0;this.cooldown=0;this.transition=0;this.pending=0;this.streak=0;
+        this.ammo=MARSH.magazine;this.reload=0;this.cooldown=0;this.transition=0;this.pending=0;
         this.p.rise=0;this.mouseStand=0;this.needsRelease=this.stick.held||this.keyboardAim().held;
         this.ducks=Array.from({length:this.target},(_,i)=>{
-            const d=createDuck('swim',this.rng,true,this.round);
-            // Space the flock across the pond so all five are visible.
-            d.x=100+i*110+between(this.rng,[-18,18]);
-            d.y=between(this.rng,[191,242]);return d;
+            // Five separated lanes keep the entire flock visible above foreground grass.
+            const homeX=95+i*(MARSH.width-190)/Math.max(1,this.target-1);
+            return createDuck(homeX+between(this.rng,[-7,7]),this.rng);
         });
         this.say(this.needsRelease?'Release to crouch, then rise':'Flock on the pond · rise when ready',3);
         this.api.marshEvent?.('round');
     }
     flushFlock(){
         this.phase='flight';
-        for(const d of this.ducks){
+        for(const [i,d] of this.ducks.entries()){
             if(d.type!=='swim')continue;
-            d.type='takeoff';
-            // Each duck heads out toward either side of the scene.
-            d.direction=d.x< MARSH.width/2?-1:1;
-            d.goalY=between(this.rng,MARSH.flightHeight);
-            d.speed=between(this.rng,MARSH.flightSpeed)*roundSpeed(this.round);
+            // Fan outward: shallow left/right, steep diagonals, and one upward.
+            // Each velocity vector is unique and persists until the duck leaves view.
+            const base=this.target===MARSH.scatterAngles.length?MARSH.scatterAngles[i]:this.target===1?0:-74+148*i/(this.target-1);
+            const angle=(base+between(this.rng,[-MARSH.flightAngleJitter,MARSH.flightAngleJitter]))*Math.PI/180;
+            d.type='takeoff';d.speed=between(this.rng,MARSH.flightSpeed)*roundSpeed(this.round);
+            d.vx=Math.sin(angle)*d.speed;d.vy=-Math.cos(angle)*d.speed;
+            d.direction=d.vx<0?-1:1;d.airTime=0;
         }
-        this.say('FLUSH! · Hit at least one duck',1.4);this.api.marshEvent?.('flush');
+        this.say('FLUSH! · Hit as many as you can',1.4);this.api.marshEvent?.('flush');
     }
     say(message,seconds=1.3){this.notice=message;this.noticeTime=seconds}
     // ===== INPUT =====
@@ -78,18 +78,18 @@ export class MarshHunter{
         this.api.marshEvent?.('shot');
         let chosen=null,best=Infinity;
         for(const d of this.ducks){
-            if(d.type==='hit'||d.type==='escaped')continue;
+            if(d.type!=='takeoff'&&d.type!=='flight')continue;
             const q=duckPose(d,this.elapsed),distance=Math.hypot(this.p.x-q.x,this.p.y-q.y);
             // A forgiving arcade radius scales with duck size, not real weapon physics.
             if(distance<19*q.scale+6&&distance<best){chosen=d;best=distance}
         }
         if(chosen){
-            const q=duckPose(chosen,this.elapsed);this.hits++;this.totalHits++;this.streak++;
-            const points=(q.flying?MARSH.flightPoints:MARSH.swimPoints)+Math.min(5,this.streak-1)*10;
-            this.score+=points;chosen.type='hit';chosen.hitTime=.65;chosen.hitX=q.x;chosen.hitY=q.y;
-            this.particles.push({x:q.x,y:q.y,life:.75,points});
-            this.say('+'+points+(this.streak>1?' · '+this.streak+' STREAK':''));this.api.marshEvent?.('hit');
-        }else{this.streak=0;this.say('Miss — try again',.8)}
+            const q=duckPose(chosen,this.elapsed);this.hits++;this.totalHits++;
+            // Score is a simple count, not arcade points or bonus multipliers.
+            this.score=this.totalHits;chosen.type='hit';chosen.hitTime=.65;chosen.hitX=q.x;chosen.hitY=q.y;
+            this.particles.push({x:q.x,y:q.y,life:.75});
+            this.say('+1 DUCK · '+this.hits+'/'+this.target);this.api.marshEvent?.('hit');
+        }else{this.say('Miss — try again',.8)}
         // Resolve only after all five ducks are hit or have flown away.
         if(this.hits+this.escaped>=this.target)this.finishRound();
         else if(!this.ammo)this.startReload();
@@ -99,20 +99,20 @@ export class MarshHunter{
     updateDuck(d,dt){
         if(d.type==='hit'){d.hitTime=Math.max(0,d.hitTime-dt);return}
         if(d.type==='escaped')return;
-        d.x+=d.direction*d.speed*dt;
         if(d.type==='swim'){
-            // Wait indefinitely in cover: birds drift but never leave the pond.
-            if(d.x<60||d.x>MARSH.width-60){
-                d.x=clamp(d.x,60,MARSH.width-60);d.direction*=-1;
-            }
+            // Rest on the pond forever, without wandering into another bird's lane.
+            d.x+=d.direction*d.speed*dt;
+            const lo=d.homeX-MARSH.pondDrift,hi=d.homeX+MARSH.pondDrift;
+            if(d.x<lo||d.x>hi){d.x=clamp(d.x,lo,hi);d.direction*=-1}
             return;
         }
-        if(d.type==='takeoff'){
-            d.y=Math.max(d.goalY,d.y-dt*105*roundSpeed(this.round));
-            if(d.y<=d.goalY)d.type='flight';
-        }
-        // Flew out of view? Gone for this round, never wrap or respawn.
-        if(d.x>MARSH.width+MARSH.escapeMargin||d.x< -MARSH.escapeMargin){
+        // Distinct two-dimensional trajectories: birds can exit the sky or either side.
+        d.x+=d.vx*dt;d.y+=d.vy*dt;
+        if(d.type==='takeoff'){d.airTime+=dt;if(d.airTime>.4)d.type='flight'}
+        const p=duckPose(d,this.elapsed);
+        // Wait for the entire visible silhouette to leave the screen.
+        const margin=MARSH.escapeMargin*p.scale;
+        if(p.x>MARSH.width+margin||p.x< -margin||p.y< -margin){
             d.type='escaped';this.escaped++;
         }
     }
@@ -121,8 +121,7 @@ export class MarshHunter{
         if(this.transition||this.over)return;
         this.phase='result';this.transition=MARSH.roundPause;this.pending=0;this.reload=0;
         const perfect=this.hits===this.target;
-        if(perfect)this.score+=MARSH.perfectBonus;
-        this.say(this.hits===0?'NO DUCKS HIT · HUNT OVER':perfect?'PERFECT FLOCK · +'+MARSH.perfectBonus+' BONUS':this.hits+'/'+this.target+' HIT · NEXT FLOCK',MARSH.roundPause);
+        this.say(this.hits===0?'NO DUCKS HIT · HUNT OVER':perfect?'PERFECT FLOCK · '+this.hits+'/'+this.target+' HIT':this.hits+'/'+this.target+' HIT · NEXT FLOCK',MARSH.roundPause);
         this.api.marshEvent?.('round');
     }
     finish(){
