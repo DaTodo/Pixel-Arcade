@@ -5,6 +5,21 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/studio", "/studio/*", "/studio-projects.js", "/level-editor", "/level-editor/*", "/asset-gallery", "/asset-gallery/*", "!/level-editor/editor-core.js"]
-  }
+    "run_worker_first": [
+      "/studio",
+      "/studio/*",
+      "/studio-projects.js",
+      "/level-editor",
+      "/level-editor/*",
+      "/asset-gallery",
+      "/asset-gallery/*",
+      "!/level-editor/editor-core.js"
+    ]
+  },
+  "r2_buckets": [
+    {
+      "binding": "STUDIO_ASSETS",
+      "bucket_name": "retroplayforge-studio"
+    }
+  ]
 }
