@@ -16,5 +16,5 @@ export function buildStudioExtras(T,parent,f,models,unit,ground=()=>0,{onFallbac
   const fallback=onFallback?.(node,d);
   models.create(d.pack,d.model,f.assetLibrary).then(root=>{if(disposed)return;const fit=fitDecoration(T,root,d.scale*unit);if(fallback)node.remove(fallback);node.add(fit);onReady?.(node,d)}).catch(()=>{});
  }
- return {group,update(t){for(const {light,settings,index} of lights)light.intensity=lightStrengthAt(settings,t,index)*unit*unit/6},dispose(){disposed=true;group.removeFromParent();group.clear()}};
+ return {group,update(t,states){for(const {light,settings,index} of lights)light.intensity=states?.get(settings.cell.join(','))===false?0:lightStrengthAt(settings,t,index)*unit*unit/6},dispose(){disposed=true;group.removeFromParent();group.clear()}};
 }

@@ -195,3 +195,68 @@ Example floor JSON fields:
 ```
 
 The example assumes clear map cells and an existing door at [5,4]. Substitute condition "key" for After the Bell. Older maps work without these optional fields. Validate the project, then use **Playtest floor** to check accessibility, objective order and gameplay. The format validator does not solve the entire level or guarantee reachability. Export the campaign and enemy JSON to publish through GitHub; local drafts never automatically replace production maps.
+
+## Private Game Studio — phases 4–8 (first release)
+
+### Access
+Sign into the existing RetroPlayForge administrator account, then choose **Game Studio**
+on the account page, or open `/studio/` directly. The Cloudflare Worker validates the
+**existing** server-side administrator/session RPC before serving the editor, asset gallery
+or project-manager script. It denies unauthorized requests even when an owner tool URL
+is known. The public game engine, published maps and shared game assets remain public.
+No service-role credentials or new database permissions are needed. Owner access uses
+a short-lived secure HTTP-only cookie and checks the live admin role for protected requests.
+Use **Lock Studio** when finished, and sign out of the arcade on a shared computer.
+Local browser storage is not encrypted: avoid using shared browser profiles and export backups.
+
+### Create and manage independent projects
+Select Dungeon Depths (RPG) or After the Bell (school horror) while in the official draft,
+then choose **New blank project** or **Copy current project**. Named projects are separate
+from the official drafts and are saved in IndexedDB in the current browser. Open, rename,
+delete, import or export projects independently. A complete project import creates a new
+named project. Add chapters with **+ Chapter** and dungeon floors with **+ Floor**.
+Playtest the current floor or prepare a release and privately play the selected chapter
+(all its dungeon floors, or one school floor). Existing official campaigns are not overwritten.
+
+### Visual scripting
+Place an event trigger and edit its ordered visual cards. Set activation, condition, and up to
+12 actions. Move actions up/down, remove actions and append additional actions. Supported actions:
+- Display a message.
+- Unlock and open a door (optionally lock it at start).
+- Play a project-imported sound.
+- Enable or disable point lights at a target cell.
+- Complete a custom objective; optionally require it to exit a floor.
+- Activate a dormant enemy (Dungeon Depths only).
+
+For example, place a dormant enemy, place a trigger, add an unlock-door action, then an
+activate-enemy action targeting that enemy cell and a complete-objective action.
+Conditions can use the existing engine's quest flags or the custom objective flag.
+Runtime state resets on republication/playtest/re-entry; events never award official score.
+There is no arbitrary JavaScript execution or general node-graph scripting.
+
+### Character animation and terrain
+Select an enemy to change animation speed/style without changing gameplay stats.
+Supported built-in articulated rigs can preview idle, walk, run, search and attack/catch.
+Imported static GLBs remain static; full skeletal animation import is not supported.
+Square and round brushes support radius 0–4 cells. For Dungeon Depths choose
+**Environment → Open-air terrain**, paint stairs/raised platforms, rubble, water,
+and place outdoor models. This is grid-based stepped terrain, not smooth mesh sculpting.
+School levels retain the one-monitor interior engine.
+
+### Prefabs and release
+Select a decoration, point light or chest, save it to the prefab shelf, then place the
+same configured object from the shelf in another project. The shelf includes referenced
+imported model data where needed; format and collision rules still apply.
+**Prepare release** makes a validated snapshot for private chapter playtest or export to
+JSON. Exporting does not deploy or expose your game. Publishing to the public arcade
+requires an intentional GitHub integration/review and deployment; Studio has no Github
+write credential and no public user-creation/share-link platform.
+
+### Code guide
+- `dist/studio-projects.js`: local project/prefab persistence, release validation.
+- `dist/studio-data.js`: shared JSON schema, events and settings.
+- `dist/studio-runtime.js`: event execution and collision state.
+- `dist/level-editor/editor.js`: workspace, project manager, action chain, terrain and inspector.
+- `dist/assets/3d/studio-animation.js`: per-character animation overrides.
+- `src/studio-access.js`, `src/worker.js`, `wrangler.jsonc`: server-side owner access.
+- `tests/studio-phase8.mjs`, `tests/studio-access.mjs`: feature and authorization tests.

@@ -1,3 +1,4 @@
+import {eventActions} from '../studio-runtime.js';
 import {MAX_DECOR,MAX_LIGHTS,MAX_TRIGGERS} from '../studio-data.js';
 // Pure level-editing operations. The games' own compilers validate the result.
 import {compileDungeonData} from '../dungeon-schema.js';
@@ -23,7 +24,7 @@ export function blankFloor(game,w=15,h=13){
 }
 export function paint(f,game,cell,tile){
  const [x,y]=cell; if(!GAME[game].tiles.includes(tile)||x<=0||y<=0||y>=f.map.length-1||x>=f.map[0].length-1)return false;
- const old=f.map[y][x];const door=f.doors.some(c=>equal(c,cell));if(door&&tile!=='D'&&(f.triggers||[]).some(e=>e.action==='open-door'&&equal(e.target,cell)))return false;if(old===(tile==='D'?'.':tile)&&door===(tile==='D'))return false;
+ const old=f.map[y][x];const door=f.doors.some(c=>equal(c,cell));if(door&&tile!=='D'&&(f.triggers||[]).some(e=>eventActions(e).some(a=>a.action==='open-door'&&equal(a.target,cell))))return false;if(old===(tile==='D'?'.':tile)&&door===(tile==='D'))return false;
  f.map[y]=f.map[y].slice(0,x)+(tile==='D'?'.':tile)+f.map[y].slice(x+1);
  if(tile==='D'){if(!door)f.doors.push(cell)}else f.doors=f.doors.filter(c=>!equal(c,cell));
  return true;
@@ -47,8 +48,8 @@ export function place(f,game,tool,cell,type){
  const item={cell,...(group==='chests'?{gold:25,heal:10,loot:'field-armor'}:{type}),...(group==='enemies'?{angle:0,patrol:[]}:{}),...(group==='items'&&game==='bell'?{alternates:[]}:{}),...(group==='props'&&type==='sign'?{text:'ROOM'}:{})};
  f[group].push(item);return {group,index:f[group].length-1};
 }
-export function moveDoor(f,index,cell){const old=f.doors[index];f.doors[index]=cell;for(const event of f.triggers||[])if(event.action==='open-door'&&equal(event.target,old))event.target=[...cell]}
-export function remove(f,s){if(!s||['spawn','exit'].includes(s.group))return false;if(s.group==='doors'&&(f.triggers||[]).some(e=>e.action==='open-door'&&equal(e.target,f.doors[s.index])))throw Error('Change the trigger target before deleting this door.');f[s.group].splice(s.index,1);return true}
+export function moveDoor(f,index,cell){const old=f.doors[index];f.doors[index]=cell;for(const event of f.triggers||[])for(const a of eventActions(event))if(a.action==='open-door'&&equal(a.target,old))a.target=[...cell]}
+export function remove(f,s){if(!s||['spawn','exit'].includes(s.group))return false;if(s.group==='doors'&&(f.triggers||[]).some(e=>eventActions(e).some(a=>a.action==='open-door'&&equal(a.target,f.doors[s.index]))))throw Error('Change the trigger target before deleting this door.');f[s.group].splice(s.index,1);return true}
 export function duplicateObject(f,s,cell){
  if(!['decorations','lights','triggers','chests'].includes(s?.group))throw Error('This object cannot be duplicated.');
  if(!'.123RW'.includes(f.map[cell[1]]?.[cell[0]]||'?')||f.doors.some(c=>equal(c,cell)))throw Error('Choose a clear floor cell.');
@@ -71,3 +72,19 @@ export function previewProject(p,c,f){
 export const storageKey=game=>'rpf-level-draft-v1:'+game;
 export const playtestKey='rpf-level-playtest-v1';
 export function readPlaytest(game,storage){const data=JSON.parse(storage.getItem(playtestKey)||'null');if(!data||data.game!==game)throw Error('No matching editor playtest. Return to the level editor and start again.');return compileProject(data)}
+
+export function brush(f,game,cell,tile,radius=0,shape='square'){
+ let changed=false;for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++){
+  if(shape==='circle'&&dx*dx+dy*dy>radius*radius)continue;
+  changed=paint(f,game,[cell[0]+dx,cell[1]+dy],tile)||changed;
+ }return changed;
+}
+export function applyPrefab(project,f,prefab,cell){
+ if(!['decorations','lights','chests'].includes(prefab.group)||prefab.group==='chests'&&project.game!=='depths')throw Error('Prefab is not compatible with this engine.');
+ if(!'.123RW'.includes(f.map[cell[1]]?.[cell[0]]||'?')||f.doors.some(c=>equal(c,cell)))throw Error('Choose a clear cell.');
+ const group=prefab.group,limit={decorations:MAX_DECOR,lights:MAX_LIGHTS,chests:100}[group];
+ f[group]??=[];if(f[group].length>=limit)throw Error('Object limit reached.');
+ for(const [id,asset] of Object.entries(prefab.assets||{})){project.campaign.assetLibrary??={};const current=project.campaign.assetLibrary[id];if(current&&JSON.stringify(current)!==JSON.stringify(asset))throw Error('Prefab asset ID conflict');project.campaign.assetLibrary[id]=clone(asset)}
+ f[group].push({...clone(prefab.object),cell:[...cell]});
+ compileProject(project);return {group,index:f[group].length-1};
+}

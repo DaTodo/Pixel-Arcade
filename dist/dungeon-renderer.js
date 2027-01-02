@@ -1,3 +1,4 @@
+import {studioPose} from './assets/3d/studio-animation.js';
 import {buildStudioExtras} from './studio-extras.js';
 import {surfaceId} from './level-assets.js';
 import {MaterialLibrary} from './assets/3d/material-library.js';
@@ -53,7 +54,7 @@ export class DungeonWorld{
   this.sphere=new T.SphereGeometry(1,12,8);this.geometries.push(this.sphere);
   this.cylinder=new T.CylinderGeometry(1,1,1,9);this.geometries.push(this.cylinder);
   this.stone=this.mat(0xb2a79a,{texture:'stone'});this.floorMat=this.mat(0xb4abab,{texture:'floor'});this.ceiling=this.mat(0x5e5d60,{texture:'stone'});this.wood=this.mat(0xd1b49b,{texture:'wood'});this.rubble=this.mat(0x6e6b64);this.water=this.mat(0x385b62,{roughness:.3,metalness:.2});this.iron=this.mat(0x37363a,{roughness:.48,metalness:.65});this.gold=this.mat(0xc89951,{roughness:.3,metalness:.65});this.pale=this.mat(0xcfd5d2);this.red=this.mat(0xc34658,{emissive:0x3a0e0c});this.green=this.mat(0x4cca9b,{emissive:0x2d8360,emissiveIntensity:.65});this.fire=this.mat(0xffb442,{emissive:0xff7020,emissiveIntensity:1.7});this.orb=this.mat(0x96d9ff,{emissive:0x57a9ff,emissiveIntensity:1.5});this.dark=this.mat(0x262b32);
-  this.scene.add(new T.HemisphereLight(0x9da7b6,0x4b3e31,.12));
+  this.skyLight=new T.HemisphereLight(0x9da7b6,0x4b3e31,.12);this.scene.add(this.skyLight);this.grass=this.mat(0x65794a);
   this.light=new T.PointLight(0xffc56f,35,game.light.radius*U,2);this.scene.add(this.light);
   this.light.castShadow=true;this.light.shadow.mapSize.set(512,512);this.light.shadow.bias=-.001;this.light.shadow.normalBias=.019;this.light.shadow.camera.near=.15;
   this.held=new T.Group();this.camera.add(this.held);this.buildHeld(game);
@@ -101,20 +102,21 @@ export class DungeonWorld{
   this.epoch++;this.studioExtras?.dispose();this.studioExtras=null;this.floorMap=game.map;this.assetLibrary=game.floor?.assetLibrary;this.surfaceLibrary?.dispose();this.surfaceLibrary=null;
   const surf=(key,x,y,fallback)=>{const id=surfaceId(game.floor,key,x,y);if(!id)return fallback;this.surfaceLibrary??=new MaterialLibrary(this.T,4,this.assetLibrary);return this.surfaceLibrary.material(id)};
   if(this.level)this.scene.remove(this.level);this.level=new this.T.Group();this.scene.add(this.level);this.objects.clear();this.enemies.clear();this.doors=[];this.pending=[];this.batches.clear();
+  const outdoor=game.floor.environment==='outdoor';this.scene.background.set(outdoor?0x314957:0x050508);this.scene.fog.color.copy(this.scene.background);this.skyLight.intensity=outdoor?.75:.12;
   const map=game.map,open=(x,y)=>walkableTile(map[y]?.[x])||[2,10].includes(map[y]?.[x]);
   // Draw solid wall cells only when adjacent to reachable space. Floor risers
   // follow groundHeight() and barricades follow surfaceHeight().
   for(let y=0;y<map.length;y++)for(let x=0;x<map[y].length;x++){
    const tile=map[y][x],X=(x+.5)*U,Z=(y+.5)*U,e=groundHeight(map,x+.5,y+.5)*U;
    if(open(x,y)){
-    this.batch(surf('floor',x,y,this.floorMat),X,e-.075,Z,U,.15,U,false);this.batch(surf('ceiling',x,y,this.ceiling),X,U+.075,Z,U,.15,U,false);
+    this.batch(surf('floor',x,y,outdoor?this.grass:this.floorMat),X,e-.075,Z,U,.15,U,false);if(!outdoor)this.batch(surf('ceiling',x,y,this.ceiling),X,U+.075,Z,U,.15,U,false);
     if(e>0)this.batch(surf('wall',x,y,this.stone),X,e/2-.035,Z,U,e+.07,U);
     if(tile===8)this.prop('stone-rubble',X,Z,.015,U*.78,U*.16,U*.76,this.rubble,true);
     if(tile===9)this.batch(this.water,X,.015,Z,U*.98,.03,U*.98,false);
     if(tile===10)this.prop('dungeon-crate',X,Z,0,U*.98,surfaceHeight(map,x+.5,y+.5)*U,U*.98,this.wood);
    }else if([3,4].includes(tile)){
     this.prop(tile===3?'stone-pillar':'dungeon-crate',X,Z,0,U,U,U,tile===3?this.stone:this.wood);
-    this.batch(surf('ceiling',x,y,this.ceiling),X,U+.075,Z,U,.15,U,false);
+    if(!outdoor)this.batch(surf('ceiling',x,y,this.ceiling),X,U+.075,Z,U,.15,U,false);
    }else if(tile===1&&[[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>open(x+dx,y+dy)))this.batch(surf('wall',x,y,this.stone),X,U*.5,Z,U,U,U);
   }
   this.flush();
@@ -173,7 +175,7 @@ export class DungeonWorld{
  }
  update(game){
   if(this.disposed)return false;if(game.map!==this.floorMap)this.loadFloor(game);
-  const p=game.p,t=game.t,dt=clamp(t-(this.lastTime??t),0,.1);this.lastTime=t;this.studioExtras?.update(t);
+  const p=game.p,t=game.t,dt=clamp(t-(this.lastTime??t),0,.1);this.lastTime=t;this.studioExtras?.update(t,game.map.studioLightStates);
   this.camera.position.set(p.x*U,((p.eyeHeight??.5)+(p.elevation??groundHeight(game.map,p.x,p.y)))*U,p.y*U);this.camera.rotation.set(0,-p.angle-Math.PI/2,0);
   const profile=game.light,flicker=lightFlicker(t,profile),radius=profile.radius*U;
   this.scene.fog.near=radius*.52;this.scene.fog.far=radius;this.light.distance=radius;this.light.color.set(profile.color);this.light.intensity=(profile===lightProfiles.orb?37:32)*flicker;
@@ -181,9 +183,10 @@ export class DungeonWorld{
   for(const {model,segments} of this.doors)for(const [index,s] of doorVisual(model).entries()){const m=segments[index];m.position.set(s.x,s.y,s.z);m.rotation.y=s.yaw}
   for(const [obj,entry] of this.objects){if(entry.item){entry.holder.visible=game.items.includes(obj)&&!obj.taken;entry.holder.rotation.y=t*.75+(obj.visual?.yaw||0)*Math.PI/180}else{entry.body.visible=!obj.opened;entry.opened.visible=!!obj.opened}}
   this.exitGate.visible=!game.unlocked();this.exitGlow.visible=game.unlocked();
+  for(const e of game.enemies)if(!this.enemies.has(e))this.makeEnemy(e);
   for(const [e,v] of this.enemies){const d=Math.hypot(e.x-p.x,e.y-p.y),visible=e.hp>0&&lightStrength(d,profile)>.015;v.holder.visible=visible;if(!visible)continue;
    let y=groundHeight(game.map,e.x,e.y)*U;v.holder.position.set(e.x*U,y+(e.visual?.lift||0)*U,e.y*U);v.holder.rotation.y=Math.PI/2-e.angle+(e.visual?.yaw||0)*Math.PI/180;
-   if(v.rig){const attack=e.windup>0||e.lunge>0,state=attack?'ATTACK':e.moving?(e.awake?'CHASE':'PATROL'):e.suspicion>.4?'SEARCH':'IDLE';const bob=poseMonster(v.rig,{time:t,distance:e.walkPhase||0,moving:e.moving,state,look:0},dt);v.holder.position.y+=bob*.35}
+   if(v.rig){const attack=e.windup>0||e.lunge>0,state=attack?'ATTACK':e.moving?(e.awake?'CHASE':'PATROL'):e.suspicion>.4?'SEARCH':'IDLE';const bob=poseMonster(v.rig,studioPose({time:t,distance:e.walkPhase||0,moving:e.moving,state,look:0},e.visual),dt);v.holder.position.y+=bob*.35}
    else if(e.moving)v.holder.position.y+=Math.abs(Math.sin((e.walkPhase||0)*7))*.035;
   }
   return true;

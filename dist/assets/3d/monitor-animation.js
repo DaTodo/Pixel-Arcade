@@ -10,11 +10,11 @@ export function monitorRig(root,legacy=null){
  return {root,head,arms,legs,spine:by('spine'),elbows:['leftElbow','rightElbow'].map(by),knees:['leftKnee','rightKnee'].map(by),ankles:['leftAnkle','rightAnkle'].map(by),motion:0,run:0,search:0,caught:0,bob:0};
 }
 function rot(node,axis,target,rate,dt){if(node)node.rotation[axis]=damp(node.rotation[axis],target,rate,dt)}
-export function poseMonitor(rig,{time=0,distance=0,moving=false,state='PATROL',look=0,caught=false,heading=null},delta=1/60){
+export function poseMonitor(rig,{time=0,distance=0,moving=false,state='PATROL',look=0,caught=false,heading=null,motionScale=1},delta=1/60){
  if(!rig)return 0;
  const dt=clamp(delta,0,.1),movingTo=moving?1:0,runTo=state==='CHASE'?1:0;
  rig.motion=damp(rig.motion,movingTo,9,dt);rig.run=damp(rig.run,runTo,6,dt);rig.search=damp(rig.search,state==='SEARCH'?1:0,5,dt);rig.caught=damp(rig.caught,caught?1:0,10,dt);
- const m=rig.motion,r=rig.run,c=rig.caught,phase=distance*7,step=Math.sin(phase),br=Math.sin(time*2.4)*.012;
+ const m=rig.motion*motionScale,r=rig.run*motionScale,c=rig.caught*motionScale,phase=distance*7,step=Math.sin(phase),br=Math.sin(time*2.4)*.012;
  rig.bob=damp(rig.bob,Math.abs(step)*m*(.032+.054*r),12,dt);
  // Ease into turns, then rotate shoulders/neck independently of the head.
  if(heading!==null)rig.root.rotation.y+=angleDelta(rig.root.rotation.y,heading)*(1-Math.exp(-15*dt));

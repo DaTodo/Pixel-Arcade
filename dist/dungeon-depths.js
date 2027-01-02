@@ -308,13 +308,15 @@ export class DungeonDepths {
   this.studio=new StudioRuntime(f,this.map,this.doors);
   this.chests=f.chests.map(o=>({...o,sprite:'chest',opened:false}));
   this.encounter=null;this.swing=0;this.guard=false;this.combatEffects=[];
-  this.enemies=f.enemies.map((e,index)=>({...e,...this.enemyStats[e.type],model:e.model||this.enemyStats[e.type].model,suspicion:0,investigate:null,searchSweep:0,patrolIndex:e.patrol.length>1?1:0,patrolWait:.8+index*.18,maxHp:this.enemyStats[e.type].hp,cool:0,pathTime:0,target:null,lastSeen:null,alertTime:0,awake:false,windup:0,lunge:0,hurt:0,walkPhase:0,moving:false}));
+  this.dormantEnemies=f.enemies.filter(e=>e.dormant);this.enemies=f.enemies.filter(e=>!e.dormant).map((e,index)=>this.createEnemy(e,index));
   this.items=f.items.map(i=>({...i,sprite:i.type}));this.exit={...f.exit};
   this.sigil=false;this.relic=false;this.wardenDefeated=false;
   this.lastExplored=null;this.explored=new Set();this.visible=new Set();this.seenMarkers=new Set();this.playerRoll=null;this.enemyRoll=null;
   this.torches=[];for(let y=1;y<this.map.length-1;y++)for(let x=1;x<this.map[0].length-1;x++)if(walkableTile(this.map[y][x])&&this.map[y-1][x]===1&&(x*7+y*11)%5===0)this.torches.push({x:x+.5,y:y+.16,sprite:'torch'});
   this.message=f.goal;this.cool=.35;this.explore();this.notifyCharacter();
  }
+ createEnemy(e,index=0){return ({...e,...this.enemyStats[e.type],model:e.model||this.enemyStats[e.type].model,suspicion:0,investigate:null,searchSweep:0,patrolIndex:e.patrol.length>1?1:0,patrolWait:.8+index*.18,maxHp:this.enemyStats[e.type].hp,cool:0,pathTime:0,target:null,lastSeen:null,alertTime:0,awake:false,windup:0,lunge:0,hurt:0,walkPhase:0,moving:false})}
+ spawnStudioEnemy(cell){const i=this.dormantEnemies.findIndex(e=>Math.floor(e.x)===cell[0]&&Math.floor(e.y)===cell[1]);if(i<0)return;const e=this.dormantEnemies.splice(i,1)[0];this.enemies.push(this.createEnemy(e,this.enemies.length))}
  characterSheet(){return {...describeCharacter(this.template,this.stats,this.level),...this.derived,weapon:itemInfo(this.inventory.equipped.weapon,this.template).name,inventory:this.inventory.sheet(),level:this.level,xp:this.xp,hp:this.hp,maxHp:this.maxHp,skillUses:this.skillUses}}
  notifyCharacter(){this.api.character?.(this.characterSheet())}
  // Recompute derived attributes when stats, level or equipment change.
@@ -650,7 +652,7 @@ export class DungeonDepths {
    case 'retreatResult':this.encounter=null;this.guard=false;break;
   }
  }
- unlocked(){return this.floor.required.every(flag=>this[flag]===true)}
+ unlocked(){return (!this.floor.requireStudioGoal||this.studio.goal)&&this.floor.required.every(flag=>this[flag]===true)}
  // Award experience and calculate level progression.
  awardXP(n){
   this.xp+=n;
@@ -672,7 +674,7 @@ export class DungeonDepths {
   else this.api.finish(this.score,{title:'The depths claimed you',description:this.template.name+' · Your expedition ended in '+this.floor.name+'. Level '+this.level+' · Gold '+this.gold+' · Score '+this.score});
  }
  // Studio events activate on entry (and may require an objective item).
- updateStudio(){if(this.over)return;this.studio?.update(this.p,this,{message:text=>{this.message=text},openDoor:d=>{if(!d.open&&!d.opening){d.swing=1;d.opening=true;this.api.levelFx?.('door',d)}}})}
+ updateStudio(){if(this.over)return;this.studio?.update(this.p,this,{message:text=>{this.message=text},openDoor:d=>{if(!d.open&&!d.opening){d.swing=1;d.opening=true;this.api.levelFx?.('door',d)}},playSound:(a,e)=>this.api.studioSound?.(a,e),spawnEnemy:cell=>this.spawnStudioEnemy(cell)})}
  // ===== GAMEPLAY TICK =====
  // Update timing, input, stealth, interactions, exploration or combat as appropriate.
  update(dt){

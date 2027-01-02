@@ -1,3 +1,5 @@
+import {eventActions} from '../studio-runtime.js';
+import {listProjects,getProject,saveProject,deleteProject,newProject as makeProject,checkProject,playableProject,listPrefabs,savePrefab,deletePrefab as removePrefab} from '../studio-projects.js';
 import {TRIGGER_CONDITIONS} from '../studio-data.js';
 import {StudioViewport} from './studio-viewport.js';
 import {AssetPreview} from './asset-preview.js';
@@ -6,11 +8,12 @@ import {MATERIALS} from '../assets/3d/material-library.js';
 import {SURFACES,EVENTS,MAX_EMBEDDED,MAX_ASSET_BYTES,validateAssetLibrary,materialId,dataBytes} from '../level-assets.js';
 import {LevelSound} from '../level-sound.js';
 import {decodePack} from '../assets/3d/model-library.js';
-import {GAME,TILE,PROPS,clone,floorAt,normalizeProject,blankFloor,paint,placements,getPlacement,place,remove,moveDoor,duplicateObject,resize,validate,previewProject,storageKey,playtestKey,compileProject} from './editor-core.js';
+import {GAME,TILE,PROPS,clone,floorAt,normalizeProject,blankFloor,paint,brush,applyPrefab,placements,getPlacement,place,remove,moveDoor,duplicateObject,resize,validate,previewProject,storageKey,playtestKey,compileProject} from './editor-core.js';
 import {gamePath} from '../game-pages.js';
 import {getModelCatalog} from '../assets/3d/model-library.js';
 const $=id=>document.getElementById(id),canvas=$('map'),ctx=canvas.getContext('2d');
 let viewMode=innerWidth>1000?'split':'map';
+let projectId=null,projectQueue=Promise.resolve(),prefabs=[],publishedSnapshot=null;
 let loading=false,project,game=new URLSearchParams(location.search).get('game')==='bell'?'bell':'depths',chapter=0,floorIndex=0,tool='select',tile='#',selection=null,zoom=32,undo=[],redo=[],stroke=null,models=[],loadEpoch=0,selectedCell=null;
 const f=()=>floorAt(project,chapter,floorIndex),current=()=>getPlacement(f(),selection);
 const same=(a,b)=>a?.group===b?.group&&a?.index===b?.index;
@@ -18,12 +21,35 @@ const studio=new StudioViewport($('studioScene'),$('sceneStatus'),c=>clickCell(c
 const cellEq=(a,b)=>a?.[0]===b?.[0]&&a?.[1]===b?.[1];
 function options(el,values,selected){el.replaceChildren();for(const v of values){const o=document.createElement('option');o.value=typeof v==='string'?v:v.value;o.textContent=typeof v==='string'?v:v.label;el.append(o)}if([...el.options].some(o=>o.value===String(selected)))el.value=selected}
 function message(s,bad=false){$('validation').textContent=s;$('validation').classList.toggle('bad',bad)}
-function save(){if(!project||project.game!==game)return;try{localStorage.setItem(storageKey(game),JSON.stringify({project,chapter,floorIndex}));$('saveStatus').textContent='Draft saved locally'}catch{$('saveStatus').textContent='Local save unavailable — export your work'}}
+function save(){if(!project||project.game!==game)return;
+ if(projectId){const id=projectId,record={id,project:clone(project),chapter,floorIndex,updated:Date.now()};$('saveStatus').textContent='Saving project…';projectQueue=projectQueue.catch(()=>{}).then(()=>saveProject(record)).then(()=>{if(projectId===id)$('saveStatus').textContent='Project saved locally'}).catch(()=>{if(projectId===id)$('saveStatus').textContent='Project save failed — export your work'});return}
+ try{localStorage.setItem(storageKey(game),JSON.stringify({project,chapter,floorIndex}));$('saveStatus').textContent='Draft saved locally'}catch{$('saveStatus').textContent='Local save unavailable — export your work'}
+}
+async function refreshProjects(){try{await projectQueue;const records=await listProjects();options($('projectList'),[{value:'',label:'Official game draft'},...records.sort((a,b)=>b.updated-a.updated).map(r=>({value:r.id,label:r.project.title||'Untitled game'}))],projectId||$('projectList').value);$('projectStatus').textContent=records.length+' saved projects · stored in this browser'}catch(e){$('projectStatus').textContent='Project library unavailable: '+e.message}}
+function projectHeader(){$('activeProjectName').textContent=projectId?project.title||'Untitled game':GAME[game].name+' · official draft';$('renameProject').disabled=!projectId;$('reset').disabled=!!projectId;$('game').disabled=!!projectId}
+function activateNamed(record){project=normalizeProject(clone(record.project));projectId=record.id;game=project.game;const url=new URL(location.href);url.searchParams.set('project',projectId);url.searchParams.set('game',game);history.replaceState(null,'',url);$('game').value=game;chapter=Math.min(record.chapter||0,project.campaign.chapters.length-1);floorIndex=Math.min(record.floorIndex||0,project.campaign.chapters[chapter].floors.length-1);undo=[];redo=[];selection=null;selectedCell=null;tool='select';studio.signature='';studio.identity=null;assetPreview.close();previewSound.stop();loading=false;document.querySelector('.workspace').inert=false;document.querySelector('.lower').inert=false;$('playtest').disabled=false;refresh();save();refreshProjects()}
+async function openNamed(id){if(loading)return;save();await projectQueue;const record=await getProject(id);if(!record)throw Error('Saved project not found.');activateNamed(record)}
+function newNamed(blank){if(!project||loading)return;const name=prompt('Name your new game',blank?'My new game':(project.title||GAME[game].name)+' remix');if(!name?.trim())return;save();activateNamed({id:crypto.randomUUID(),project:makeProject(project,name,blank),chapter:0,floorIndex:0})}
+$('newProject').onclick=()=>newNamed(true);$('forkProject').onclick=()=>newNamed(false);
+$('openProject').onclick=()=>{const id=$('projectList').value;if(!id){$('officialProject').click();return}openNamed(id).catch(e=>message(e.message,true))};
+$('officialProject').onclick=()=>{if(loading)return;save();projectId=null;load(game)};
+$('renameProject').onclick=()=>{if(!projectId)return;const name=prompt('Project name',project.title);if(name?.trim()){change(()=>project.title=name.trim().slice(0,80));refreshProjects()}};
+$('removeProject').onclick=async()=>{const id=$('projectList').value;if(!id||!confirm('Delete this saved browser project? Export a backup first.'))return;try{await projectQueue;await deleteProject(id);if(id===projectId){projectId=null;await load(game)}await refreshProjects()}catch(e){message(e.message,true)}};
+$('publishProject').onclick=()=>{if(!project||loading)return;try{publishedSnapshot=checkProject(clone(project));$('publishStatus').textContent='Validated snapshot ready. Export the project or play it privately. For official release, submit the exported JSON to the GitHub review and deployment workflow.';$('publishDialog').showModal()}catch(e){message(e.message,true)}};
+$('closePublish').onclick=()=>$('publishDialog').close();
+$('openShare').onclick=async()=>{try{if(!publishedSnapshot)return;const p=playableProject(publishedSnapshot,chapter,floorIndex);save();await projectQueue;sessionStorage.setItem(playtestKey,JSON.stringify(p));location.assign(gamePath(p.game)+'?playtest=1'+(projectId?'&project='+encodeURIComponent(projectId):''))}catch(e){message(e.message,true)}};
+$('downloadGame').onclick=()=>{if(publishedSnapshot)download('studio-game.json',publishedSnapshot)};
+async function refreshPrefabs(){try{prefabs=await listPrefabs();options($('prefabList'),prefabs.map(p=>({value:p.id,label:p.name})),$('prefabList').value);$('placePrefab').disabled=$('deletePrefab').disabled=!prefabs.length}catch{}}
+$('placePrefab').onclick=()=>{if($('prefabList').value)setTool('prefab')};
+$('deletePrefab').onclick=async()=>{if($('prefabList').value&&confirm('Remove this prefab from the shelf?')){await removePrefab($('prefabList').value);refreshPrefabs()}};
+async function capturePrefab(){const obj=current();if(!obj)return;const name=prompt('Prefab name',obj.name||obj.model||selection.group);if(!name?.trim())return;const assets={};if(obj.model&&project.campaign.assetLibrary?.[obj.model])assets[obj.model]=clone(project.campaign.assetLibrary[obj.model]);await savePrefab({id:crypto.randomUUID(),name:name.trim().slice(0,64),group:selection.group,object:clone(obj),assets});await refreshPrefabs();message('Prefab saved to the shared shelf.')}
+
 function validateNow(){if(!project)return;const v=validate(project);message(v.message,!v.ok);return v.ok}
 function beginEdit(){undo.push(clone(project));if(undo.length>(Object.keys(project.campaign.assetLibrary||{}).length?15:50))undo.shift();redo=[]}
 function change(fn){if(!project||loading)return;const old=clone(project);try{fn();undo.push(old);if(undo.length>(Object.keys(project.campaign.assetLibrary||{}).length?15:50))undo.shift();redo=[];refresh();save()}catch(e){project=old;refresh();message(e.message,true)}}
 function restore(from,to){if(!from.length)return;to.push(clone(project));project=from.pop();chapter=Math.min(chapter,project.campaign.chapters.length-1);floorIndex=Math.min(floorIndex,project.campaign.chapters[chapter].floors.length-1);selection=null;selectedCell=null;refresh();save()}
 async function load(gameId,force=false){
+ projectId=null;const url=new URL(location.href);url.searchParams.delete('project');url.searchParams.set('game',gameId);history.replaceState(null,'',url);
  assetPreview.close();previewSound.stop();studio.signature='';studio.identity=null;
  const token=++loadEpoch;loading=true;document.querySelector('.workspace').inert=true;document.querySelector('.lower').inert=true;game=gameId;$('game').value=game;$('saveStatus').textContent='Loading…';$('playtest').disabled=true;
  try{
@@ -40,7 +66,7 @@ function renderTools(){
  $('selectTool').setAttribute('aria-pressed',String(tool==='select'));$('panTool').setAttribute('aria-pressed',String(tool==='pan'));canvas.style.touchAction=tool==='pan'?'pan-x pan-y':'none';canvas.style.cursor=tool==='pan'?'grab':'crosshair';$('terrain').replaceChildren();for(const symbol of GAME[game].tiles){const b=button(TILE[symbol][0],()=>{tile=symbol;setTool('paint')},'tool');const sw=document.createElement('span');sw.className='swatch';sw.style.background=TILE[symbol][1];sw.textContent=symbol;b.prepend(sw);b.setAttribute('aria-pressed',String(tool==='paint'&&tile===symbol));$('terrain').append(b)}
  $('objects').replaceChildren();const group=[['spawn','Player spawn'],['exit','Exit'],['enemies','Enemy'],['items','Item'],['decorations','Decoration'],['lights','Point light'],['triggers','Event trigger'],...(game==='bell'?[['props','School prop']]:[['chests','Treasure chest']])];for(const [key,label] of group){const b=button(label,()=>setTool(key),'tool');b.setAttribute('aria-pressed',String(tool===key));$('objects').append(b)}
  const types=tool==='enemies'?Object.keys(project.enemies):tool==='items'?GAME[game].items:tool==='props'?PROPS:tool==='decorations'?decorationOptions():[];$('typeLabel').hidden=!types.length;if(types.length)options($('type'),types,$('type').value);
- $('activeTool').textContent=tool==='paint'?TILE[tile][0]:tool==='patrol'?'Add patrol point':tool==='alternate'?'Add pickup location':tool==='move'?'Move selected object':tool==='duplicate'?'Click destination to duplicate':tool==='targetDoor'?'Click target door':tool==='select'?'Select':tool;
+ $('activeTool').textContent=tool==='paint'?TILE[tile][0]:tool==='patrol'?'Add patrol point':tool==='alternate'?'Add pickup location':tool==='move'?'Move selected object':tool==='duplicate'?'Click destination to duplicate':tool==='targetDoor'?'Click target door':tool==='prefab'?'Click to place prefab':tool==='select'?'Select':tool;
 }
 function field(parent,label,value,commit,{type='text',values,min,max,step}={}){
  const wrapper=document.createElement('label');wrapper.textContent=label;const input=document.createElement(values?'select':type==='textarea'?'textarea':'input');if(values)options(input,values,value);else{if(type!=='textarea')input.type=type;input.value=value??'';if(min!==undefined)input.min=min;if(max!==undefined)input.max=max;if(step!==undefined)input.step=step}
@@ -85,20 +111,49 @@ function selectedPanel(){
   field(fields,'Height (cells)',obj.height??.8,v=>update('height',Math.max(.1,Math.min(2,v))),{type:'number',min:.1,max:2,step:.05});
   field(fields,'Flicker (%)',Math.round((obj.flicker??0)*100),v=>update('flicker',Math.max(0,Math.min(100,v))/100),{type:'number',min:0,max:100,step:5});
  }
+ if(selection.group==='enemies'){
+  if(game==='depths')field(fields,'Spawn mode',obj.dormant?'trigger':'start',v=>update('dormant',v==='trigger'),{values:[{value:'start',label:'Active on level start'},{value:'trigger',label:'Dormant — event spawns enemy'}]});
+  const tune=(k,v)=>change(()=>{current().visual={...current().visual,[k]:v}});
+  field(fields,'Animation speed',obj.visual?.animationSpeed??1,v=>tune('animationSpeed',Math.max(.25,Math.min(3,v))),{type:'number',min:.25,max:3,step:.1});
+  field(fields,'Animation style',obj.visual?.animationStyle||'normal',v=>tune('animationStyle',v),{values:[{value:'normal',label:'Normal articulated'},{value:'stiff',label:'Stiff / mechanical'},{value:'still',label:'Static pose'}]});
+ }
  if(selection.group==='triggers'){
-  const eventLabel=document.createElement('p');eventLabel.className='help';eventLabel.textContent='When the player enters this cell';root.append(eventLabel);
-  field(fields,'Condition',obj.condition||'',v=>update('condition',v),{values:[{value:'',label:'Always'},...TRIGGER_CONDITIONS[game].map(k=>({value:k,label:'Requires '+k}))]});
-  field(fields,'Action',obj.action||'message',v=>change(()=>{const o=current();o.action=v;if(v==='open-door'){o.target=f().doors[0]?[...f().doors[0]]:null;o.message=o.message||'A door opens.'}else{delete o.target;delete o.lockOnStart;o.message=o.message||'You found a hidden passage.'}}),{values:[{value:'message',label:'Show message'},{value:'open-door',label:'Unlock and open door'}]});
-  field(fields,'Message (44 characters)',obj.message||'',v=>update('message',v.slice(0,44)));
-  field(fields,'Activation',obj.once===false?'repeat':'once',v=>update('once',v==='once'),{values:[{value:'once',label:'Once per run'},{value:'repeat',label:'Every entry'}]});
-  if(obj.action==='open-door'){
-   field(fields,'Target door',obj.target?.join(',')||'',v=>update('target',v?v.split(',').map(Number):null),{values:[{value:'',label:'Choose a door'},...f().doors.map(c=>({value:c.join(','),label:'Door ['+c.join(', ')+']'}))]});
-   root.append(button('Pick target on map',()=>setTool('targetDoor')));
-   field(fields,'Door starts locked',obj.lockOnStart?'yes':'no',v=>update('lockOnStart',v==='yes'),{values:[{value:'no',label:'No'}, {value:'yes',label:'Yes — trigger unlocks'}]});
-  }
+  // A visual, ordered event chain. Each card compiles to a declarative
+  // action, so no arbitrary JavaScript is executed by the game.
+  const event=document.createElement('div');event.className='logic-card fields';root.append(event);
+  const title=document.createElement('h4');title.textContent='EVENT';event.append(title);
+  field(event,'When',obj.on||'enter',v=>update('on',v),{values:[{value:'enter',label:'Player enters cell'},{value:'start',label:'Level starts / condition reached'}]});
+  field(event,'Condition',obj.condition||'',v=>update('condition',v),{values:[{value:'',label:'Always'},...[...TRIGGER_CONDITIONS[game],'studioGoal'].map(k=>({value:k,label:'Requires '+k}))]});
+  if(obj.on!=='start')field(event,'Activation',obj.once===false?'repeat':'once',v=>update('once',v==='once'),{values:[{value:'once',label:'Once per run'},{value:'repeat',label:'Every entry'}]});
+  const actionList=eventActions(obj),kinds=[{value:'message',label:'Show message'},{value:'open-door',label:'Unlock and open door'},{value:'play-sound',label:'Play imported sound'},{value:'set-light',label:'Turn point light on/off'},{value:'complete-objective',label:'Complete custom objective'},...(game==='depths'?[{value:'spawn-enemy',label:'Activate dormant enemy'}]:[])];
+  const defaults=kind=>({action:kind,message:kind==='message'?'You found a hidden passage.':'',...(kind==='open-door'?{target:f().doors[0]?[...f().doors[0]]:null,lockOnStart:false}:kind==='set-light'?{target:f().lights?.[0]?.cell||null,enabled:true}:kind==='spawn-enemy'?{target:f().enemies.find(e=>e.dormant)?.cell||null}:kind==='play-sound'?{asset:Object.keys(project.campaign.assetLibrary||{}).find(k=>project.campaign.assetLibrary[k].kind==='sound')||'',volume:1}:{})});
+  const editActions=fn=>change(()=>{const o=current();const arr=o.actions?o.actions: [{action:o.action||'message',message:o.message||'',...(o.target?{target:o.target}:{}),...(o.lockOnStart?{lockOnStart:true}:{}),...(o.asset?{asset:o.asset,volume:o.volume}:{}),...(o.enabled!==undefined?{enabled:o.enabled}:{})}];o.actions=arr;for(const k of ['action','target','message','lockOnStart','asset','volume','enabled'])delete o[k];fn(arr)});
+  actionList.forEach((a,i)=>{
+   const arrow=document.createElement('div');arrow.className='logic-arrow';arrow.textContent='↓';root.append(arrow);
+   const card=document.createElement('div');card.className='logic-card fields';root.append(card);const h=document.createElement('h4');h.textContent='ACTION '+(i+1);card.append(h);
+   const updateAction=(key,val)=>editActions(arr=>arr[i][key]=val);
+   field(card,'Action',a.action||'message',v=>editActions(arr=>arr[i]=defaults(v)),{values:kinds});
+   if(['open-door','set-light','spawn-enemy'].includes(a.action)){
+    const targets=a.action==='open-door'?f().doors:a.action==='set-light'?(f().lights||[]).map(l=>l.cell):f().enemies.filter(e=>e.dormant).map(e=>e.cell);
+    field(card,'Target cell',a.target?.join(',')||'',v=>updateAction('target',v?v.split(',').map(Number):null),{values:[{value:'',label:'Choose target'},...targets.map(c=>({value:c.join(','),label:'Cell ['+c.join(', ')+']'}))]});
+   }
+   if(a.action==='open-door')field(card,'Door starts locked',a.lockOnStart?'yes':'no',v=>updateAction('lockOnStart',v==='yes'),{values:[{value:'no',label:'No'},{value:'yes',label:'Yes — trigger unlocks'}]});
+   if(a.action==='set-light')field(card,'Light state',a.enabled===false?'off':'on',v=>updateAction('enabled',v==='on'),{values:[{value:'on',label:'On'},{value:'off',label:'Off'}]});
+   if(a.action==='play-sound'){
+    field(card,'Sound',a.asset||'',v=>updateAction('asset',v),{values:[{value:'',label:'Choose imported sound'},...Object.entries(project.campaign.assetLibrary||{}).filter(([,a])=>a.kind==='sound').map(([value,a])=>({value,label:a.name}))]});
+    field(card,'Volume %',Math.round((a.volume??1)*100),v=>updateAction('volume',Math.max(0,Math.min(100,v))/100),{type:'number',min:0,max:100,step:5});
+   }
+   field(card,'Message (optional except message action)',a.message||'',v=>updateAction('message',v.slice(0,44)));
+   const controls=document.createElement('div');controls.className='logic-actions';card.append(controls);
+   if(i>0)controls.append(button('↑ Move up',()=>editActions(arr=>[arr[i-1],arr[i]]=[arr[i],arr[i-1]])));
+   if(i<actionList.length-1)controls.append(button('↓ Move down',()=>editActions(arr=>[arr[i+1],arr[i]]=[arr[i],arr[i+1]])));
+   if(actionList.length>1)controls.append(button('Remove action',()=>editActions(arr=>arr.splice(i,1)),'danger'));
+  });
+  if(actionList.length<12)root.append(button('+ Add action',()=>editActions(arr=>arr.push(defaults('message')))));
  }
  if(selection.group==='chests'){for(const k of ['gold','heal'])field(fields,k,obj[k],v=>update(k,v),{type:'number',min:0,step:1});field(fields,'Loot ID',obj.loot||'',v=>update('loot',v||null))}
  const actions=document.createElement('div');actions.className='subactions';root.append(actions);actions.append(button('Move on map',()=>setTool('move')));
+ if(['decorations','lights','chests'].includes(selection.group))actions.append(button('Save prefab',()=>capturePrefab().catch(e=>message(e.message,true))));
  if(['decorations','lights','triggers','chests'].includes(selection.group))actions.append(button('Duplicate',()=>setTool('duplicate')));
  if(!['spawn','exit'].includes(selection.group))actions.append(button('Delete',()=>change(()=>{remove(f(),selection);selection=null;selectedCell=null;tool='select'}),'danger'));
  const array=selection.group==='enemies'?'patrol':selection.group==='items'&&game==='bell'?'alternates':null;
@@ -107,6 +162,8 @@ function selectedPanel(){
 function floorFields(){
  const root=$('floorFields');root.replaceChildren();root.className='fields';const ch=$('chapterFields');ch.replaceChildren();for(const [key,label] of [['title','Chapter title'],['opening','Opening story'],['ending','Ending story']])field(ch,label,project.campaign.chapters[chapter][key],v=>change(()=>project.campaign.chapters[chapter][key]=v),{type:key==='title'?'text':'textarea'});
  for(const [k,label] of [['name','Floor name'],['story','Story'],['goal','Objective text'],['lockedMessage','Locked exit message']])field(root,label,f()[k],v=>change(()=>f()[k]=v),{type:k==='story'?'textarea':'text'});
+ if(game==='depths')field(root,'Environment',f().environment||'interior',v=>change(()=>f().environment=v),{values:[{value:'interior',label:'Indoor dungeon'},{value:'outdoor',label:'Open-air terrain'}]});
+ field(root,'Custom objective required',f().requireStudioGoal?'yes':'no',v=>change(()=>f().requireStudioGoal=v==='yes'),{values:[{value:'no',label:'No'},{value:'yes',label:'Yes — event completes objective'}]});
  field(root,'Theme',f().theme,v=>change(()=>f().theme=v),{values:game==='bell'?['school']:['slate','ember']});
  for(const k of GAME[game].requirements){const l=document.createElement('label');l.className='check';const cb=document.createElement('input');cb.type='checkbox';cb.checked=f().required.includes(k);cb.onchange=()=>change(()=>{f().required=cb.checked?[...f().required,k]:f().required.filter(x=>x!==k)});l.append(cb,document.createTextNode('Require '+k));root.append(l)}
 }
@@ -128,7 +185,7 @@ function renderHierarchy(){
 }
 $('objectSearch').oninput=renderHierarchy;$('objectFilter').onchange=renderHierarchy;
 function refresh(){
- if(!project)return;const floor=f();options($('chapter'),project.campaign.chapters.map((c,i)=>({value:i,label:c.title})),chapter);options($('floor'),project.campaign.chapters[chapter].floors.map((f,i)=>({value:i,label:f.name})),floorIndex);$('addFloor').hidden=game==='bell';$('deleteFloor').hidden=game==='bell';$('deleteFloor').disabled=project.campaign.chapters[chapter].floors.length===1;$('width').value=floor.map[0].length;$('height').value=floor.map.length;$('mapTitle').textContent=floor.name;$('dimensions').textContent=floor.map[0].length+' × '+floor.map.length+' cells';
+ if(!project)return;projectHeader();const floor=f();options($('chapter'),project.campaign.chapters.map((c,i)=>({value:i,label:c.title})),chapter);options($('floor'),project.campaign.chapters[chapter].floors.map((f,i)=>({value:i,label:f.name})),floorIndex);$('addFloor').hidden=game==='bell';$('deleteFloor').hidden=game==='bell';$('deleteFloor').disabled=project.campaign.chapters[chapter].floors.length===1;$('width').value=floor.map[0].length;$('height').value=floor.map.length;$('mapTitle').textContent=floor.name;$('dimensions').textContent=floor.map[0].length+' × '+floor.map.length+' cells';
  if(selection&&!current())selection=null;if(selectedCell&&!floor.map[selectedCell[1]]?.[selectedCell[0]])selectedCell=null;renderTools();selectedPanel();renderHierarchy();
  floorFields();assetPanel();options($('enemyType'),Object.keys(project.enemies),$('enemyType').value);enemyFields();$('jsonPreview').textContent=JSON.stringify(project.campaign,(k,v)=>typeof v==='string'&&v.startsWith('data:')?'[embedded file — included in export]':v,2);$('undo').disabled=!undo.length;$('redo').disabled=!redo.length;draw();validateNow();refreshStudio();
 }
@@ -139,7 +196,7 @@ function draw(){
  for(const e of floor.enemies){const points=[e.cell,...(e.patrol||[])];if(points.length>1){ctx.strokeStyle='#f88f8f';ctx.lineWidth=2;ctx.setLineDash([4,4]);ctx.beginPath();for(const [i,c] of [...points,points[0]].entries()){const x=(c[0]+.5)*zoom,y=(c[1]+.5)*zoom;i?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.stroke();ctx.setLineDash([]);for(const [i,c] of points.slice(1).entries()){ctx.fillStyle='#f88f8f';ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.fillText(i+1,(c[0]+.5)*zoom,(c[1]+.5)*zoom)}}}
  if($('logicOverlay').checked){
   for(const d of floor.decorations||[])if(d.solid){ctx.fillStyle='#ff704640';ctx.fillRect(d.cell[0]*zoom,d.cell[1]*zoom,zoom-1,zoom-1);ctx.strokeStyle='#ff906d';ctx.lineWidth=2;ctx.strokeRect(d.cell[0]*zoom+2,d.cell[1]*zoom+2,zoom-4,zoom-4)}
-  for(const e of floor.triggers||[])if(e.action==='open-door'&&e.target){ctx.strokeStyle='#63e1cd';ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo((e.cell[0]+.5)*zoom,(e.cell[1]+.5)*zoom);ctx.lineTo((e.target[0]+.5)*zoom,(e.target[1]+.5)*zoom);ctx.stroke();ctx.setLineDash([])}
+  for(const e of floor.triggers||[])for(const a of eventActions(e))if(a.target){ctx.strokeStyle='#63e1cd';ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo((e.cell[0]+.5)*zoom,(e.cell[1]+.5)*zoom);ctx.lineTo((a.target[0]+.5)*zoom,(a.target[1]+.5)*zoom);ctx.stroke();ctx.setLineDash([])}
  }
  const groups=new Map();for(const p of placements(floor)){if(p.group==='doors')continue;const key=p.cell.join(',');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(p)}
  for(const p of groups.values()){const shown=p.find(v=>same(v,selection))||p[0];const [x,y]=shown.cell;const [label,color]=marker[shown.group];ctx.beginPath();ctx.arc((x+.5)*zoom,(y+.5)*zoom,zoom*.35,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.fillStyle='#11161a';ctx.font='bold '+Math.max(9,Math.round(zoom*.44))+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(p.length>1?label+'+':label,(x+.5)*zoom,(y+.5)*zoom)}
@@ -149,22 +206,25 @@ function draw(){
  const obj=current()||(selectedCell?{cell:selectedCell}:null);if(obj){ctx.strokeStyle='#e8ffab';ctx.lineWidth=3;ctx.strokeRect(obj.cell[0]*zoom+1,obj.cell[1]*zoom+1,zoom-3,zoom-3)}
 }
 function coords(e){const r=canvas.getBoundingClientRect();return [Math.floor((e.clientX-r.left)/zoom),Math.floor((e.clientY-r.top)/zoom)]}
+const paintBrush=c=>brush(f(),game,c,tile,tile==='D'?0:+$('brushRadius').value,$('brushShape').value);
 function clickCell(c){
  if(!project||loading||!f().map[c[1]]?.[c[0]]||tool==='pan')return;
- if(tool==='paint'){change(()=>paint(f(),game,c,tile));return;}
+ if(tool==='paint'){change(()=>paintBrush(c));return;}
  if(tool==='select'){selectedCell=c;const list=placements(f()).filter(p=>cellEq(p.cell,c));selection=list[(list.findIndex(p=>same(p,selection))+1)%list.length]||null;refresh();return}
  if(tool==='targetDoor'){if(!f().doors.some(d=>cellEq(d,c))){message('Choose a door cell.',true);return}change(()=>{current().target=c;tool='select'});return}
+ if(tool==='prefab'){change(()=>{const p=prefabs.find(v=>v.id===$('prefabList').value);if(!p)throw Error('Choose a prefab.');selection=applyPrefab(project,f(),p,c);selectedCell=c;tool='select'});return}
  if(tool==='duplicate'){change(()=>{selection=duplicateObject(f(),selection,c);selectedCell=c;tool='select'});return}
  if(tool==='move'||tool==='patrol'||tool==='alternate'){
   if(!current())return;change(()=>{if(!'.123RW'.includes(f().map[c[1]][c[0]]))throw Error('Choose a walkable cell.');if(tool==='move'){if(selection.group==='exit')f().exit=c;else if(selection.group==='doors'){if(f().map[c[1]][c[0]]!=='.')throw Error('Door needs floor.');moveDoor(f(),selection.index,c)}else current().cell=c;tool='select'}else{const k=tool==='patrol'?'patrol':'alternates';current()[k]??=[];current()[k].push(c)}});return
  }
  change(()=>{selection=place(f(),game,tool,c,$('type').value);selectedCell=c;tool='select'});
 }
-canvas.addEventListener('pointerdown',e=>{if(!project||loading||e.button!==0||tool==='pan')return;e.preventDefault();const c=coords(e);if(tool==='paint'){canvas.setPointerCapture(e.pointerId);stroke={id:e.pointerId,last:c,old:clone(project),changed:paint(f(),game,c,tile)};draw()}else clickCell(c)});
-canvas.addEventListener('pointermove',e=>{if(!project)return;const c=coords(e);$('cursor').textContent='Cell ['+c.join(', ')+']';if(stroke?.id!==e.pointerId)return;const [x,y]=stroke.last,dx=c[0]-x,dy=c[1]-y,n=Math.max(Math.abs(dx),Math.abs(dy),1);for(let j=1;j<=n;j++)stroke.changed=paint(f(),game,[Math.round(x+dx*j/n),Math.round(y+dy*j/n)],tile)||stroke.changed;stroke.last=c;draw()});
+canvas.addEventListener('pointerdown',e=>{if(!project||loading||e.button!==0||tool==='pan')return;e.preventDefault();const c=coords(e);if(tool==='paint'){canvas.setPointerCapture(e.pointerId);stroke={id:e.pointerId,last:c,old:clone(project),changed:paintBrush(c)};draw()}else clickCell(c)});
+canvas.addEventListener('pointermove',e=>{if(!project)return;const c=coords(e);$('cursor').textContent='Cell ['+c.join(', ')+']';if(stroke?.id!==e.pointerId)return;const [x,y]=stroke.last,dx=c[0]-x,dy=c[1]-y,n=Math.max(Math.abs(dx),Math.abs(dy),1);for(let j=1;j<=n;j++)stroke.changed=paintBrush([Math.round(x+dx*j/n),Math.round(y+dy*j/n)])||stroke.changed;stroke.last=c;draw()});
 function endStroke(e){if(stroke?.id!==e.pointerId)return;if(stroke.changed){undo.push(stroke.old);if(undo.length>(Object.keys(project.campaign.assetLibrary||{}).length?15:50))undo.shift();redo=[];refresh();save()}stroke=null}
 for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,endStroke);
 $('selectTool').onclick=()=>setTool('select');$('panTool').onclick=()=>setTool('pan');$('game').onchange=()=>{save();load($('game').value)};$('chapter').onchange=()=>{chapter=+$('chapter').value;floorIndex=0;selection=null;selectedCell=null;refresh();save()};$('floor').onchange=()=>{floorIndex=+$('floor').value;selection=null;selectedCell=null;refresh();save()};
+$('addChapter').onclick=()=>change(()=>{const title=prompt('Chapter title','New chapter');if(!title?.trim())return;const map=blankFloor(game);if(game==='bell'&&!project.enemies['hall-monitor'])map.enemies[0].type=Object.keys(project.enemies)[0];project.campaign.chapters.push({id:'chapter-'+crypto.randomUUID().slice(0,8),title:title.trim().slice(0,80),opening:'Explore the chapter.',ending:'Chapter complete.',floors:[map]});chapter=project.campaign.chapters.length-1;floorIndex=0;selection=null;selectedCell=null;tool='select'});
 $('addFloor').onclick=()=>change(()=>{const a=project.campaign.chapters[chapter].floors;a.push(blankFloor(game));floorIndex=a.length-1;selection=null;selectedCell=null;tool='select'});
 $('deleteFloor').onclick=()=>{if(!project||game==='bell'||project.campaign.chapters[chapter].floors.length<=1)return;if(confirm('Delete this floor? You can undo this.'))change(()=>{project.campaign.chapters[chapter].floors.splice(floorIndex,1);floorIndex=Math.max(0,floorIndex-1);selection=null;selectedCell=null;tool='select'})};
 $('newFloor').onclick=()=>{if(confirm('Replace the selected floor with a blank one? You can undo this.'))change(()=>{const a=project.campaign.chapters[chapter].floors;a[floorIndex]=blankFloor(game);if(game==='bell'&&!project.enemies['hall-monitor'])a[floorIndex].enemies[0].type=Object.keys(project.enemies)[0];selection=null;selectedCell=null;tool='select'})};
@@ -173,8 +233,8 @@ $('resize').onclick=()=>change(()=>resize(f(),+$('width').value,+$('height').val
 function download(name,data){const blob=new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
 $('export').onclick=()=>{if(project&&!loading)download(game+'-project.json',project)};$('exportCampaign').onclick=()=>{if(project&&!loading)download('campaign.json',project.campaign)};$('exportEnemies').onclick=()=>{if(project&&!loading)download('enemies.json',project.enemies)};$('import').onclick=()=>$('file').click();
 $('file').onchange=async()=>{try{if(loading)throw Error('Wait for the current game to load.');const file=$('file').files[0];if(!file)return;const data=JSON.parse(await file.text());let next;
- if(data.game&&data.campaign&&data.enemies){if(!GAME[data.game])throw Error('Unsupported game');next=data}else if(!project)throw Error('Import a complete project when the published files cannot load.');else if(data.chapters){next={...clone(project),campaign:data}}else next={...clone(project),enemies:data};compileProject(next);normalizeProject(next);if(!confirm('Replace the current draft with the imported file?'))return;if(next.game!==game){save();game=next.game;$('game').value=game;undo=[];redo=[]}else if(project)beginEdit();project=next;chapter=floorIndex=0;selection=null;selectedCell=null;tool='select';document.querySelector('.workspace').inert=false;document.querySelector('.lower').inert=false;$('playtest').disabled=false;refresh();save()}catch(e){message('Import failed: '+e.message,true)}finally{$('file').value=''}};
-$('playtest').onclick=()=>{try{const p=previewProject(project,chapter,floorIndex);save();sessionStorage.setItem(playtestKey,JSON.stringify(p));location.assign(gamePath(game)+'?playtest=1')}catch(e){message('Cannot playtest: '+e.message,true)}};
+ if(data.game&&data.campaign&&data.enemies){checkProject(data);if(confirm('Import this file as a new independent project?')){save();activateNamed({id:crypto.randomUUID(),project:{...data,title:data.title||file.name.replace(/\.json$/i,'')},chapter:0,floorIndex:0})}return}else if(!project)throw Error('Import a complete project when the published files cannot load.');else if(data.chapters){next={...clone(project),campaign:data}}else next={...clone(project),enemies:data};compileProject(next);normalizeProject(next);if(!confirm('Replace the current draft with the imported file?'))return;if(next.game!==game){save();game=next.game;$('game').value=game;undo=[];redo=[]}else if(project)beginEdit();project=next;chapter=floorIndex=0;selection=null;selectedCell=null;tool='select';document.querySelector('.workspace').inert=false;document.querySelector('.lower').inert=false;$('playtest').disabled=false;refresh();save()}catch(e){message('Import failed: '+e.message,true)}finally{$('file').value=''}};
+$('playtest').onclick=async()=>{try{const p=previewProject(project,chapter,floorIndex);save();await projectQueue;sessionStorage.setItem(playtestKey,JSON.stringify(p));location.assign(gamePath(game)+'?playtest=1'+(projectId?'&project='+encodeURIComponent(projectId):''))}catch(e){message('Cannot playtest: '+e.message,true)}};
 window.addEventListener('keydown',e=>{if(!project||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?restore(redo,undo):restore(undo,redo)}});
 // ===== ASSET IMPORT AND INDIVIDUAL ASSIGNMENT =====
 function decorationOptions(){return [...models.map(m=>({value:m.pack+':'+m.id,label:m.name||m.id})),...Object.entries(project?.campaign.assetLibrary||{}).filter(([,a])=>a.kind==='character').map(([id,a])=>({value:'outdoor:'+id,label:a.name+' (imported)'}))]}
@@ -249,8 +309,8 @@ function importForm(kind,prefilled={}){
 function previewOptions(){
  const list=[...Object.keys(MATERIALS).map(id=>({value:'material:'+id,label:labelId(id)})),...models.map(m=>({value:'model:'+m.id,label:m.name||labelId(m.id)})),...Object.entries(imported()).filter(([,a])=>a.kind!=='sound').map(([id,a])=>({value:(a.kind==='material'?'material:':'model:')+id,label:a.name+' (imported)'}))];options($('previewAsset'),list,$('previewAsset').value);$('placePreview').disabled=!selectedModel();
 }
-function showPreview(id,visual){const [kind,selected]=$('previewAsset').value.split(':');const target=id||selected;if(!target)return;const a=imported()[target],built=models.find(m=>m.id===target);assetPreview.show({kind:a?.kind==='material'||(!a&&kind==='material'&&!id)?'material':'model',id:target,pack:built?.pack||(game==='bell'?'characters':'monsters'),assets:imported(),visual})}
-$('previewAsset').onchange=()=>{$('placePreview').disabled=!selectedModel()};$('showPreview').onclick=()=>showPreview();$('closePreview').onclick=()=>assetPreview.close();
+function showPreview(id,visual){const [kind,selected]=$('previewAsset').value.split(':');const target=id||selected;if(!target)return;const a=imported()[target],built=models.find(m=>m.id===target);assetPreview.show({kind:a?.kind==='material'||(!a&&kind==='material'&&!id)?'material':'model',id:target,pack:built?.pack||(game==='bell'?'characters':'monsters'),assets:imported(),visual,pose:$('previewPose').value})}
+$('previewPose').onchange=()=>assetPreview.setPose($('previewPose').value);$('previewAsset').onchange=()=>{$('placePreview').disabled=!selectedModel()};$('showPreview').onclick=()=>showPreview();$('closePreview').onclick=()=>assetPreview.close();
 async function refreshShelf(){try{shelf=await shelfList();if(project)renderShelf()}catch{$('sharedAssets').textContent='Browser storage unavailable.'}}
 function renderShelf(){
  const root=$('sharedAssets');root.replaceChildren();if(!shelf.length){root.textContent='No saved assets yet.';return}
@@ -274,4 +334,4 @@ $('addZone').onclick=()=>{if(!project||!activeCell()||!customOptions('sound').le
 refreshShelf();
 $('addMaterial').onclick=()=>importForm('material');$('addCharacter').onclick=()=>importForm('character');$('addSound').onclick=()=>importForm('sound');
 getModelCatalog().then(c=>{models=c;if(project)refresh()}).catch(()=>{});
-$('orbitView').setAttribute('aria-pressed','true');$('walkView').setAttribute('aria-pressed','false');setView(viewMode);load(game);
+$('orbitView').setAttribute('aria-pressed','true');$('walkView').setAttribute('aria-pressed','false');setView(viewMode);refreshProjects();refreshPrefabs();const initialProject=new URLSearchParams(location.search).get('project');if(initialProject){getProject(initialProject).then(r=>r?activateNamed(r):load(game)).catch(()=>load(game))}else load(game);

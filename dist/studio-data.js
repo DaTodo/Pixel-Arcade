@@ -1,6 +1,7 @@
 // Optional Studio scene objects travel in campaign.json and use the same schema in both games.
 export const DECOR_PACKS=['dungeon','school','outdoor','characters','monsters'];
 export const MAX_DECOR=100,MAX_LIGHTS=8,MAX_TRIGGERS=64;
+export const ACTION_TYPES=['message','open-door','play-sound','set-light','complete-objective','spawn-enemy'];
 export const TRIGGER_CONDITIONS={depths:["sigil","relic","wardenDefeated"],bell:["key","fuse","power"]};
 const check=(ok,msg)=>{if(!ok)throw Error('Studio: '+msg)};
 const finite=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
@@ -37,17 +38,31 @@ export function compileStudio(f,map,assets,game){
    return {...p,name:name(o),color,intensity,range,height,flicker};
   });
  }
+ // Optional environment and custom goal. Existing maps retain their original renderer.
+ if(f.environment!==undefined){check(['interior','outdoor'].includes(f.environment)&&!(game==='bell'&&f.environment==='outdoor'),'outdoor is supported by the dungeon engine');result.environment=f.environment}
+ if(f.requireStudioGoal!==undefined){check(typeof f.requireStudioGoal==='boolean','invalid custom goal setting');result.requireStudioGoal=f.requireStudioGoal}
  if(f.triggers!==undefined){
   check(Array.isArray(f.triggers)&&f.triggers.length<=MAX_TRIGGERS,'maximum '+MAX_TRIGGERS+' triggers');
+  const targetKey=(target,label)=>{check(Array.isArray(target)&&target.length===2&&target.every(Number.isInteger),label+' needs a target cell');return target.join(',')};
+  const compileAction=(a)=>{
+   check(a&&typeof a==='object'&&ACTION_TYPES.includes(a.action??'message'),'unknown trigger action');
+   const action=a.action??'message',message=a.message??'',lockOnStart=a.lockOnStart??false;
+   check(typeof message==='string'&&message.length<=44&&(action!=='message'||message.trim()),'trigger message must be 1–44 characters (optional for other actions)');
+   const out={action,message};
+   if(action==='open-door'){check(doorKeys.has(targetKey(a.target,'Door trigger')),'trigger needs an existing target door');check(typeof lockOnStart==='boolean','invalid door lock flag');Object.assign(out,{target:[...a.target],lockOnStart})}
+   if(action==='play-sound'){check(Object.hasOwn(assets,a.asset)&&assets[a.asset]?.kind==='sound','trigger needs an imported sound');const volume=a.volume??1;check(finite(volume,0,1),'sound volume outside range');Object.assign(out,{asset:a.asset,volume})}
+   if(action==='set-light'){const key=targetKey(a.target,'Light action');check((f.lights||[]).some(l=>l.cell.join(',')===key),'trigger needs an existing point light');check(typeof a.enabled==='boolean','light action must specify on or off');Object.assign(out,{target:[...a.target],enabled:a.enabled})}
+   if(action==='spawn-enemy'){check(game!=='bell','enemy spawning uses the dungeon engine');const key=targetKey(a.target,'Spawn action');check((f.enemies||[]).filter(e=>e.dormant===true&&e.cell.join(',')===key).length===1,'spawn action needs a unique dormant enemy');Object.assign(out,{target:[...a.target]})}
+   return out;
+  };
   result.triggers=f.triggers.map((o,i)=>{
-   const p=position(o,'Trigger '+(i+1)),action=o.action??'message',condition=o.condition??'',once=o.once??true,lockOnStart=o.lockOnStart??false,message=o.message??'';
+   const p=position(o,'Trigger '+(i+1)),condition=o.condition??'',once=o.once??true,on=o.on??'enter';
    check(!solids.has(p.cell.join(','))&&!doorKeys.has(p.cell.join(',')),'trigger must be on clear floor');
-   check(['message','open-door'].includes(action),'unknown trigger action');
-   check(typeof once==='boolean'&&typeof lockOnStart==='boolean','invalid trigger flags');
-   check(condition===''||(game?TRIGGER_CONDITIONS[game]:Object.values(TRIGGER_CONDITIONS).flat()).includes(condition),'unknown trigger condition');
-   check(typeof message==='string'&&message.length<=44&&(action!=='message'||message.trim()),'trigger message must be 1–44 characters (optional for door actions)');
-   if(action==='open-door')check(Array.isArray(o.target)&&o.target.length===2&&o.target.every(Number.isInteger)&&doorKeys.has(o.target.join(',')),'trigger needs an existing target door');
-   return {...p,name:name(o),action,condition,once,message,...(action==='open-door'?{target:[...o.target],lockOnStart}:{})};
+   check(typeof once==='boolean'&&['enter','start'].includes(on),'invalid trigger activation');
+   check(condition===''||(game?TRIGGER_CONDITIONS[game]:Object.values(TRIGGER_CONDITIONS).flat()).includes(condition)||condition==='studioGoal','unknown trigger condition');
+   const base={...p,name:name(o),condition,once:on==='start'?true:once,...(o.on!==undefined?{on}:{})};
+   if(o.actions!==undefined){check(Array.isArray(o.actions)&&o.actions.length>=1&&o.actions.length<=12,'event needs 1–12 actions');return {...base,actions:o.actions.map(compileAction)}}
+   return {...base,...compileAction(o)};
   });
  }
  return result;
