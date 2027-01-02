@@ -34,6 +34,7 @@ export class MarshAudio{
             else if(kind==='reload')this.noise(.25,.05,2400);
             else if(kind==='ready')this.noise(.065,.04,1900);
             else if(kind==='hit')this.noise(.09,.035,3100);
+            else if(kind==='flush'){this.noise(.45,.065,1700);this.call()}
             else if(kind==='round')this.noise(.20,.025,1100);
         }catch{}
     }
