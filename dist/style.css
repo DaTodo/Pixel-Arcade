@@ -305,3 +305,13 @@ body.gameFocus{overflow:hidden;overscroll-behavior:none}
 
 /* Marsh Hunter: smooth vector artwork at native canvas resolution. */
 .marshPreview .screen canvas{image-rendering:auto}
+
+/* Real-time dungeon world under the fixed-size RPG HUD / input canvas.
+   Both canvases use the same fitted 5:3 rectangle in landscape or portrait. */
+.screen.depthsWebGL{background:#050508}
+.screen.depthsWebGL canvas{position:absolute;inset:0;margin:auto;display:block;width:100%;height:100%;object-fit:contain;image-rendering:auto}
+.screen.depthsWebGL #depthsScene{z-index:0;pointer-events:none}
+.screen.depthsWebGL #playfield{z-index:1;background:transparent;touch-action:none}
+.screen.depthsWebGL #overlay{z-index:2}
+.screen.depthsWebGL:after{display:none}
+@supports (width:1cqw){.cabinet.focusMode .screen.depthsWebGL canvas{width:min(100cqw,166.6667cqh);height:auto;aspect-ratio:5/3}}
