@@ -15,3 +15,5 @@
 
 #validation.warning:not(.bad){color:#ffd18a} #placementSnap{margin-bottom:8px}
 #newGameForm label,#releaseTools>label{display:grid;gap:6px;margin:12px 0}#gameSettingsFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;max-height:60vh;overflow:auto;padding:8px 2px}#releaseList{max-height:240px;overflow:auto;margin-top:12px}#gameSettingsDialog{max-width:min(720px,95vw)}#releaseTools{border-top:1px solid var(--line);padding-top:12px;margin-top:14px}#releaseTools>.check{display:flex;align-items:center}#releaseTools>.check input{width:auto}@media(max-width:550px){#gameSettingsFields{grid-template-columns:1fr}}
+
+.independent-project{color:var(--accent)!important;font-weight:750;font-size:15px}#workspaceContext{margin:8px 0 12px}#newGameStatus{margin-top:12px;color:var(--accent)}
