@@ -34,7 +34,10 @@ export function compileVisual(v){
  assert(object(v),'visual must be an object');
  const scale=v.scale??1,yaw=v.yaw??0,lift=v.lift??0;
  assert(Number.isFinite(scale)&&scale>=.4&&scale<=2.5&&Number.isFinite(yaw)&&Math.abs(yaw)<=180&&Number.isFinite(lift)&&lift>=-.25&&lift<=.5,'character visual transform out of range');
- return {visual:{scale,yaw,lift}};
+ const animationSpeed=v.animationSpeed,animationStyle=v.animationStyle;
+ if(animationSpeed!==undefined)assert(Number.isFinite(animationSpeed)&&animationSpeed>=.25&&animationSpeed<=3,'animation speed outside range');
+ if(animationStyle!==undefined)assert(['normal','stiff','still'].includes(animationStyle),'unknown animation style');
+ return {visual:{scale,yaw,lift,...(animationSpeed!==undefined?{animationSpeed}:{}),...(animationStyle!==undefined?{animationStyle}:{})}};
 }
 export function zoneSettings(zones,map,assets){
  assert(Array.isArray(zones)&&zones.length<=24,'maximum 24 sound zones');

@@ -1,7 +1,10 @@
 {
   "name": "retroplayforge",
   "compatibility_date": "2026-12-31",
+  "main": "./src/worker.js",
   "assets": {
-    "directory": "./dist"
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/studio", "/studio/*", "/studio-projects.js", "/level-editor", "/level-editor/*", "/asset-gallery", "/asset-gallery/*", "!/level-editor/editor-core.js"]
   }
 }

@@ -20,7 +20,7 @@ export function compileDungeonData(campaign,definitions){
    const {map,point,doors}=compileGrid(f,at);
    const required=list(f.required??[],at+' required');check(required.every(k=>['sigil','relic','wardenDefeated'].includes(k)),at+' unknown exit requirement');
    const items=list(f.items??[],at+' items').map(e=>{check(['potion','coins','sigil','relic'].includes(e.type),at+' unknown item '+e.type);return {type:e.type,...point(e.cell,'item',false,e.offset??[0,0]),...compileVisual(e.visual)}});
-   const enemies=list(f.enemies??[],at+' enemies').map(e=>{check(own(enemyStats,e.type),at+' unknown enemy '+e.type);const p=point(e.cell,'enemy',false,e.offset??[0,0]);return {type:e.type,...p,...compileVisual(e.visual),...(e.model?{model:modelId(e.model,assets)}:{}),angle:num(e.angle??0,at+' enemy angle'),patrol:[p,...list(e.patrol??[],at+' patrol').map(c=>point(c,'patrol'))]}});
+   const enemies=list(f.enemies??[],at+' enemies').map(e=>{check(own(enemyStats,e.type),at+' unknown enemy '+e.type);const p=point(e.cell,'enemy',false,e.offset??[0,0]);check(e.dormant===undefined||typeof e.dormant==='boolean',at+' invalid dormant flag');return {type:e.type,...(e.dormant?{dormant:true}:{}),...p,...compileVisual(e.visual),...(e.model?{model:modelId(e.model,assets)}:{}),angle:num(e.angle??0,at+' enemy angle'),patrol:[p,...list(e.patrol??[],at+' patrol').map(c=>point(c,'patrol'))]}});
    for(const k of ['sigil','relic'])if(required.includes(k))check(items.some(e=>e.type===k),at+' missing required '+k);
    if(required.includes('wardenDefeated'))check(enemies.some(e=>e.type==='warden'),at+' missing required warden');
    check(['slate','ember'].includes(f.theme),at+' unknown theme');

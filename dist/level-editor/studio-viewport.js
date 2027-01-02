@@ -6,6 +6,7 @@ import {surfaceId} from '../level-assets.js';
 import {compileStudio} from '../studio-data.js';
 import {buildStudioExtras,fitDecoration} from '../studio-extras.js';
 import {tiles} from '../level-schema.js';
+import {eventActions} from '../studio-runtime.js';
 import {studioBlocked} from '../studio-runtime.js';
 import {groundHeight} from '../raycast.js';
 import {placements} from './editor-core.js';
@@ -45,7 +46,7 @@ export class StudioViewport{
  move(dt){if(this.mode!=='walk'||!this.walk||!this.map)return;const has=(a,b)=>this.keys.has(a)||this.keys.has(b);const forward=Number(has('KeyW','ArrowUp'))-Number(has('KeyS','ArrowDown')),side=Number(has('KeyD','ArrowRight'))-Number(has('KeyA','ArrowLeft'));if(!forward&&!side)return;const dx=(Math.sin(this.walkYaw)*forward+Math.cos(this.walkYaw)*side)*dt*3,dy=(-Math.cos(this.walkYaw)*forward+Math.sin(this.walkYaw)*side)*dt*3;const allowed=(x,y)=>[0,5,6,7,8,9].includes(this.map[Math.floor(y)]?.[Math.floor(x)])&&!studioBlocked(this.map,x,y);if(allowed(this.walk.x+dx,this.walk.y))this.walk.x+=dx;if(allowed(this.walk.x,this.walk.y+dy))this.walk.y+=dy}
  nudge(direction){if(this.mode!=='walk')return;const key={forward:'KeyW',back:'KeyS',left:'KeyA',right:'KeyD'}[direction];this.keys.add(key);this.move(.15);this.keys.delete(key);this.cameraAt()}
  cameraAt(){if(!this.camera||!this.center)return;if(this.mode==='orbit'){const d=this.distance,c=Math.cos(this.pitch);this.camera.position.set(this.center.x+d*c*Math.sin(this.yaw),d*Math.sin(this.pitch),this.center.y+d*c*Math.cos(this.yaw));this.camera.lookAt(this.center.x,0,this.center.y)}else if(this.walk){const {x,y}=this.walk,g=groundHeight(this.map,x,y);this.camera.position.set(x,g+.62,y);this.camera.lookAt(x+Math.sin(this.walkYaw)*Math.cos(this.walkPitch),g+.62+Math.sin(this.walkPitch),y-Math.cos(this.walkYaw)*Math.cos(this.walkPitch))}}
- setMode(mode){this.mode=mode;this.keys.clear();if(this.roof)this.roof.visible=mode==='walk';this.status.textContent=mode==='walk'?'WASD / arrows to walk · drag to look · click to edit':'Drag to orbit · scroll to zoom · click a cell to edit';this.cameraAt();this.renderer?.domElement.focus()}
+ setMode(mode){this.mode=mode;this.keys.clear();if(this.roof)this.roof.visible=mode==='walk'&&this.raw?.environment!=='outdoor';this.status.textContent=mode==='walk'?'WASD / arrows to walk · drag to look · click to edit':'Drag to orbit · scroll to zoom · click a cell to edit';this.cameraAt();this.renderer?.domElement.focus()}
  setLighting(value){this.lightMode=value;if(this.fill){this.fill.intensity=value ? .20 : 2;this.sun.intensity=value ? 0 : 1.5}}
  resetCamera(){if(!this.map)return;this.center={x:this.map[0].length/2,y:this.map.length/2};this.distance=Math.max(this.map[0].length,this.map.length)*1.22;this.yaw=.65;this.pitch=.78;const s=this.raw?.spawn;this.walk={x:(s?.cell?.[0]??1)+.5,y:(s?.cell?.[1]??1)+.5};this.walkYaw=(s?.angle||0)+Math.PI/2;this.walkPitch=0;this.cameraAt()}
  select(cell){this.selected=cell;if(!this.selectedMesh)return;this.selectedMesh.visible=!!cell;if(cell)this.selectedMesh.position.set(cell[0]+.5,groundHeight(this.map||[],cell[0]+.5,cell[1]+.5)+.035,cell[1]+.5)}
@@ -56,8 +57,8 @@ export class StudioViewport{
   const assets=project.campaign.assetLibrary||{};const sig=JSON.stringify([identity,raw,project.enemies,Object.keys(assets)]);if(sig===this.signature&&this.assets===project.campaign.assetLibrary){this.select(cell);return}this.signature=sig;
   const T=this.T,game=project.game,changed=this.identity!==identity;this.identity=identity;this.raw=raw;this.map=raw.map.map(row=>[...row].map(t=>tiles[t]??1));this.map.studioSolids=new Set((raw.decorations||[]).filter(d=>d.solid).map(d=>d.cell.join(",")));this.clearRoot();const epoch=this.epoch;this.root=new T.Group();this.scene.add(this.root);this.pickables=[];
   if(this.assets!==project.campaign.assetLibrary||!this.materials){this.materials?.dispose();this.materials=new MaterialLibrary(T,4,assets);this.assets=project.campaign.assetLibrary}
-  const defaults=DEFAULTS[game],batches=new Map(),roof=new T.Group();this.roof=roof;this.root.add(roof);roof.visible=this.mode==='walk';
-  const material=(type,x,y)=>{const id=surfaceId(raw,type,x,y)||defaults[type];return this.materials.material(Object.hasOwn(MATERIALS,id)||assets[id]?.kind==='material'?id:defaults[type])};
+  const defaults=DEFAULTS[game],batches=new Map(),roof=new T.Group();this.roof=roof;this.root.add(roof);roof.visible=this.mode==='walk'&&raw.environment!=='outdoor';this.scene.background.set(raw.environment==='outdoor'?0x314957:0x131c25);
+  const grass=new T.MeshStandardMaterial({color:0x65794a,roughness:1});this.markMaterials.push(grass);const material=(type,x,y)=>{const assigned=surfaceId(raw,type,x,y);if(type==='floor'&&raw.environment==='outdoor'&&!assigned)return grass;const id=assigned||defaults[type];return this.materials.material(Object.hasOwn(MATERIALS,id)||assets[id]?.kind==='material'?id:defaults[type])};
   const add=(mat,x,y,z,sx,sy,sz,cell,ceiling=false,rot=0)=>{const key=mat.uuid+ceiling;if(!batches.has(key))batches.set(key,{mat,ceiling,in:[]});batches.get(key).in.push({x,y,z,sx,sy,sz,cell,rot})};
   const h=game==='bell'?1.17:1,doors=new Set((raw.doors||[]).map(c=>c.join(',')));
   for(let y=0;y<this.map.length;y++)for(let x=0;x<this.map[y].length;x++){
@@ -80,13 +81,13 @@ export class StudioViewport{
    const mark=marker(c,color,p.group==='enemies'?.35:.2);
    if(model){const holder=new T.Group();holder.position.set(c[0]+.5+(obj.offset?.[0]||0),groundHeight(this.map,c[0]+.5,c[1]+.5)+(obj.visual?.lift||0),c[1]+.5+(obj.offset?.[1]||0));holder.rotation.y=(obj.rotation||Math.PI/2-(obj.angle||0))+(obj.visual?.yaw||0)*Math.PI/180;holder.userData.cell=c;this.root.add(holder);this.pickables.push(holder);this.models.create(pack,model,assets).then(root=>{if(this.epoch!==epoch)return;holder.add(fitDecoration(T,root,scale));mark.visible=false}).catch(()=>{})}
   }
-  let extras={};try{extras=compileStudio(raw,this.map,assets,game)}catch{};extras.assetLibrary=assets;
+  let extras={};try{extras=compileStudio({...raw,triggers:undefined},this.map,assets,game)}catch{};extras.assetLibrary=assets;
   this.extras=buildStudioExtras(T,this.root,extras,this.models,1,(x,y)=>groundHeight(this.map,x,y),{onFallback:(node,d)=>{const mat=new T.MeshStandardMaterial({color:0xc2936a,wireframe:true});this.markMaterials.push(mat);const mesh=new T.Mesh(this.box,mat);mesh.scale.setScalar(d.scale*.65);mesh.position.y=d.scale*.325;node.add(mesh);return mesh}});
   if(this.logicOverlay){
    const fill=new T.MeshBasicMaterial({color:0xff7652,transparent:true,opacity:.40,depthWrite:false});this.markMaterials.push(fill);
    for(const d of raw.decorations||[])if(d.solid){const mesh=new T.Mesh(this.box,fill);mesh.scale.set(.98,.035,.98);mesh.position.set(d.cell[0]+.5,groundHeight(this.map,d.cell[0]+.5,d.cell[1]+.5)+.025,d.cell[1]+.5);this.root.add(mesh)}
    const lineMat=new T.LineBasicMaterial({color:0x63e1cd});this.markMaterials.push(lineMat);
-   for(const e of raw.triggers||[])if(e.action==='open-door'&&e.target){const points=[e.cell,e.target].map(c=>new T.Vector3(c[0]+.5,groundHeight(this.map,c[0]+.5,c[1]+.5)+.6,c[1]+.5));const line=new T.Line(new T.BufferGeometry().setFromPoints(points),lineMat);line.userData.studioLine=true;this.root.add(line)}
+   for(const e of raw.triggers||[])for(const a of eventActions(e))if(a.target){const points=[e.cell,a.target].map(c=>new T.Vector3(c[0]+.5,groundHeight(this.map,c[0]+.5,c[1]+.5)+.6,c[1]+.5));const line=new T.Line(new T.BufferGeometry().setFromPoints(points),lineMat);line.userData.studioLine=true;this.root.add(line)}
   }
   this.pickables.push(this.extras.group);for(const l of extras.lights||[])marker(l.cell,parseInt(l.color.slice(1),16),l.height,.65);
   if(changed||!this.center)this.resetCamera();this.select(cell);this.setLighting(this.lightMode);this.resize();this.cameraAt();
