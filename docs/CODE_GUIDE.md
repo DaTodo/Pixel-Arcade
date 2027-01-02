@@ -107,3 +107,7 @@ npm run test:seo
 The simulation tests do not validate real browser graphics or audio; test those manually
 on Chrome and on your phone. Don't change production Supabase keys, database RPCs,
 CAPTCHA, age screening or score-validation rules for a visual/gameplay experiment.
+
+## Shared 3D assets
+
+See [ASSET_LIBRARY.md](ASSET_LIBRARY.md) for the shared material textures, reusable school props, and how to use them in new games.

@@ -1,6 +1,8 @@
 // Three.js is loaded only when this optional 3D game is started.
 // Pinned MIT-licensed release; no other arcade game requires this CDN.
 import {UNIT,BELL_LOCKERS,BELL_DESKS,doorLeaf,BELL_EXIT,BELL_BREAKER} from './after-bell.js';
+import {MaterialLibrary} from './assets/3d/material-library.js';
+import {placeSchoolProp} from './assets/3d/prefabs/school-props.js';
 // Pinned dependency; loaded only when someone starts After the Bell.
 export const THREE_URL='https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js';
 export async function loadThree(){return import(THREE_URL)}
@@ -15,13 +17,14 @@ export class BellRenderer{
   this.renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});this.renderer.domElement.id='bellScene';this.renderer.domElement.setAttribute('aria-hidden','true');this.renderer.outputColorSpace=T.SRGBColorSpace;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.2;
   this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFSoftShadowMap;
   host.prepend(this.renderer.domElement);this.materials=[];this.textures=[];this.geometries=[];this.batches=new Map();this.unitGeometry=new T.BoxGeometry(1,1,1);this.geometries.push(this.unitGeometry);
+  this.assets=new MaterialLibrary(T,this.renderer.capabilities.getMaxAnisotropy());
   this.scene.add(new T.HemisphereLight(0x7999ac,0x453c32,.46));
   this.flashlight=new T.SpotLight(0xffefd3,125,20,.50,.72,2);this.flashlight.castShadow=true;this.flashlight.shadow.mapSize.set(512,512);this.flashlight.shadow.bias=-.00045;this.flashlight.shadow.normalBias=.025;this.scene.add(this.flashlight,this.flashlight.target);
   this.ambient=new T.PointLight(0x9bb7cd,2.8,4,2);this.scene.add(this.ambient);
   this.lights=[];this.build(model.map);this.makeDoors(model);this.makeEnemy();this.makeItems(model);this.makeFlashlight();this.scene.add(this.camera);this.quality='medium';this.size='';
  }
- // ===== PROCEDURAL TEXTURES =====
- // Generate wall, floor and ceiling texture pixels in a canvas; no external art needed.
+ // ===== FALLBACK PROCEDURAL TEXTURES =====
+ // Keep the original generated texture available until the shared PBR maps load.
  texture(kind){
   const T=this.T,c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d'),r=rand(kind==='wall'?7381:kind==='floor'?1938:90831);
   if(kind==='wall'){g.fillStyle='#a8aaa0';g.fillRect(0,0,512,512);g.fillStyle='#637e77';g.fillRect(0,310,512,202);g.fillStyle='#364b49';g.fillRect(0,304,512,8);g.fillStyle='#3e4e4d';g.fillRect(0,490,512,22)}
@@ -49,7 +52,7 @@ export class BellRenderer{
  // ===== SCHOOL GEOMETRY =====
  // For each open cell, create floor/ceiling and only walls adjacent to solid cells.
  build(map){
-  const U=UNIT,wall=this.mat(0xffffff,{map:this.texture('wall'),roughness:.92}),floor=this.mat(0xffffff,{map:this.texture('floor'),roughness:.68}),ceil=this.mat(0xffffff,{map:this.texture('ceiling')}),trim=this.mat(0x394749),metal=this.mat(0x45605d,{metalness:.35,roughness:.55}),dark=this.mat(0x27353a),wood=this.mat(0x6d5341),paper=this.mat(0xbcc0b0),lamp=this.mat(0xacc6bc,{emissive:0x7eaaa2,emissiveIntensity:1.1});
+  const U=UNIT,wall=this.assets.material('school-painted-wall',{fallbackMap:this.texture('wall')}),floor=this.assets.material('school-terrazzo',{fallbackMap:this.texture('floor')}),ceil=this.assets.material('school-acoustic-ceiling',{fallbackMap:this.texture('ceiling')}),trim=this.mat(0x394749),metal=this.assets.material('school-painted-steel'),dark=this.mat(0x27353a),wood=this.assets.material('school-varnished-wood'),paper=this.mat(0xbcc0b0),lamp=this.mat(0xacc6bc,{emissive:0x7eaaa2,emissiveIntensity:1.1});
   for(let y=0;y<map.length;y++)for(let x=0;x<map[y].length;x++){if(map[y][x])continue;const X=(x+.5)*U,Z=(y+.5)*U;this.put(floor,X,-.08,Z,U,.16,U,0,false);this.put(ceil,X,3.18,Z,U,.13,U,0,false);
    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]])if(map[y+dy]?.[x+dx]!==0){const wx=X+dx*U/2,wz=Z+dy*U/2;this.put(wall,wx,1.56,wz,U,3.12,.14,dx?Math.PI/2:0);this.put(trim,wx,.09,wz,U,.13,.18,dx?Math.PI/2:0)}
   }
@@ -58,13 +61,12 @@ export class BellRenderer{
    const light=new this.T.PointLight(0x91c3b3,8,7,2);light.position.set(X,2.82,Z);this.scene.add(light);this.lights.push(light);
   }
   for(let n=0;n<BELL_LOCKERS.length;n++){const l=BELL_LOCKERS[n],X=l.x*U,Z=l.y*U,ry=n===0?Math.PI/2:n===1?-Math.PI/2:n===2?Math.PI/2:-Math.PI/2;
-   this.put(metal,X,1.08,Z,.68,2.16,.49,ry);const front=(lx,ly,lz,sx,sy,sz)=>this.put(dark,X+Math.sin(ry)*lz+Math.cos(ry)*lx,ly,Z+Math.cos(ry)*lz-Math.sin(ry)*lx,sx,sy,sz,ry);
-   front(0,1.08,.253,.64,.03,.023);for(let j=0;j<4;j++)front(0,1.78+j*.06,.254,.40,.018,.024);front(.24,1.12,.27,.06,.18,.05)
+   placeSchoolProp(this,'locker',{metal,dark,trim},X,Z,ry);
   }
   // Furnishings sit beside walls, leaving the room centers open.
   // Furniture dimensions correspond to the simulation collision boxes.
   for(const [x,y] of BELL_DESKS){
-   const X=x*U,Z=y*U;this.put(wood,X,.81,Z,.68,.11,1.12);for(const dx of [-.25,.25])for(const dz of [-.43,.43])this.put(trim,X+dx,.37,Z+dz,.065,.74,.065);this.put(paper,X,.88,Z,.32,.025,.41,.12);
+   placeSchoolProp(this,'desk',{wood,trim,paper},x*U,y*U);
   }
   // Classroom notice boards and labels, outside direct traversable paths.
   for(const [x,y,label] of [[1.08,3,'OFFICE'],[15.92,3,'SCIENCE'],[1.08,12,'CLASS 1'],[15.92,12,'CLASS 2']]){const ry=x<8?Math.PI/2:-Math.PI/2;this.sign(label,x*U,2.18,y*U,ry)}
@@ -74,7 +76,7 @@ export class BellRenderer{
  // ===== HINGED DOOR MODELS =====
  // The mesh group is positioned at the hinge; frames remain static.
  makeDoors(model){
-  const T=this.T,U=UNIT,frame=this.mat(0x354340),wood=this.mat(0x5b4c3e,{roughness:.7}),plate=this.mat(0x788987,{metalness:.6,roughness:.4}),windowMat=this.mat(0x172b30,{roughness:.35});
+  const T=this.T,U=UNIT,frame=this.mat(0x354340),wood=this.assets.material('school-varnished-wood'),plate=this.mat(0x788987,{metalness:.6,roughness:.4}),windowMat=this.mat(0x172b30,{roughness:.35});
   this.doorMeshes=[];
   // Read the same leaf endpoints as collision to match the visible door angle.
   for(const d of model.doors){
@@ -142,5 +144,5 @@ export class BellRenderer{
  }
  // ===== GPU CLEANUP =====
  // Dispose materials, textures, geometry and DOM canvas, preventing leaks on restart.
- dispose(){for(const m of this.materials)m.dispose();for(const t of this.textures)t.dispose();for(const g of this.geometries)g.dispose();this.renderer.dispose();this.renderer.domElement.remove()}
+ dispose(){this.assets.dispose();for(const m of this.materials)m.dispose();for(const t of this.textures)t.dispose();for(const g of this.geometries)g.dispose();this.renderer.dispose();this.renderer.domElement.remove()}
 }
