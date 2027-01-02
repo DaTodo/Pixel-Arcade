@@ -50,11 +50,11 @@ function syncAmbience(){const wanted=sound&&active?.id==="depths"&&mode==="runni
 function releaseMouse(){if(document.pointerLockElement===canvas)document.exitPointerLock?.()}
 const bellAudio=new BellAudio();
 const levelSound=new LevelSound();
-function levelFx(kind,pos){return !!(sound&&mode==='running'&&!document.hidden&&['depths','bell'].includes(active?.id)&&levelSound.event(model?.floor,kind,pos))}
+function levelFx(kind,pos){return !!(sound&&mode==='running'&&!document.hidden&&['depths','bell'].includes(active?.id)&&levelSound.event(model?.floor,kind,pos,model?.p,audio))}
 const marshAudio=new MarshAudio();
 function syncMarshAudio(){marshAudio.sync(audio,sound&&active?.id==='marsh'&&mode==='running'&&!document.hidden)}
 function bellStep(running){if(!levelFx('footstep',model?.p))bellAudio.playerStep(running)}
-function syncBellAudio(dt=0){if(!sound||mode!=='running'||document.hidden||!['depths','bell'].includes(active?.id))levelSound.stop();bellAudio.sync(audio,sound&&active?.id==='bell'&&mode==='running'&&!document.hidden,model,dt)}
+function syncBellAudio(dt=0){if(!sound||mode!=='running'||document.hidden||!['depths','bell'].includes(active?.id))levelSound.stop();else levelSound.sync(model?.floor,model?.p,audio);bellAudio.sync(audio,sound&&active?.id==='bell'&&mode==='running'&&!document.hidden,model,dt)}
 function updateSound(){$('focusBellSound').textContent=sound?'Sound on':'Sound off';$('focusBellSound').setAttribute('aria-pressed',String(sound));$('sound').textContent='Sound: '+(sound?'on':'off');$('sound').setAttribute('aria-pressed',String(sound))}
 $('sound').onclick=()=>{sound=!sound;if(sound){try{audio ||=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}}updateSound();save();syncAmbience();syncBellAudio();syncMarshAudio();if(sound&&active?.id==='bell'&&mode==='running')bellAudio.prime(audio)};
 $('focusBellSound').onclick=()=>$('sound').click();

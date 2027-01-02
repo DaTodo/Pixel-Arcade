@@ -140,14 +140,14 @@ export class DungeonWorld{
   for(const e of game.enemies)this.makeEnemy(e);
  }
  makeChest(chest){
-  const holder=new this.T.Group();holder.position.set(chest.x*U,groundHeight(this.floorMap,chest.x,chest.y)*U,chest.y*U);this.level.add(holder);
+  const holder=new this.T.Group();holder.position.set(chest.x*U,groundHeight(this.floorMap,chest.x,chest.y)*U,chest.y*U);this.level.add(holder);if(chest.visual){holder.scale.setScalar(chest.visual.scale);holder.rotation.y=chest.visual.yaw*Math.PI/180;holder.position.y+=chest.visual.lift*U}
   const body=new this.T.Group();holder.add(body);this.cube(body,this.wood,0,.15*U,0,.65*U,.30*U,.40*U);
   this.useAsset(body,'dungeon','treasure-chest',.65*U,.41*U,.40*U,false);
   const opened=new this.T.Group();holder.add(opened);opened.visible=false;this.cube(opened,this.wood,0,.12*U,0,.65*U,.24*U,.40*U);const lid=this.cube(opened,this.wood,0,.37*U,-.13*U,.65*U,.10*U,.4*U);lid.rotation.x=.84;
   this.objects.set(chest,{holder,body,opened});
  }
  makeItem(item){
-  const g=new this.T.Group();g.position.set(item.x*U,groundHeight(this.floorMap,item.x,item.y)*U,item.y*U);this.level.add(g);
+  const g=new this.T.Group();g.position.set(item.x*U,groundHeight(this.floorMap,item.x,item.y)*U,item.y*U);this.level.add(g);if(item.visual){g.scale.setScalar(item.visual.scale);g.position.y+=item.visual.lift*U}
   const color=item.type==='potion'?this.red:item.type==='relic'?this.fire:this.gold;
   if(item.type==='potion'){this.ball(g,color,0,.16*U,0,.11*U,.16*U,.11*U);this.rod(g,this.wood,0,.32*U,0,.045*U,.09*U)}
   else if(item.type==='coins'){for(let i=0;i<4;i++)this.rod(g,color,(i%2-.5)*.11*U,.025*U+i*.018*U,((i>>1)-.5)*.10*U,.068*U,.035*U)}
@@ -158,6 +158,7 @@ export class DungeonWorld{
   const holder=new this.T.Group();this.level.add(holder);const [w,h]=ENEMY_SIZE[e.sprite||e.type]||ENEMY_SIZE.shade;
   const mat=e.type==='shade'?this.dark:e.type==='warden'?this.wood:this.rubble;
   this.cube(holder,mat,0,h*U*.41,0,w*U*.60,h*U*.65,w*U*.40);this.ball(holder,this.pale,0,h*U*.81,0,w*U*.25,h*U*.17,w*U*.25);
+  if(e.visual)holder.scale.setScalar(e.visual.scale);
   const visual={holder,rig:null};this.enemies.set(e,visual);
   this.useAsset(holder,'monsters',e.model||IDS[e.type]||IDS.shade,w*U,h*U,w*U*.72,true,root=>{visual.rig=monsterRig(root)});
  }
@@ -176,10 +177,10 @@ export class DungeonWorld{
   this.scene.fog.near=radius*.52;this.scene.fog.far=radius;this.light.distance=radius;this.light.color.set(profile.color);this.light.intensity=(profile===lightProfiles.orb?37:32)*flicker;
   this.light.position.copy(this.camera.position);this.light.position.y-=.08;this.held.rotation.z=.05*Math.sin(t*3);if(this.flame)this.flame.scale.y=.14*(.88+.12*Math.sin(t*16));
   for(const {model,segments} of this.doors)for(const [index,s] of doorVisual(model).entries()){const m=segments[index];m.position.set(s.x,s.y,s.z);m.rotation.y=s.yaw}
-  for(const [obj,entry] of this.objects){if(entry.item){entry.holder.visible=game.items.includes(obj)&&!obj.taken;entry.holder.rotation.y=t*.75}else{entry.body.visible=!obj.opened;entry.opened.visible=!!obj.opened}}
+  for(const [obj,entry] of this.objects){if(entry.item){entry.holder.visible=game.items.includes(obj)&&!obj.taken;entry.holder.rotation.y=t*.75+(obj.visual?.yaw||0)*Math.PI/180}else{entry.body.visible=!obj.opened;entry.opened.visible=!!obj.opened}}
   this.exitGate.visible=!game.unlocked();this.exitGlow.visible=game.unlocked();
   for(const [e,v] of this.enemies){const d=Math.hypot(e.x-p.x,e.y-p.y),visible=e.hp>0&&lightStrength(d,profile)>.015;v.holder.visible=visible;if(!visible)continue;
-   let y=groundHeight(game.map,e.x,e.y)*U;v.holder.position.set(e.x*U,y,e.y*U);v.holder.rotation.y=Math.PI/2-e.angle;
+   let y=groundHeight(game.map,e.x,e.y)*U;v.holder.position.set(e.x*U,y+(e.visual?.lift||0)*U,e.y*U);v.holder.rotation.y=Math.PI/2-e.angle+(e.visual?.yaw||0)*Math.PI/180;
    if(v.rig){const attack=e.windup>0||e.lunge>0,state=attack?'ATTACK':e.moving?(e.awake?'CHASE':'PATROL'):e.suspicion>.4?'SEARCH':'IDLE';const bob=poseMonster(v.rig,{time:t,distance:e.walkPhase||0,moving:e.moving,state,look:0},dt);v.holder.position.y+=bob*.35}
    else if(e.moving)v.holder.position.y+=Math.abs(Math.sin((e.walkPhase||0)*7))*.035;
   }

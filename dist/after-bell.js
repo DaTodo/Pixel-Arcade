@@ -69,9 +69,9 @@ export class AfterBell{
   this.props=this.floor.props;this.lockers=propsOf(this.floor,'locker');this.desks=propsOf(this.floor,'desk').map(({x,y})=>[x,y]);this.fixtures={lockers:this.lockers,desks:this.desks};
   this.exit=this.floor.exit;this.breaker=propsOf(this.floor,'breaker')[0];this.patrol=this.floor.enemies[0].patrol;
   this.doors=makeDoors(this.floor);this.doorNoise=null;this.exertion=0;this.tension=0;this.running=false;this.caught=0;
-  const e=this.floor.enemies[0];this.enemy={type:e.type,...(e.audio?{audio:e.audio}:{}),x:e.x,y:e.y,angle:e.angle,stats:{...(options.data?.enemyStats||enemyStats)[e.type],...(e.model?{model:e.model}:{})},state:'PATROL',patrol:0,goal:null,path:[],repath:0,memory:0,walk:0,step:0,look:0,scan:0,pause:0,previousState:'PATROL'};
+  const e=this.floor.enemies[0];this.enemy={type:e.type,...(e.visual?{visual:e.visual}:{}),...(e.audio?{audio:e.audio}:{}),x:e.x,y:e.y,angle:e.angle,stats:{...(options.data?.enemyStats||enemyStats)[e.type],...(e.model?{model:e.model}:{})},state:'PATROL',patrol:0,goal:null,path:[],repath:0,memory:0,walk:0,step:0,look:0,scan:0,pause:0,previousState:'PATROL'};
   // Choose from the primary cell and optional alternates on every restart.
-  this.items=this.floor.items.map(i=>({id:i.type,...choose(rng,[{x:i.x,y:i.y},...i.alternates]),taken:false}));
+  this.items=this.floor.items.map(i=>({id:i.type,...(i.visual?{visual:i.visual}:{}),...choose(rng,[{x:i.x,y:i.y},...i.alternates]),taken:false}));
   // Initial stamina, battery and quest state; score is local, not ranked.
   this.flashlight=true;this.battery=100;this.stamina=100;this.crouched=false;this.hidden=false;this.power=false;this.key=false;this.fuse=false;
   this.score=0;this.hp=1;this.elapsed=0;this.over=false;this.message=this.floor.story;this.notice=4;this.lastLight=false;this.step=0;this.alert=0;this.renderer=null;this.quality='medium';

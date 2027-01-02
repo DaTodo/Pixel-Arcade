@@ -1,4 +1,4 @@
-import {validateAssetLibrary,compileAppearance,modelId,compileAudio} from './level-assets.js';
+import {validateAssetLibrary,compileAppearance,compileVisual,modelId,compileAudio} from './level-assets.js';
 // Same chapter, tile, cell, door, enemy and item contract as Dungeon Depths.
 // School-specific fields add randomized pickups and positioned furniture.
 import {check,str,list,num,own,compileGrid,compileChapters} from './level-schema.js';
@@ -16,9 +16,9 @@ export function compileBellData(campaign,definitions){
  const chapters=compileChapters(campaign,(f,at)=>{
   const {map,point,doors}=compileGrid(f,at,{allowed:['#','.','D'],walkable:t=>t===0});
   const required=list(f.required??[],at+' required');check(required.every(k=>['key','fuse','power'].includes(k)),at+' unknown exit requirement');
-  const enemies=list(f.enemies??[],at+' enemies').map(e=>{check(own(enemyStats,e.type),at+' unknown enemy '+e.type);const p=point(e.cell,'enemy');return {type:e.type,...p,...(e.model?{model:modelId(e.model,assets)}:{}),...(e.audio?{audio:compileAudio(e.audio,assets,'bell')}:{}),angle:num(e.angle??0,at+' enemy angle'),patrol:[p,...list(e.patrol??[],at+' patrol').map(c=>point(c,'patrol'))]}});
+  const enemies=list(f.enemies??[],at+' enemies').map(e=>{check(own(enemyStats,e.type),at+' unknown enemy '+e.type);const p=point(e.cell,'enemy',false,e.offset??[0,0]);return {type:e.type,...p,...compileVisual(e.visual),...(e.model?{model:modelId(e.model,assets)}:{}),...(e.audio?{audio:compileAudio(e.audio,assets,'bell')}:{}),angle:num(e.angle??0,at+' enemy angle'),patrol:[p,...list(e.patrol??[],at+' patrol').map(c=>point(c,'patrol'))]}});
   check(enemies.length===1,at+' After the Bell currently requires exactly one hall monitor');
-  const items=list(f.items??[],at+' items').map(e=>{check(['key','fuse','battery'].includes(e.type),at+' unknown item '+e.type);return {type:e.type,...point(e.cell,'item'),alternates:list(e.alternates??[],at+' alternates').map(c=>point(c,'alternate item'))}});
+  const items=list(f.items??[],at+' items').map(e=>{check(['key','fuse','battery'].includes(e.type),at+' unknown item '+e.type);return {type:e.type,...point(e.cell,'item',false,e.offset??[0,0]),...compileVisual(e.visual),alternates:list(e.alternates??[],at+' alternates').map(c=>point(c,'alternate item'))}});
   check(new Set(items.map(i=>i.type)).size===items.length,at+' use alternates rather than duplicate item types');
   for(const key of ['key','fuse'])if(required.includes(key)||(key==='fuse'&&required.includes('power')))check(items.some(i=>i.type===key),at+' missing required '+key);
   const props=list(f.props??[],at+' props').map(p=>{check(['locker','desk','light','sign','breaker'].includes(p.type),at+' unknown prop '+p.type);return {type:p.type,...point(p.cell,'prop',false,p.offset??[0,0]),rotation:num(p.rotation??0,at+' prop rotation'),...(p.type==='sign'?{text:str(p.text,at+' sign text')}:{})}});
