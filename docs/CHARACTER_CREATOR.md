@@ -41,3 +41,39 @@ photorealistic human scanning or arbitrary skinned animation imports.
 
 Run the tests using the pinned Three.js 0.160.1 module:
 `THREE_MODULE=/path/to/three.module.mjs node tests/character-creator.mjs`.
+
+## Anatomical Creator (upgrade)
+
+New **Hollow stalker**, **Revenant**, and **Ash wraith** designs start in
+Anatomical mode. Existing presets/drafts continue to use Classic mode; switch
+**Mesh style** at any time for a different workflow. Anatomical characters use
+original UV-mapped lofted surfaces and weighted bones across elbows and knees.
+Head, torso, fingers and clothing surfaces are separate overlapping components,
+not a single watertight sculpt. Body/face controls rebuild the mesh at export
+time (baked deformation) rather than storing editable glTF morph targets in
+the resulting file. Preset JSON retains those parameters.
+
+- Sculpt body proportions, gauntness, ribs, hunch, eye sockets, jaw, mouth and
+  finger/leg length.
+- Select natural/pale/mottled/cracked/stone/scaled surface, adjust weathering,
+  veins and roughness. Three original 128×128 procedural PNG maps (base color,
+  normal, metallic/roughness) are embedded in the model, so previews and
+  published models need no separate textures.
+- Use Face view or Horror lighting to inspect the result. Gear options remain
+  in Classic mode pending equipment support for skinned meshes.
+- Export or save to the private R2 library as before. Typical advanced models
+  are about 530–575 KiB, within the existing 768 KiB embedded-model limit.
+  Multiple embedded models may hit the project-wide limit; use R2 to reuse them.
+
+Custom self-contained GLBs can now use the pinned Three.js GLTFLoader for
+standard skeletal meshes, morph targets and animation clips. Clip names such as
+Idle, Walk, Run, Search and Attack are mapped to game states. Models with
+arbitrary external URLs, excessive complexity, or required Draco/Meshopt/KTX2
+decoders are rejected; export uncompressed embedded GLB. The lightweight loader
+continues to handle our original and anatomical packs. Each skinned model
+instance gets independent bones. No existing levels, public release data,
+Supabase credentials or R2 bindings are modified.
+
+For full Node regression checks, supply the pinned Three module and the
+matching GLTFLoader module (with its imports resolved locally):
+`THREE_MODULE=/path/to/three.module.mjs GLTF_LOADER_MODULE=/path/to/GLTFLoader.mjs node tests/anatomical-creator.mjs`.

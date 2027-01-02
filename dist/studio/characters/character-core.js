@@ -7,18 +7,26 @@ export const PRESETS={
  knight:{label:'Knight',skin:'#b78868',outfit:'#6a7987',pants:'#394653',hair:'#3b3027',accent:'#d9b971',height:1.85,build:1.22,head:1,limbs:1,hairstyle:'helmet',gear:'sword',eyes:'#302a26'},
  goblin:{label:'Goblin',skin:'#78975a',outfit:'#624837',pants:'#4a4637',hair:'#333d28',accent:'#bca26a',height:1.35,build:.86,head:1.26,limbs:1.12,hairstyle:'bald',gear:'dagger',eyes:'#c7b65c'},
  skeleton:{label:'Skeleton',skin:'#d5cbb2',outfit:'#c4bda8',pants:'#a59e8d',hair:'#403c35',accent:'#8c8982',height:1.8,build:.82,head:1.05,limbs:1,hairstyle:'bald',gear:'none',eyes:'#171d22'},
+ stalker:{label:'Hollow stalker',skin:'#b4b1a7',outfit:'#3f4241',pants:'#302f30',hair:'#242323',accent:'#77736b',height:2.15,build:.74,head:1.13,limbs:1.23,hairstyle:'bald',gear:'none',eyes:'#242127',modelStyle:'anatomical',skinStyle:'pale',outfitStyle:'ragged',gaunt:.85,ribs:.84,hunch:.42,weather:.65,veins:.35,eyeDepth:.75,jaw:.82,mouth:.66,fingers:1.25,legs:1.12},
+ revenant:{label:'Revenant',skin:'#857e75',outfit:'#463e38',pants:'#45423d',hair:'#272421',accent:'#77716a',height:1.88,build:.92,head:1.08,limbs:1.12,hairstyle:'bald',gear:'none',eyes:'#cec1a1',modelStyle:'anatomical',skinStyle:'mottled',outfitStyle:'ragged',gaunt:.55,ribs:.6,hunch:.22,weather:.82,veins:.52,eyeDepth:.7,jaw:.92,mouth:.42,fingers:1.12,legs:1},
+ wraith:{label:'Ash wraith',skin:'#49494c',outfit:'#29272c',pants:'#26252a',hair:'#29292b',accent:'#737882',height:2.3,build:.76,head:.98,limbs:1.25,hairstyle:'long',gear:'none',eyes:'#e8e5cd',modelStyle:'anatomical',skinStyle:'cracked',outfitStyle:'ragged',gaunt:.9,ribs:.9,hunch:.65,weather:.8,veins:.15,eyeDepth:.9,jaw:.75,mouth:.85,fingers:1.4,legs:1.15},
  brute:{label:'Brute',skin:'#657c70',outfit:'#51423b',pants:'#332e2c',hair:'#313e35',accent:'#95765e',height:2.2,build:1.42,head:1.08,limbs:1.1,hairstyle:'mohawk',gear:'club',eyes:'#ecb066'}
 };
 export const HAIR=['bald','short','long','mohawk','cap','helmet'];
 export const GEAR=['none','badge','sword','dagger','club','shield'];
 export const COLORS=['skin','outfit','pants','hair','accent','eyes'];
 export const RANGES={height:[1,2.6],build:[.65,1.55],head:[.75,1.4],limbs:[.75,1.25]};
+export const SCULPT_RANGES={gaunt:[0,1],ribs:[0,1],hunch:[0,1],eyeDepth:[0,1],jaw:[.65,1.45],mouth:[0,1],fingers:[.65,1.5],legs:[.8,1.2]};
+export const MATERIAL_RANGES={weather:[0,1],veins:[0,1],roughness:[.25,1]};
+export const SKIN_STYLES=['natural','pale','mottled','cracked','stone','scaled'];
+export const OUTFIT_STYLES=['clothed','ragged','skin'];
 export const preset=(type='human')=>normalizeCharacter({type,name:PRESETS[type]?.label||'Human'});
 export function normalizeCharacter(value={}){
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid character preset');
  const type=Object.hasOwn(PRESETS,value.type)?value.type:'human',base=PRESETS[type],out={version:1,type,name:typeof value.name==='string'?value.name.trim().slice(0,80):base.label};
  if(!out.name)out.name=base.label;
- for(const [key,[min,max]] of Object.entries(RANGES)){const n=value[key];out[key]=typeof n==='number'&&Number.isFinite(n)?Math.max(min,Math.min(max,n)):base[key]}
+ for(const [key,[min,max]] of Object.entries({...RANGES,...SCULPT_RANGES,...MATERIAL_RANGES})){const n=value[key];out[key]=typeof n==='number'&&Number.isFinite(n)?Math.max(min,Math.min(max,n)):base[key]??({jaw:1,fingers:1,legs:1,roughness:.82}[key]??0)}
+ out.modelStyle=['articulated','anatomical'].includes(value.modelStyle)?value.modelStyle:base.modelStyle||'articulated';out.skinStyle=SKIN_STYLES.includes(value.skinStyle)?value.skinStyle:base.skinStyle||'natural';out.outfitStyle=OUTFIT_STYLES.includes(value.outfitStyle)?value.outfitStyle:base.outfitStyle||'clothed';
  for(const key of COLORS)out[key]=typeof value[key]==='string'&&/^#[0-9a-f]{6}$/i.test(value[key])?value[key].toLowerCase():base[key];
  out.hairstyle=HAIR.includes(value.hairstyle)?value.hairstyle:base.hairstyle;out.gear=GEAR.includes(value.gear)?value.gear:base.gear;return out;
 }
