@@ -302,3 +302,6 @@ body.gameFocus{overflow:hidden;overscroll-behavior:none}
 @media (orientation:landscape) and (max-height:600px) and (any-pointer:coarse){
  @supports (width:1cqw){.cabinet.focusMode.bell3D .screen canvas{width:min(100cqw,166.6667cqh);height:auto;aspect-ratio:5/3}}
 }
+
+/* Marsh Hunter: smooth vector artwork at native canvas resolution. */
+.marshPreview .screen canvas{image-rendering:auto}

@@ -10,7 +10,7 @@ const template=fs.readFileSync(path.join(root,'src/arcade.html'),'utf8');
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const replace=(html,start,end,value)=>{if(!html.includes(start)||!html.includes(end))throw Error('Missing template marker '+start);return html.slice(0,html.indexOf(start))+value+html.slice(html.indexOf(end)+end.length)};
 const rootTitle='Free Retro Browser Games | RetroPlayForge';
-const rootDesc='Play seven original browser games free in your browser. Space shooters, survival, dungeon crawling, first-person adventure, 3D horror, flying and chicken rescue. No download or account required.';
+const rootDesc='Play eight original browser games free in your browser. Space shooters, survival, dungeon crawling, first-person adventure, 3D horror, flying and chicken rescue. No download or account required.';
 const head=(game=null)=>{
  const title=game?game.title+' | RetroPlayForge':rootTitle;
  const desc=game?game.desc:rootDesc;
