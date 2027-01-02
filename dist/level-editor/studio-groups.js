@@ -51,7 +51,7 @@ export function captureGroup(project,f,refs,anchor,name='Furniture group'){
  const members=validMembers(f,refs);if(!members.length)throw Error('No furniture in the selected cell or group.');
  const assets={},entries=members.map(p=>{
   const o=clone(getPlacement(f,p));delete o.studioGroup;delete o.studioGroupName;
-  if(o.model&&project.campaign.assetLibrary?.[o.model])assets[o.model]=clone(project.campaign.assetLibrary[o.model]);
+  for(const id of [o.model,o.style?.model,o.style?.material])if(id&&project.campaign.assetLibrary?.[id])assets[id]=clone(project.campaign.assetLibrary[id]);
   o.cell=[o.cell[0]-anchor[0],o.cell[1]-anchor[1]];return {group:p.group,object:o};
  });
  return {group:'assembly',name,entries,assets};

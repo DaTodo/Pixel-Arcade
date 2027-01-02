@@ -1,3 +1,4 @@
+import {objectVisualSpec,buildObjectVisual,updateStyledExit,exitLabel} from './studio-object-visual.js';
 import {studioPose} from './assets/3d/studio-animation.js';
 import {buildStudioExtras} from './studio-extras.js';
 import {surfaceId} from './level-assets.js';
@@ -25,7 +26,7 @@ export class BellRenderer{
   host.prepend(this.renderer.domElement);this.materials=[];this.textures=[];this.geometries=[];this.batches=new Map();this.unitGeometry=new T.BoxGeometry(1,1,1);this.geometries.push(this.unitGeometry);
   this.assets=new MaterialLibrary(T,this.renderer.capabilities.getMaxAnisotropy(),model.floor?.assetLibrary);
   this.models=new ModelLibrary(T);this.disposed=false;
-  this.scene.add(new T.HemisphereLight(0x7999ac,0x453c32,.46));
+  const scene=model.floor.sceneSettings||{};if(scene.background)this.scene.background.set(scene.background);if(scene.fogColor)this.scene.fog.color.set(scene.fogColor);this.scene.add(new T.HemisphereLight(scene.ambientColor??0x7999ac,0x453c32,scene.ambientIntensity??.46));
   this.flashlight=new T.SpotLight(0xffefd3,125,20,.50,.72,2);this.flashlight.castShadow=true;this.flashlight.shadow.mapSize.set(512,512);this.flashlight.shadow.bias=-.00045;this.flashlight.shadow.normalBias=.025;this.scene.add(this.flashlight,this.flashlight.target);
   this.ambient=new T.PointLight(0x9bb7cd,2.8,4,2);this.scene.add(this.ambient);
   this.lights=[];this.build(model.map);this.makeDoors(model);this.makeEnemy();if(model.enemy.visual)this.enemy.scale.setScalar(model.enemy.visual.scale);this.monitorRig=monitorRig(this.enemy,{head:this.head,arms:this.arms,legs:this.legs});this.lastMonitorTime=0;this.loadMonitorModel();this.makeItems(model);this.makeFlashlight();this.scene.add(this.camera);this.quality='medium';this.size='';if(model.floor?.decorations?.length||model.floor?.lights?.length)this.studioExtras=buildStudioExtras(T,this.scene,model.floor,this.models,UNIT);
@@ -56,6 +57,10 @@ export class BellRenderer{
   const T=this.T,c=document.createElement('canvas');c.width=512;c.height=128;const g=c.getContext('2d');g.fillStyle='#1d292b';g.fillRect(0,0,512,128);g.strokeStyle='#637677';g.lineWidth=7;g.strokeRect(5,5,502,118);g.fillStyle=color;g.font='bold 48px Arial';g.textAlign='center';g.textBaseline='middle';g.fillText(text,256,64);
   const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;this.textures.push(tex);const mat=new T.MeshBasicMaterial({map:tex});this.materials.push(mat);const geo=new T.PlaneGeometry(1.65,.42);this.geometries.push(geo);const mesh=new T.Mesh(geo,mat);mesh.position.set(x,y,z);mesh.rotation.y=ry;this.scene.add(mesh);
  }
+ styled(parent,style,kind,type,anchor,material,exact=false){
+  const spec=objectVisualSpec('bell',kind,type);
+  return buildObjectVisual(this.T,parent,{style,...spec,anchor,baseOffset:spec.offset,baseLift:spec.lift,unit:UNIT,geometry:this.unitGeometry,material,models:this.models,assets:this.model.floor.assetLibrary,materialFor:id=>this.assets.material(id),alive:()=>!this.disposed,exact,addLabel:(...args)=>exitLabel(this.T,...args,this)});
+ }
  // ===== SCHOOL GEOMETRY =====
  // For each open cell, create floor/ceiling and only walls adjacent to solid cells.
  build(map){
@@ -63,16 +68,16 @@ export class BellRenderer{
   for(let y=0;y<map.length;y++)for(let x=0;x<map[y].length;x++){if(map[y][x])continue;const X=(x+.5)*U,Z=(y+.5)*U;this.put(surface(this,'floor',x,y,floor),X,-.08,Z,U,.16,U,0,false);this.put(surface(this,'ceiling',x,y,ceil),X,3.18,Z,U,.13,U,0,false);
    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]])if(map[y+dy]?.[x+dx]!==0){const wx=X+dx*U/2,wz=Z+dy*U/2;this.put(surface(this,'wall',x+dx,y+dy,wall),wx,1.56,wz,U,3.12,.14,dx?Math.PI/2:0);this.put(trim,wx,.09,wz,U,.13,.18,dx?Math.PI/2:0)}
   }
-  for(const {x,y} of this.model.props.filter(p=>p.type==='light')){
-   const X=x*U,Z=y*U;this.put(dark,X,3.05,Z,1.3,.14,.38);this.put(lamp,X,2.97,Z,1.13,.045,.24,0,false);
+  for(const {x,y,style} of this.model.props.filter(p=>p.type==='light')){
+   const X=x*U,Z=y*U;if(!style){this.put(dark,X,3.05,Z,1.3,.14,.38);this.put(lamp,X,2.97,Z,1.13,.045,.24,0,false)}
    const light=new this.T.PointLight(0x91c3b3,8,7,2);light.position.set(X,2.82,Z);this.scene.add(light);this.lights.push(light);
   }
-  for(const l of this.model.lockers)placeSchoolProp(this,'locker',{metal,dark,trim},l.x*U,l.y*U,l.rotation);
+  for(const l of this.model.lockers.filter(p=>!p.style))placeSchoolProp(this,'locker',{metal,dark,trim},l.x*U,l.y*U,l.rotation);
   // The same fixture positions drive physics and visual placement.
-  for(const [x,y] of this.model.desks)placeSchoolProp(this,'desk',{wood,trim,paper},x*U,y*U);
-  for(const p of this.model.props.filter(p=>p.type==='sign'))this.sign(p.text,p.x*U,2.18,p.y*U,p.rotation);
-  const exit=this.model.exit;this.put(dark,exit.x*U,1.26,(exit.y-.21)*U,1.8,2.52,.19);this.put(metal,exit.x*U+.6,1.02,(exit.y-.10)*U,.11,.30,.12);this.sign('EXIT',exit.x*U,2.80,(exit.y-.07)*U,0,'#a4ffae');
-  const b=this.model.breaker;this.put(dark,b.x*U,1.15,b.y*U,.52,.76,.30);this.sign('POWER',b.x*U,1.83,b.y*U+.16,0,'#ffd294');this.flush();
+  for(const {x,y,style} of this.model.props.filter(p=>p.type==='desk'))if(!style)placeSchoolProp(this,'desk',{wood,trim,paper},x*U,y*U);
+  for(const p of this.model.props.filter(p=>p.type==='sign'&&!p.style))this.sign(p.text,p.x*U,2.18,p.y*U,p.rotation);
+  const exit=this.model.exit;if(exit.style){this.styledExit=this.styled(this.scene,exit.style,'exit',null,[exit.x*U,0,exit.y*U],dark)}else{this.put(dark,exit.x*U,1.26,(exit.y-.21)*U,1.8,2.52,.19);this.put(metal,exit.x*U+.6,1.02,(exit.y-.10)*U,.11,.30,.12);this.sign('EXIT',exit.x*U,2.80,(exit.y-.07)*U,0,'#a4ffae')}
+  const b=this.model.breaker;if(!b.style){this.put(dark,b.x*U,1.15,b.y*U,.52,.76,.30);this.sign('POWER',b.x*U,1.83,b.y*U+.16,0,'#ffd294')}for(const p of this.model.props.filter(p=>p.style))this.styled(this.scene,{...p.style,yaw:(p.style.yaw||0)+(p.rotation||0)*180/Math.PI},'prop',p.type,[p.x*U,0,p.y*U],p.type==='desk'?wood:metal);this.flush();
  }
  // ===== HINGED DOOR MODELS =====
  // The mesh group is positioned at the hinge; frames remain static.
@@ -83,9 +88,9 @@ export class BellRenderer{
   for(const d of model.doors){
    const [h]=doorLeaf(d,0),g=new T.Group();g.position.set(h.x*U,0,h.y*U);this.scene.add(g);
    const width=.68*U;
-   this.mesh(new T.BoxGeometry(width,2.45,.10),surface(this,'door',d.x,d.y,wood),g,width/2,1.225,0);
+   if(d.style){this.styled(g,d.style,'door',null,[width/2,0,0],surface(this,'door',d.x,d.y,wood),true)}else{this.mesh(new T.BoxGeometry(width,2.45,.10),surface(this,'door',d.x,d.y,wood),g,width/2,1.225,0);
    this.mesh(new T.BoxGeometry(.35,.58,.112),windowMat,g,width*.72,1.75,0);
-   for(const z of [-.085,.085])this.mesh(new T.BoxGeometry(.19,.06,.10),plate,g,width*.86,1.08,z);
+   for(const z of [-.085,.085])this.mesh(new T.BoxGeometry(.19,.06,.10),plate,g,width*.86,1.08,z)}
    this.doorMeshes.push(g);
    // Jambs and transom never move with the leaf.
    const ry=d.axis==='x'?Math.PI/2:0;
@@ -130,8 +135,8 @@ export class BellRenderer{
  // ===== PICKUPS =====
  // Each collectible has its own 3D mesh group keyed by item ID.
  makeItems(model){
-  const T=this.T;this.items=new Map();for(const i of model.items){const g=new T.Group();g.position.set(i.x*UNIT,.64,i.y*UNIT);if(i.visual)g.scale.setScalar(i.visual.scale);this.scene.add(g);this.items.set(i.id,g);const color=i.id==='key'?0xffc777:i.id==='fuse'?0x81dce0:0xa8e8a3,mat=this.mat(color,{metalness:.35,emissive:color,emissiveIntensity:.25});
-   if(i.id==='key'){this.mesh(new T.TorusGeometry(.15,.045,8,20),mat,g,0,.1,0);this.mesh(new T.BoxGeometry(.065,.36,.065),mat,g,0,-.2,0);this.mesh(new T.BoxGeometry(.14,.06,.07),mat,g,.05,-.31,0)}
+  const T=this.T;this.items=new Map();for(const i of model.items){const g=new T.Group();g.position.set(i.x*UNIT,.64,i.y*UNIT);if(i.visual&&!i.style)g.scale.setScalar(i.visual.scale);this.scene.add(g);this.items.set(i.id,g);const color=i.id==='key'?0xffc777:i.id==='fuse'?0x81dce0:0xa8e8a3,mat=this.mat(color,{metalness:.35,emissive:color,emissiveIntensity:.25});
+   if(i.style){this.styled(g,i.style,'item',i.id,[0,-.25,0],mat);continue}if(i.id==='key'){this.mesh(new T.TorusGeometry(.15,.045,8,20),mat,g,0,.1,0);this.mesh(new T.BoxGeometry(.065,.36,.065),mat,g,0,-.2,0);this.mesh(new T.BoxGeometry(.14,.06,.07),mat,g,.05,-.31,0)}
    else if(i.id==='fuse'){this.mesh(new T.CylinderGeometry(.095,.095,.40,16),mat,g,0,0,0);for(const y of [-.21,.21])this.mesh(new T.CylinderGeometry(.115,.115,.10,16),this.mat(0x777e81,{metalness:.6}),g,0,y,0)}
    else this.mesh(new T.BoxGeometry(.22,.39,.16),mat,g,0,0,0);
   }
@@ -157,6 +162,7 @@ export class BellRenderer{
   this.flashlight.position.copy(this.camera.position);this.flashlight.target.position.copy(this.camera.position).addScaledVector(dir,10);this.flashlight.intensity=model.flashlight&&!model.hidden?125*(model.battery<15?.75+.25*Math.sin(t*17):1):0;this.ambient.position.copy(this.camera.position);this.ambient.intensity=model.hidden?0:2.0;
   // Environment light and flicker respond to restored power and threat level.
   this.lights.forEach((l,i)=>{l.intensity=(model.power?40:i%3===0?10:3.5)*(i%4===0?.76+.24*Math.sin(t*2+i):1)*(model.tension>.65&&i%3===0?.65+.35*Math.sin(t*4+i)**2:1)});
+  if(this.styledExit)updateStyledExit(this.styledExit,(!model.floor.requireStudioGoal||model.studio.goal)&&model.floor.required.every(k=>model[k]===true),Math.max(0,Math.min(.1,t-(this.lastExitTime??t))));this.lastExitTime=t;
   for(const d of model.doors){const [a,b]=doorLeaf(d);this.doorMeshes[d.index].rotation.y=-Math.atan2(b.y-a.y,b.x-a.x);}
   // Distance-driven stride plus eased articulated poses. Navigation, collisions
   // and enemy state are still calculated entirely by AfterBell.enemyStep().
@@ -165,7 +171,7 @@ export class BellRenderer{
   if(!this.monitorRig)this.enemy.rotation.y=heading;
   const height=poseMonitor(this.monitorRig,studioPose({time:t,distance:e.walk,moving:e.moving,state:e.state,look:e.look,caught:!!model.caught,heading},e.visual),dt);
   this.enemy.position.set(e.x*U,height+(e.visual?.lift||0)*U,e.y*U);
-  for(const i of model.items){const g=this.items.get(i.id);g.visible=!i.taken;g.rotation.y=t*.8+(i.visual?.yaw||0)*Math.PI/180;g.position.y=.62+Math.sin(t*1.6)*.05+(i.visual?.lift||0)*UNIT}
+  for(const i of model.items){const g=this.items.get(i.id);g.visible=!i.taken;g.rotation.y=t*.8+(i.style?0:i.visual?.yaw||0)*Math.PI/180;g.position.y=.62+Math.sin(t*1.6)*.05+(i.style?0:i.visual?.lift||0)*UNIT}
   this.renderer.render(this.scene,this.camera);
  }
  // ===== GPU CLEANUP =====

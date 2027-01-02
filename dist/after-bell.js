@@ -73,7 +73,7 @@ export class AfterBell{
   this.doors=makeDoors(this.floor);this.studio=new StudioRuntime(this.floor,this.map,this.doors);this.doorNoise=null;this.exertion=0;this.tension=0;this.running=false;this.caught=0;
   const e=this.floor.enemies[0];this.enemy={type:e.type,...(e.visual?{visual:e.visual}:{}),...(e.audio?{audio:e.audio}:{}),x:e.x,y:e.y,angle:e.angle,stats:{...(options.data?.enemyStats||enemyStats)[e.type],...(e.model?{model:e.model}:{})},state:'PATROL',patrol:0,goal:null,path:[],repath:0,memory:0,walk:0,step:0,look:0,scan:0,pause:0,previousState:'PATROL'};
   // Choose from the primary cell and optional alternates on every restart.
-  this.items=this.floor.items.map(i=>({id:i.type,...(i.visual?{visual:i.visual}:{}),...choose(rng,[{x:i.x,y:i.y},...i.alternates]),taken:false}));
+  this.items=this.floor.items.map(i=>({id:i.type,...(i.visual?{visual:i.visual}:{}),...(i.style?{style:i.style}:{}),...choose(rng,[{x:i.x,y:i.y},...i.alternates]),taken:false}));
   // Initial stamina, battery and quest state; score is local, not ranked.
   this.flashlight=true;this.battery=100;this.stamina=100;this.crouched=false;this.hidden=false;this.power=false;this.key=false;this.fuse=false;
   this.score=0;this.hp=1;this.elapsed=0;this.over=false;this.message=this.floor.story;this.notice=4;this.lastLight=false;this.step=0;this.alert=0;this.renderer=null;this.quality='medium';
@@ -116,7 +116,7 @@ export class AfterBell{
  // ===== INTERACTION AND QUEST PROGRESSION =====
  // Find an object within reach; players cannot use objects through walls or closed doors.
  nearest(){if(this.hidden)return {id:'unhide',...this.p};const targets=[...this.doors,...this.items.filter(i=>!i.taken),...this.lockers.map(l=>({id:'hide',...l})),{id:'breaker',...this.breaker},{id:'exit',...this.exit}];return targets.filter(t=>dist(this.p,t)<.93&&this.sight(this.p,t,false,t.id==='door'||t.id==='hide'?t:null)).sort((a,b)=>dist(this.p,a)-dist(this.p,b))[0]}
- prompt(){const t=this.nearest();return t?(t.id==='door'?(t.target?'Close classroom door':'Open classroom door'):({key:'Pick up office key',fuse:'Pick up fuse',battery:'Pick up battery',hide:'Hide in locker',unhide:'Leave locker',breaker:'Restore power',exit:'Open exit'}[t.id])):''}
+ prompt(){const t=this.nearest();return t?(t.id==='door'?(t.target?'Close classroom door':'Open classroom door'):({key:'Pick up office key',fuse:'Pick up fuse',battery:'Pick up battery',hide:'Hide in locker',unhide:'Leave locker',breaker:'Restore power',exit:this.exit.style?.prompt||'Open exit'}[t.id])):''}
  // Handle E / USE: collect items, hide, move a door, restore power or exit.
  interact(){
   if(this.over||this.caught)return false;const t=this.nearest();if(!t){this.say('Move closer to an object.');return false}

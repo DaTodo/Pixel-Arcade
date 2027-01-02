@@ -395,3 +395,42 @@ Group metadata (`studioGroup` and `studioGroupName`) is editor-only, stored
 with raw objects in the draft/export. Both game compilers continue to ignore
 it and receive the usual individually positioned objects, so no runtime or
 database migration is needed.
+
+## Replace built-in objects and customize scene appearance
+
+Select a yellow **X** (Exit), door, pickup, chest, or school prop in the
+Inspector. In **Object appearance**, choose **Custom asset / material**.
+Select an imported texture from Material, a GLB from 3D model, or both.
+Choose Game default to restore the old visual. Imported files still use the
+existing private asset library and release-export workflow.
+
+- **Exit:** set model/material, scale, rotation, height and local visual
+  offsets. Use a blank sign label to hide the sign (for a model with a
+  built-in sign). After the Bell also supports a custom interaction prompt.
+  Optional swing, slide or lift animation starts when the existing objective
+  requirements are met. In After the Bell the player still activates the
+  exit; Dungeon Depths still advances when the player approaches it.
+  Interaction offset X/Y is separate from visual offset X/Z.
+- **Regular door:** set the moving leaf's material/model. The model is fitted
+  to the original leaf dimensions and follows its hinge. Fixed frame/jamb
+  geometry remains unchanged, so physical collision and opening logic stay
+  aligned. Moving/deleting a door moves/removes its appearance override.
+- **School props, pickups and dungeon chests:** choose a replacement model or
+  textured primitive; reuse the original object role, e.g. fuse pickup,
+  breaker, hiding locker or chest loot. A styled chest is a static model in
+  both closed and opened states. Existing native prop collision does not
+  change with the replacement visual; use adjustable decorations when an
+  independent furniture collider is needed.
+- **Dungeon special terrain:** select a pillar, crate, rubble, water or
+  barricade cell. Selected cell assets → Terrain asset allows a model or
+  material override without changing the terrain's mechanical role.
+- **Floor settings:** background, fog color, ambient light color/intensity,
+  and a switch to disable automatically generated dungeon wall torches.
+  Light preview uses the selected ambient settings. Custom point lights
+  remain visual effects, not a replacement for every stealth-light rule.
+
+These are optional JSON fields: `exitStyle`, `doorStyles` (by cell),
+`style` on items/props/chests, `terrainStyles` (by cell), and
+`sceneSettings`. Old campaigns work unchanged. Use the game playtest to
+confirm visual/interaction alignment. Custom assets are rendered in the
+WebGL view; Dungeon Depths' emergency 2D fallback uses its original sprites.
