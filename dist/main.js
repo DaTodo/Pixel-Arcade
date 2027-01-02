@@ -6,6 +6,7 @@ import {loadThree,BellRenderer} from './after-bell-renderer.js';
 import {DungeonRenderer} from './dungeon-renderer.js';
 import {loadDungeonData} from './dungeon-data.js';
 import {loadBellData} from './after-bell-data.js';
+import {readPlaytest} from './level-editor/editor-core.js';
 import {W,H,games,drawArt} from './games.js';
 import {characterClasses,getClass,describeCharacter,attributes,attributeNames} from './dungeon-characters.js';
 import {GameInput,joystickAt,landscapeAction} from './game-input.js';
@@ -21,6 +22,9 @@ let joystickPointer=null;
 // Combine keyboard and touch sources into one held-key Set that all game models read.
 const input=new GameInput(held=>{if(joystickPointer!==null&&!input.pointers.has(joystickPointer)){joystickPointer=null;paintJoystick(0,0);if(active?.id==='marsh')model?.setJoystick(0,0,false)}for(const b of document.querySelectorAll('[data-key]'))b.classList.toggle('held',held.has(b.dataset.key))});
 const keys=input.keys;
+// Editor tests run locally and never update official scores.
+const editorPlaytest=new URLSearchParams(location.search).get('playtest')==='1'&&['bell','depths'].includes(document.body.dataset.gamePage);
+const editorData=async(game,loader)=>editorPlaytest?{...readPlaytest(game,sessionStorage),source:'editor'}:loader();
 ctx.imageSmoothingEnabled=false;
 // active is the selected game definition; model is the run instance; mode is the UI state.
 let active=null,model=null,mode='idle',last=performance.now(),sound=false,audio=null,upgradePending=false;
@@ -36,7 +40,7 @@ function save(){try{localStorage.setItem('pixel-arcade-scores',JSON.stringify(re
 // Marsh Hunter now counts ducks, so keep legacy point totals separate.
 function scoreKey(id){return id==='marsh'?'marsh-ducks-v1':id}
 function best(id){return Math.max(0,Number(records[scoreKey(id)])||0)}
-function record(score){if(active&&score>best(active.id)){records[scoreKey(active.id)]=score;save()}if(active)$('best').textContent='BEST '+best(active.id)}
+function record(score){if(editorPlaytest){$('best').textContent='EDITOR PLAYTEST';return}if(active&&score>best(active.id)){records[scoreKey(active.id)]=score;save()}if(active)$('best').textContent='BEST '+best(active.id)}
 // Short legacy arcade sound effects, used by the original Canvas games.
 function tone(kind){if(!sound||!audio||audio.state!=='running')return;try{const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;o.type='square';o.frequency.setValueAtTime(kind==='shoot'?340:kind==='hit'?100:620,t);o.frequency.exponentialRampToValueAtTime(kind==='pop'?250:kind==='hit'?55:200,t+.07);g.gain.setValueAtTime(.025,t);g.gain.exponentialRampToValueAtTime(.001,t+.08);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.085)}catch{}}
 // Dungeon Depths uses a looped ambience track; BellAudio separately handles 3D horror.
@@ -254,7 +258,7 @@ function view(name){if(document.body.dataset.gamePage&&name!=='game'){location.a
 function overlay(label,title,description,button,fn){lookPointer=null;$('overlay').hidden=false;$('overLabel').textContent=label;$('overTitle').textContent=title;$('overText').textContent=description;$('upgradeChoices').replaceChildren();$('overButton').hidden=!button;$('overButton').textContent=button||'';$('overButton').onclick=fn||null}
 function hideOverlay(){$('overlay').hidden=true}
 // Shared contract passed into each game: keys, HUD, sound, score and finish callbacks.
-function api(){return {keys,fx:tone,footstep:bellStep,bellEvent:(kind,pos)=>bellAudio.event(kind,pos,model),marshEvent:kind=>marshAudio.event(kind),stance:active=>{$('gameCrouch').setAttribute('aria-pressed',String(active));$('gameCrouch').textContent=active?'STAND':'CROUCH'},hud:(a,b,c)=>{$('stat1').textContent=a;$('stat2').textContent=b;$('stat3').textContent=c;record(model?.score||0)},finish:(score,result={})=>{record(score);mode='over';input.clear();const id=active.id,epoch=runEpoch,run=cloudRun,client=cloud;cloudRun=null;const summary='Personal best: '+best(id).toLocaleString();overlay(result.won?(active.id==='marsh'?'HUNT COMPLETE':'CHAPTER COMPLETE'):'GAME OVER',result.title||'Score: '+score.toLocaleString(),(result.description?result.description+' · ':'')+summary+(run?' · Saving cloud score…':localRunNotice?' · '+localRunNotice:''),'Play again',start);if(run)queueCloud(()=>client.finish(run,score)).then(()=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent=summary+' · Cloud score saved.'}).catch(e=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent='Local best saved. Online score not saved: '+e.message})},chapter:(label,title,description)=>{if(mode!=='running')return;mode='story';input.clear();overlay(label,title,description,'Continue',()=>{if(mode==='story'){mode='running';hideOverlay()}})},upgrade:choices=>{if(mode==='over')return;mode='upgrade';upgradePending=true;input.clear();overlay('LEVEL UP','Choose an upgrade','Select one ability to continue.',null);for(let c of choices){let b=document.createElement('button');b.className='upgrade';b.textContent=c.name;b.onclick=()=>{if(!upgradePending)return;c.apply();upgradePending=false;mode='running';hideOverlay()};$('upgradeChoices').appendChild(b)}}}}
+function api(){return {keys,fx:tone,footstep:bellStep,bellEvent:(kind,pos)=>bellAudio.event(kind,pos,model),marshEvent:kind=>marshAudio.event(kind),stance:active=>{$('gameCrouch').setAttribute('aria-pressed',String(active));$('gameCrouch').textContent=active?'STAND':'CROUCH'},hud:(a,b,c)=>{$('stat1').textContent=a;$('stat2').textContent=b;$('stat3').textContent=c;record(model?.score||0)},finish:(score,result={})=>{record(score);mode='over';input.clear();const id=active.id,epoch=runEpoch,run=cloudRun,client=cloud;cloudRun=null;const summary=editorPlaytest?'Editor playtest · score not saved':'Personal best: '+best(id).toLocaleString();overlay(result.won?(active.id==='marsh'?'HUNT COMPLETE':'CHAPTER COMPLETE'):'GAME OVER',result.title||'Score: '+score.toLocaleString(),(result.description?result.description+' · ':'')+summary+(run?' · Saving cloud score…':localRunNotice?' · '+localRunNotice:''),'Play again',start);if(run)queueCloud(()=>client.finish(run,score)).then(()=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent=summary+' · Cloud score saved.'}).catch(e=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent='Local best saved. Online score not saved: '+e.message})},chapter:(label,title,description)=>{if(mode!=='running')return;mode='story';input.clear();overlay(label,title,description,'Continue',()=>{if(mode==='story'){mode='running';hideOverlay()}})},upgrade:choices=>{if(mode==='over')return;mode='upgrade';upgradePending=true;input.clear();overlay('LEVEL UP','Choose an upgrade','Select one ability to continue.',null);for(let c of choices){let b=document.createElement('button');b.className='upgrade';b.textContent=c.name;b.onclick=()=>{if(!upgradePending)return;c.apply();upgradePending=false;mode='running';hideOverlay()};$('upgradeChoices').appendChild(b)}}}}
 const signed=n=>n>=0?'+'+n:String(n);
 // ===== DUNGEON DEPTHS RPG UI =====
 // Character classes, equipment, character stats and turn-based controls.
@@ -334,24 +338,25 @@ async function start(confirmed=false){
  if(active.id==='depths'){if(confirmed!==true){await showClassSelection();return}if(mode!=='classSelect')return;$('classSelect').hidden=true;$('cabinet').hidden=false;$('gameButtons').hidden=false;}
  if(sound){try{audio ||=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}}
  const game=active,epoch=++runEpoch,client=cloud,owner=client?.user?.id;
+ if(editorPlaytest){try{readPlaytest(game.id,sessionStorage)}catch(error){mode='ready';overlay('EDITOR PLAYTEST','Unable to load draft',error.message,'Return to editor',()=>location.assign('/level-editor/?game='+game.id));return}}
  input.clear();upgradePending=false;cloudRun=null;model?.dispose?.();model=null;releaseMouse();
  // After the Bell lazily loads WebGL; failure falls back to a retry overlay.
  if(game.id==='bell'){
   bellAudio.stop();if(sound)bellAudio.prime(audio);
   mode='starting';overlay('3D HORROR','Loading school…','Initializing the 3D renderer.',null);
-  try{const [T,data]=await Promise.all([loadThree(),loadBellData()]);if(runEpoch!==epoch||active!==game||mode!=='starting')return;if(data.source==='fallback')console.warn('After the Bell: using validated backup map',data.error);model=new game.Game(api(),Math.random,{data});model.quality=bellQuality;model.mount(new BellRenderer(T,$('screen'),model));localRunNotice='Local adventure · no ranked score'+(data.source==='fallback'?' · Backup map':'');mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncLandscape()}
+  try{const [T,data]=await Promise.all([loadThree(),editorData(game.id,loadBellData)]);if(runEpoch!==epoch||active!==game||mode!=='starting')return;if(data.source==='fallback')console.warn('After the Bell: using validated backup map',data.error);model=new game.Game(api(),Math.random,{data});model.quality=bellQuality;model.mount(new BellRenderer(T,$('screen'),model));localRunNotice=editorPlaytest?'Editor playtest · no saved scores':'Local adventure · no ranked score'+(data.source==='fallback'?' · Backup map':'');mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncLandscape()}
   catch(e){if(runEpoch!==epoch||active!==game)return;model?.dispose?.();model=null;$('bellScene')?.remove();canvas.width=W;canvas.height=H;drawArt(ctx,'bell',W,H);mode='ready';overlay('3D UNAVAILABLE','Unable to start 3D','Check that WebGL and the network are available. Other arcade games still work.','Try again',start);console.warn('After the Bell:',e)}
   return;
  }
  // The dungeon uses the same simulation in WebGL and raycast mode.
  if(game.id==='depths'){
   mode='starting';overlay('DUNGEON DEPTHS','Entering the dungeon…','Loading the real-time 3D environment.',null);
-  const [T,data]=await Promise.all([loadThree().catch(error=>{console.warn('Dungeon Depths: Three.js unavailable',error);return null}),loadDungeonData()]);
+  const [T,data]=await Promise.all([loadThree().catch(error=>{console.warn('Dungeon Depths: Three.js unavailable',error);return null}),editorData(game.id,loadDungeonData)]);
   if(data.source==='fallback')console.warn('Dungeon Depths: using validated backup map',data.error);
   if(runEpoch!==epoch||active!==game||mode!=='starting')return;
   model=new game.Game(api(),Math.random,{classId:selectedClass,data});model.quality=bellQuality;
   if(T){try{model.mount(new DungeonRenderer(T,$('screen'),model))}catch(error){console.warn('Dungeon Depths: WebGL unavailable',error)}}
-  localRunNotice=(model.renderer?'Local adventure · 3D':'Local adventure · compatibility mode')+(data.source==='fallback'?' · Backup map':'');mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncDepthControls();syncLandscape();return;
+  localRunNotice=editorPlaytest?'Editor playtest · no saved scores':(model.renderer?'Local adventure · 3D':'Local adventure · compatibility mode')+(data.source==='fallback'?' · Backup map':'');mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncDepthControls();syncLandscape();return;
  }
  // Local adventures never start a ranked server run.
  if(game.ranked===false){playRun(null,'Local adventure · no ranked score');return}
@@ -507,7 +512,8 @@ let mouseX=null,mouseY=null;
  // ===== GAME LOOP =====
  // requestAnimationFrame drives input/model.update(dt), model.draw(ctx), sound and HUD.
  function frame(now){syncAmbience();if(mode!=='running'||!active?.firstPerson)releaseMouse();let dt=Math.min(.05,(now-last)/1000);last=now;syncBellAudio(dt);syncMarshAudio();if(mode==='running'&&model){model.update(dt);model.draw(ctx,dt);syncDepthControls()}requestAnimationFrame(frame)}
-const hero=$('heroArt');drawArt(hero.getContext('2d'),'star',hero.width,hero.height,true);renderLibrary();if(document.body.dataset.gamePage)launch(document.body.dataset.gamePage);else if(location.hash==='#account'||location.hash==='#scores')view(location.hash.slice(1));initCloud();requestAnimationFrame(frame);
+const footer=document.querySelector('footer');for(const [href,label] of [['/level-editor/','Level editor'],['/asset-gallery/','Asset gallery']]){const a=document.createElement('a');a.href=href;a.textContent=label;footer?.append(a)}
+const hero=$('heroArt');drawArt(hero.getContext('2d'),'star',hero.width,hero.height,true);renderLibrary();if(document.body.dataset.gamePage)launch(document.body.dataset.gamePage);else if(location.hash==='#account'||location.hash==='#scores')view(location.hash.slice(1));if(editorPlaytest){const a=document.createElement('a');a.href='/level-editor/?game='+document.body.dataset.gamePage;a.textContent='‹ Return to level editor';a.className='secondary';document.querySelector('.gameTop')?.prepend(a);$('gameSubtitle').textContent='Editor playtest · scores disabled';$('best').textContent='EDITOR PLAYTEST';const meta=document.querySelector('meta[name=robots]')||document.head.appendChild(document.createElement('meta'));meta.name='robots';meta.content='noindex,follow'}else initCloud();requestAnimationFrame(frame);
 
 
 
