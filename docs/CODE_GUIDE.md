@@ -10,7 +10,10 @@ Ctrl+Shift+F across the repository).
 | File | What to edit here |
 |---|---|
 | `dist/games.js` | Original 2D game classes, pixel art, shared base class, game registry |
-| `dist/after-bell.js` | After the Bell school layout, door collision, pickups, stamina, AI, escape conditions, HUD |
+| `dist/after-bell.js` | After the Bell door collision, pickups, stamina, AI, escape conditions, HUD |
+| `dist/after-bell-data/campaign.json` | School layout, fixtures, patrols, objectives and pickups |
+| `dist/after-bell-data/enemies.json` | Hall monitor model, speed, senses and behavior settings |
+| `dist/level-schema.js`, `dist/level-data.js` | Shared JSON validation and loading for both 3D games |
 | `dist/after-bell-renderer.js` | Three.js model, textures, fixtures, flashlight, animation and resolution |
 | `dist/after-bell-audio.js` | Adaptive tempo, player breathing, stereo footsteps, reverb and effects |
 | `dist/bell-suspense.mp3` | Original looping suspense soundtrack |
@@ -112,3 +115,5 @@ CAPTCHA, age screening or score-validation rules for a visual/gameplay experimen
 ## Shared 3D assets
 
 See [ASSET_LIBRARY.md](ASSET_LIBRARY.md) for the shared material textures, reusable school props, and how to use them in new games.
+
+See [Shared 3D level editing](LEVEL_EDITING.md) for both games’ JSON files and tools.

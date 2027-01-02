@@ -1,0 +1,23 @@
+{
+  "hall-monitor": {
+    "name": "Hall monitor",
+    "model": "hall-monitor-night",
+    "speed": 0.68,
+    "chaseSpeed": 1.68,
+    "searchSpeed": 0.95,
+    "visionAngle": 1,
+    "visionNear": 0.85,
+    "visionFlashlight": 6.2,
+    "visionCrouched": 2.1,
+    "visionStanding": 3.5,
+    "hearingRunning": 4.5,
+    "hearingWalking": 1.6,
+    "hearingDoor": 4.4,
+    "memory": 4,
+    "searchMemory": 6,
+    "investigateSearchMemory": 5,
+    "patrolPause": 0.7,
+    "patrolPauseRandom": 1.2,
+    "captureDistance": 0.47
+  }
+}

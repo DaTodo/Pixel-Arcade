@@ -1,28 +1,21 @@
 // Original single-player school escape. Simulation has no browser dependency.
+import {chapters,enemyStats} from "./after-bell-chapters.js";
+const backupFloor=chapters[0].floors[0];
 // ===== WORLD SCALE =====
 // Map coordinates are in cells (x east, y south); UNIT converts one cell to 3D meters.
-export const BELL_W=17,BELL_H=15,UNIT=2.65;
+export const BELL_W=backupFloor.map[0].length,BELL_H=backupFloor.map.length,UNIT=2.65;
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const angle=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x);
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-// ===== LEVEL LAYOUT =====
-// 1 = solid wall; 0 = walkable floor. Carve the hallways and rooms into a solid grid.
-export function schoolMap(){
- const map=Array.from({length:BELL_H},()=>Array(BELL_W).fill(1));
- const room=(x,y,w,h)=>{for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)map[j][i]=0};
- room(7,1,3,13);room(1,7,15,2);
- for(const [x,y] of [[1,1],[11,1],[1,10],[11,10]])room(x,y,5,y===1?5:4);
- for(const [x,y] of [[6,3],[10,3],[6,12],[10,12],[3,6],[13,6],[3,9],[13,9]])room(x,y,1,1);
- return map;
-}
-// ===== FURNITURE AND INTERACTABLES =====
-// These positions are shared by collision, interaction, and the 3D renderer. Edit together with the map.
-export const BELL_LOCKERS=[{x:7.14,y:10.5},{x:9.86,y:5.5},{x:1.14,y:7.5},{x:15.86,y:8.5}];
-export const BELL_DESKS=[[1.16,2],[1.16,4.4],[5.84,1.6],[11.16,2],[15.84,4.4],[1.16,11],[5.84,12.4],[15.84,11],[11.16,13]];
-// A one-cell doorway has solid jambs and a hinged leaf; both actors use the same geometry.
-export const BELL_DOOR_CELLS=[[6,3,'x'],[10,3,'x'],[6,12,'x'],[10,12,'x'],[3,6,'y'],[13,6,'y'],[3,9,'y'],[13,9,'y']];
-export function makeDoors(){return BELL_DOOR_CELLS.map(([x,y,axis],i)=>({id:'door',index:i,x:x+.5,y:y+.5,axis,open:0,target:0,hold:0,dir:1}))}
+// ===== JSON LEVEL LAYOUT =====
+// Default exports remain available for existing tools/tests; a live run reads its own floor.
+export const schoolMap=(floor=backupFloor)=>floor.map.map(row=>row.slice());
+const propsOf=(floor,type)=>floor.props.filter(p=>p.type===type);
+export const BELL_LOCKERS=propsOf(backupFloor,'locker').map(({x,y})=>({x,y}));
+export const BELL_DESKS=propsOf(backupFloor,'desk').map(({x,y})=>[x,y]);
+export const BELL_DOOR_CELLS=backupFloor.doors.map(d=>[Math.floor(d.x),Math.floor(d.y),d.axis]);
+export function makeDoors(floor=backupFloor){return floor.doors.map((d,i)=>({id:'door',index:i,...d,open:0,target:0,hold:0,dir:1}))}
 // Compute the hinge and moving leaf tip in 2D. open is 0 (shut) to 1 (90 degrees open).
 export function doorLeaf(d,open=d.open){
  const h=d.axis==='x'?{x:d.x,y:d.y-.34}:{x:d.x-.34,y:d.y};
@@ -37,14 +30,14 @@ export function doorBlocked(d,x,y,r=0,open=d.open){
 }
 function rectHit(x,y,r,cx,cy,hx,hy){return Math.hypot(Math.max(0,Math.abs(x-cx)-hx),Math.max(0,Math.abs(y-cy)-hy))<r}
 // Lockers are tall obstacles; desks can obstruct movement and a crouching character’s sight.
-export function fixtureBlocked(x,y,r=.20,low=true){
- if(BELL_LOCKERS.some(l=>rectHit(x,y,r,l.x,l.y,.49/(2*UNIT),.68/(2*UNIT))))return true;
- return low&&BELL_DESKS.some(([cx,cy])=>rectHit(x,y,r,cx,cy,.68/(2*UNIT),1.12/(2*UNIT)));
+export function fixtureBlocked(x,y,r=.20,low=true,fixtures={lockers:BELL_LOCKERS,desks:BELL_DESKS}){
+ if(fixtures.lockers.some(l=>rectHit(x,y,r,l.x,l.y,.49/(2*UNIT),.68/(2*UNIT))))return true;
+ return low&&fixtures.desks.some(([cx,cy])=>rectHit(x,y,r,cx,cy,.68/(2*UNIT),1.12/(2*UNIT)));
 }
 
 // ===== ESCAPE OBJECTIVES AND PATROL ROUTE =====
-export const BELL_EXIT={x:8.5,y:1.35},BELL_BREAKER={x:15.15,y:2.5};
-export const BELL_PATROL=[{x:8.5,y:2.5},{x:13.5,y:3.5},{x:13.5,y:7.5},{x:8.5,y:8.5},{x:3.5,y:11.5},{x:3.5,y:7.5},{x:8.5,y:4.5}];
+export const BELL_EXIT=backupFloor.exit,BELL_BREAKER=propsOf(backupFloor,'breaker')[0];
+export const BELL_PATROL=backupFloor.enemies[0].patrol;
 const choose=(rng,arr)=>({...arr[Math.min(arr.length-1,Math.floor(rng()*arr.length))]});
 export function openCell(map,x,y){return map[Math.floor(y)]?.[Math.floor(x)]===0}
 // Grid-only visibility test; the instance sight() method also considers doors and furniture.
@@ -56,28 +49,32 @@ export function clearLine(map,a,b){
 export function route(map,from,to){
  const sx=Math.floor(from.x),sy=Math.floor(from.y),tx=Math.floor(to.x),ty=Math.floor(to.y);
  if(!openCell(map,sx,sy)||!openCell(map,tx,ty))return [];
- const queue=[[sx,sy]],seen=new Map([[sy*BELL_W+sx,null]]);
- for(let i=0;i<queue.length;i++){const [x,y]=queue[i];if(x===tx&&y===ty){const p=[];let k=y*BELL_W+x;while(seen.get(k)!==null){p.push({x:k%BELL_W+.5,y:Math.floor(k/BELL_W)+.5});k=seen.get(k)}return p.reverse()}
-  for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+dx,ny=y+dy,k=ny*BELL_W+nx;if(openCell(map,nx,ny)&&!seen.has(k)){seen.set(k,y*BELL_W+x);queue.push([nx,ny])}}}
+ const width=map[0].length,queue=[[sx,sy]],seen=new Map([[sy*width+sx,null]]);
+ for(let i=0;i<queue.length;i++){const [x,y]=queue[i];if(x===tx&&y===ty){const p=[];let k=y*width+x;while(seen.get(k)!==null){p.push({x:k%width+.5,y:Math.floor(k/width)+.5});k=seen.get(k)}return p.reverse()}
+  for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+dx,ny=y+dy,k=ny*width+nx;if(openCell(map,nx,ny)&&!seen.has(k)){seen.set(k,y*width+x);queue.push([nx,ny])}}}
  return [];
 }
 // Collision uses axis-separated movement so a character can slide along walls.
-export function move(map,p,dx,dy,r=.20,doors=[]){
- const free=(x,y)=>[[-r,-r],[-r,r],[r,-r],[r,r]].every(([a,b])=>openCell(map,x+a,y+b))&&!fixtureBlocked(x,y,r)&&!doors.some(d=>doorBlocked(d,x,y,r));
+export function move(map,p,dx,dy,r=.20,doors=[],fixtures){
+ const free=(x,y)=>[[-r,-r],[-r,r],[r,-r],[r,r]].every(([a,b])=>openCell(map,x+a,y+b))&&!fixtureBlocked(x,y,r,true,fixtures)&&!doors.some(d=>doorBlocked(d,x,y,r));
  if(free(p.x+dx,p.y))p.x+=dx;if(free(p.x,p.y+dy))p.y+=dy;
 }
 // ===== GAME SIMULATION =====
 // This class is UI-independent: main.js supplies input, sound events, HUD and finish callbacks via api.
 export class AfterBell{
  // Create a fresh run; p is player, enemy is the hall monitor, rng is injectable for repeatable tests.
- constructor(api,rng=Math.random){
-  this.api=api;this.keys=api.keys;this.rng=rng;this.map=schoolMap();this.p={x:8.5,y:12.5,angle:-Math.PI/2,pitch:0};
-  this.doors=makeDoors();this.doorNoise=null;this.exertion=0;this.tension=0;this.running=false;this.caught=0;this.enemy={x:8.5,y:2.5,angle:Math.PI/2,state:'PATROL',patrol:0,goal:null,path:[],repath:0,memory:0,walk:0,step:0,look:0,scan:0,pause:0,previousState:'PATROL'};
-  // Choose one spawn point for each collectible on every restart.
-  this.items=[{id:'key',...choose(rng,[{x:2.5,y:2.5},{x:3.5,y:11.5},{x:4.5,y:4.5}])},{id:'fuse',...choose(rng,[{x:13.5,y:11.5},{x:12.5,y:2.5},{x:14.5,y:12.5}])},{id:'battery',...choose(rng,[{x:2.5,y:11.5},{x:14.5,y:4.5},{x:2.5,y:4.5}])}].map(i=>({...i,taken:false}));
+ constructor(api,rng=Math.random,options={}){
+  this.api=api;this.keys=api.keys;this.rng=rng;
+  this.chapter=(options.data?.chapters||chapters)[0];this.floor=this.chapter.floors[0];this.map=schoolMap(this.floor);this.p={...this.floor.spawn,pitch:0};
+  this.props=this.floor.props;this.lockers=propsOf(this.floor,'locker');this.desks=propsOf(this.floor,'desk').map(({x,y})=>[x,y]);this.fixtures={lockers:this.lockers,desks:this.desks};
+  this.exit=this.floor.exit;this.breaker=propsOf(this.floor,'breaker')[0];this.patrol=this.floor.enemies[0].patrol;
+  this.doors=makeDoors(this.floor);this.doorNoise=null;this.exertion=0;this.tension=0;this.running=false;this.caught=0;
+  const e=this.floor.enemies[0];this.enemy={type:e.type,x:e.x,y:e.y,angle:e.angle,stats:(options.data?.enemyStats||enemyStats)[e.type],state:'PATROL',patrol:0,goal:null,path:[],repath:0,memory:0,walk:0,step:0,look:0,scan:0,pause:0,previousState:'PATROL'};
+  // Choose from the primary cell and optional alternates on every restart.
+  this.items=this.floor.items.map(i=>({id:i.type,...choose(rng,[{x:i.x,y:i.y},...i.alternates]),taken:false}));
   // Initial stamina, battery and quest state; score is local, not ranked.
   this.flashlight=true;this.battery=100;this.stamina=100;this.crouched=false;this.hidden=false;this.power=false;this.key=false;this.fuse=false;
-  this.score=0;this.hp=1;this.elapsed=0;this.over=false;this.message='Find a key and fuse. Restore power. Escape.';this.notice=4;this.lastLight=false;this.step=0;this.alert=0;this.renderer=null;this.quality='medium';
+  this.score=0;this.hp=1;this.elapsed=0;this.over=false;this.message=this.floor.story;this.notice=4;this.lastLight=false;this.step=0;this.alert=0;this.renderer=null;this.quality='medium';
  }
  // Camera orientation uses radians. Limit vertical look to avoid turning upside down.
  look(yaw,pitch=0){if(this.over||this.caught||this.hidden)return;this.p.angle=wrap(this.p.angle+yaw);this.p.pitch=clamp(this.p.pitch-pitch,-1.1,1.1)}
@@ -91,7 +88,7 @@ export class AfterBell{
   const n=Math.max(1,Math.ceil(dist(a,b)/.025));
   for(let i=1;i<n;i++){const f=i/n,x=a.x+(b.x-a.x)*f,y=a.y+(b.y-a.y)*f;
    if(this.doors.some(d=>d!==ignore&&doorBlocked(d,x,y,.005)))return false;
-   if(fixtureBlocked(x,y,.015,crouched)&&!(ignore?.id==='hide'&&Math.hypot(x-ignore.x,y-ignore.y)<.23))return false;
+   if(fixtureBlocked(x,y,.015,crouched,this.fixtures)&&!(ignore?.id==='hide'&&Math.hypot(x-ignore.x,y-ignore.y)<.23))return false;
   }return true;
  }
  // ===== DOOR INTERACTION =====
@@ -116,7 +113,7 @@ export class AfterBell{
  }
  // ===== INTERACTION AND QUEST PROGRESSION =====
  // Find an object within reach; players cannot use objects through walls or closed doors.
- nearest(){if(this.hidden)return {id:'unhide',...this.p};const targets=[...this.doors,...this.items.filter(i=>!i.taken),...BELL_LOCKERS.map(l=>({id:'hide',...l})),{id:'breaker',...BELL_BREAKER},{id:'exit',...BELL_EXIT}];return targets.filter(t=>dist(this.p,t)<.93&&this.sight(this.p,t,false,t.id==='door'||t.id==='hide'?t:null)).sort((a,b)=>dist(this.p,a)-dist(this.p,b))[0]}
+ nearest(){if(this.hidden)return {id:'unhide',...this.p};const targets=[...this.doors,...this.items.filter(i=>!i.taken),...this.lockers.map(l=>({id:'hide',...l})),{id:'breaker',...this.breaker},{id:'exit',...this.exit}];return targets.filter(t=>dist(this.p,t)<.93&&this.sight(this.p,t,false,t.id==='door'||t.id==='hide'?t:null)).sort((a,b)=>dist(this.p,a)-dist(this.p,b))[0]}
  prompt(){const t=this.nearest();return t?(t.id==='door'?(t.target?'Close classroom door':'Open classroom door'):({key:'Pick up office key',fuse:'Pick up fuse',battery:'Pick up battery',hide:'Hide in locker',unhide:'Leave locker',breaker:'Restore power',exit:'Open exit'}[t.id])):''}
  // Handle E / USE: collect items, hide, move a door, restore power or exit.
  interact(){
@@ -125,26 +122,26 @@ export class AfterBell{
   if(t.id==='unhide'){this.hidden=false;this.say('Stay quiet.');return true}
   if(t.id==='hide'){if(this.enemy.state==='CHASE'&&dist(this.p,this.enemy)<2.5&&this.sight(this.enemy,this.p,this.crouched)){this.say('It can see you. Break line of sight first.');return false}this.hidden=true;this.say('Hidden — listen for footsteps.');this.api.fx?.('pop');return true}
   if(t.id==='breaker'){if(this.power){this.say('Power is already restored.');return false}if(!this.fuse){this.say('The breaker needs a fuse.');return false}this.power=true;this.score+=250;this.say('Power restored. Find the exit.');this.api.fx?.('pop');return true}
-  if(t.id==='exit'){if(!this.key||!this.power){this.say(!this.key?'The exit needs the office key.':'Restore power to unlock the exit.');return false}this.score+=1000+Math.max(0,Math.floor(600-this.elapsed*2));this.over=true;this.api.finish(this.score,{won:true,title:'You escaped!',description:'Time: '+Math.floor(this.elapsed/60)+':'+String(Math.floor(this.elapsed%60)).padStart(2,'0')});return true}
+  if(t.id==='exit'){if(!this.floor.required.every(flag=>this[flag]===true)){this.say(this.floor.required.includes('key')&&!this.key?'The exit needs the office key.':this.floor.lockedMessage);return false}this.score+=1000+Math.max(0,Math.floor(600-this.elapsed*2));this.over=true;this.api.finish(this.score,{won:true,title:this.chapter.ending,description:'Time: '+Math.floor(this.elapsed/60)+':'+String(Math.floor(this.elapsed%60)).padStart(2,'0')});return true}
   t.taken=true;if(t.id==='key'){this.key=true;this.score+=100;this.say('Office key found.')}else if(t.id==='fuse'){this.fuse=true;this.score+=100;this.say('Fuse found. Find the breaker in the east classroom.')}else{this.battery=Math.min(100,this.battery+55);this.say('Flashlight recharged.')}this.api.fx?.('pop');return true;
  }
  // ===== HALL MONITOR AI =====
  // Each update evaluates vision, sound, state transitions, pathfinding and actual movement.
  enemyStep(dt,moving,running){
-  const e=this.enemy,p=this.p,d=dist(e,p),visible=!this.hidden&&this.sight(e,p,this.crouched),facing=Math.abs(wrap(angle(e,p)-e.angle-e.look))<1.0;
+  const e=this.enemy,c=e.stats,p=this.p,d=dist(e,p),visible=!this.hidden&&this.sight(e,p,this.crouched),facing=Math.abs(wrap(angle(e,p)-e.angle-e.look))<c.visionAngle;
   // Tune detection distance here: flashlight, crouch and field of view affect visibility.
-  const spotted=visible&&(d<.85||(facing&&d<(this.flashlight?6.2:this.crouched?2.1:3.5)));
+  const spotted=visible&&(d<c.visionNear||(facing&&d<(this.flashlight?c.visionFlashlight:this.crouched?c.visionCrouched:c.visionStanding)));
   // Running makes more noise; this is independent of looking directly at the player.
-  const heard=!this.hidden&&moving&&(running?d<4.5:!this.crouched&&d<1.6)&&(visible||route(this.map,e,p).length<5);
-  const noise=this.doorNoise&&dist(e,this.doorNoise)<4.4;
+  const heard=!this.hidden&&moving&&(running?d<c.hearingRunning:!this.crouched&&d<c.hearingWalking)&&(visible||route(this.map,e,p).length<5);
+  const noise=this.doorNoise&&dist(e,this.doorNoise)<c.hearingDoor;
   // State transitions: a visible player triggers CHASE; noise alone triggers INVESTIGATE.
-  if(spotted){e.state='CHASE';e.goal={x:p.x,y:p.y};e.memory=4;e.repath=Math.min(e.repath,.12)}
-  else if((heard||noise)&&e.state!=='CHASE'){e.state='INVESTIGATE';e.goal=heard?{x:p.x,y:p.y}:{x:this.doorNoise.x,y:this.doorNoise.y};e.memory=4;e.repath=0}
-  else if(e.state==='CHASE'){e.memory-=dt;if(e.memory<=0){e.state='SEARCH';e.memory=6;e.scan=0;e.repath=0}}
+  if(spotted){e.state='CHASE';e.goal={x:p.x,y:p.y};e.memory=c.memory;e.repath=Math.min(e.repath,.12)}
+  else if((heard||noise)&&e.state!=='CHASE'){e.state='INVESTIGATE';e.goal=heard?{x:p.x,y:p.y}:{x:this.doorNoise.x,y:this.doorNoise.y};e.memory=c.memory;e.repath=0}
+  else if(e.state==='CHASE'){e.memory-=dt;if(e.memory<=0){e.state='SEARCH';e.memory=c.searchMemory;e.scan=0;e.repath=0}}
   else if(e.state==='INVESTIGATE'||e.state==='SEARCH'){e.memory-=dt;if(e.memory<=0){e.state='PATROL';e.goal=null;e.repath=0}}
   if(e.state!==e.previousState){if(e.state==='CHASE')this.api.bellEvent?.('spotted',{x:e.x,y:e.y});e.previousState=e.state}
   // Progress through the patrol waypoints, occasionally pausing at each one.
-  if(e.state==='PATROL'){e.goal=BELL_PATROL[e.patrol];if(dist(e,e.goal)<.35){e.patrol=(e.patrol+1)%BELL_PATROL.length;e.pause=.7+this.rng()*1.2;e.goal=BELL_PATROL[e.patrol];e.repath=0}}
+  if(e.state==='PATROL'){e.goal=this.patrol[e.patrol];if(dist(e,e.goal)<.35){e.patrol=(e.patrol+1)%this.patrol.length;e.pause=c.patrolPause+this.rng()*c.patrolPauseRandom;e.goal=this.patrol[e.patrol];e.repath=0}}
   // Replan periodically instead of running a grid search every frame.
   e.repath-=dt;if(e.repath<=0&&e.goal){e.path=route(this.map,e,e.goal);e.repath=.35}
   let moved=0;
@@ -158,11 +155,11 @@ export class AfterBell{
     const door=this.doors.find(k=>dist(e,k)<.95&&Math.abs(wrap(angle(e,k)-a))<1.1&&k.open<.95);
     if(door){if(!door.target)this.swing(door,1,'enemy')}
     // Enemy movement speeds in cells per second. Increase CHASE speed for difficulty.
-    else {const speed=e.state==='CHASE'?1.68:e.state==='SEARCH'||e.state==='INVESTIGATE'?.95:.68,step=Math.min(speed*dt,dist(e,target)),before={x:e.x,y:e.y};
-     move(this.map,e,Math.cos(a)*step,Math.sin(a)*step,.18,this.doors);moved=dist(before,e);e.walk+=moved;e.step+=moved;
+    else {const speed=e.state==='CHASE'?c.chaseSpeed:e.state==='SEARCH'||e.state==='INVESTIGATE'?c.searchSpeed:c.speed,step=Math.min(speed*dt,dist(e,target)),before={x:e.x,y:e.y};
+     move(this.map,e,Math.cos(a)*step,Math.sin(a)*step,.18,this.doors,this.fixtures);moved=dist(before,e);e.walk+=moved;e.step+=moved;
      if(e.step>(e.state==='CHASE'?.42:.55)){e.step=0;this.api.bellEvent?.('enemyStep',{x:e.x,y:e.y,running:e.state==='CHASE'});}
     }
-   }else if(e.state==='INVESTIGATE'){e.state='SEARCH';e.memory=5;e.scan=0}
+   }else if(e.state==='INVESTIGATE'){e.state='SEARCH';e.memory=c.investigateSearchMemory;e.scan=0}
   }
   e.moving=moved>0;e.scan+=dt;e.look=e.state==='SEARCH'?Math.sin(e.scan*2)*.9:e.state==='PATROL'?(e.pause>0?.8:.13)*Math.sin(this.elapsed*2):0;
   this.alert=e.state==='CHASE'?1:Math.max(0,this.alert-dt*.6);
@@ -171,7 +168,7 @@ export class AfterBell{
   const proximity=clamp(1-d/8,0,1);const threat=e.state==='CHASE'?Math.max(.67,proximity):Math.max(proximity*.78,e.state==='SEARCH'?.35:0);
   this.tension+=(threat-this.tension)*Math.min(1,dt*(threat>this.tension?3:0.75));
   // A close visible player triggers the brief capture animation, then game over.
-  if(!this.hidden&&dist(e,p)<.47&&this.sight(e,p,this.crouched)){this.hp=0;this.caught=.01;this.api.bellEvent?.('caught',{x:e.x,y:e.y})}
+  if(!this.hidden&&dist(e,p)<c.captureDistance&&this.sight(e,p,this.crouched)){this.hp=0;this.caught=.01;this.api.bellEvent?.('caught',{x:e.x,y:e.y})}
  }
  // ===== PER-FRAME PLAYER UPDATE =====
  // dt is elapsed seconds, capped at 0.05 so lag does not cause large physics jumps.
@@ -192,7 +189,7 @@ this.notice=Math.max(0,this.notice-dt);this.updateDoors(dt);
   const moving=!!(f||s)&&!this.hidden,running=moving&&!this.crouched&&this.stamina>3&&(this.keys.has('ShiftLeft')||this.keys.has('ShiftRight')||this.keys.has('KeyQ'));
   let actualMove=0;this.running=false;
   // Player movement speed (run / crouch / walk) in cells per second. Normalize diagonals.
-  if(moving){const v=running?2.20:this.crouched?.70:1.28,n=Math.hypot(f,s),a=this.p.angle;const dx=(Math.cos(a)*f-Math.sin(a)*s)/n*v*dt,dy=(Math.sin(a)*f+Math.cos(a)*s)/n*v*dt;const old={...this.p};move(this.map,this.p,dx,dy,.20,this.doors);actualMove=dist(old,this.p);this.running=running&&actualMove>0;if(actualMove>0){this.step+=actualMove;if(this.step>(running?.72:1.0)){this.step=0;if(!this.crouched)this.api.footstep?.(running)}}}
+  if(moving){const v=running?2.20:this.crouched?.70:1.28,n=Math.hypot(f,s),a=this.p.angle;const dx=(Math.cos(a)*f-Math.sin(a)*s)/n*v*dt,dy=(Math.sin(a)*f+Math.cos(a)*s)/n*v*dt;const old={...this.p};move(this.map,this.p,dx,dy,.20,this.doors,this.fixtures);actualMove=dist(old,this.p);this.running=running&&actualMove>0;if(actualMove>0){this.step+=actualMove;if(this.step>(running?.72:1.0)){this.step=0;if(!this.crouched)this.api.footstep?.(running)}}}
   // Sprint drains stamina and builds exertion, which controls the heavy breathing effect.
   this.stamina=clamp(this.stamina+(this.running?-20:12)*dt,0,100);this.exertion=clamp(this.exertion+(this.running?.75:-.20)*dt,0,1);this.enemyStep(dt,actualMove>0,this.running);
   this.api.hud?.('KEY '+(this.key?'✓':'—')+' · FUSE '+(this.fuse?'✓':'—'),'POWER '+(this.power?'ON':'OFF')+' · '+Math.floor(this.elapsed)+'s','BAT '+Math.ceil(this.battery)+'%');
@@ -206,7 +203,7 @@ this.notice=Math.max(0,this.notice-dt);this.updateDoors(dt);
   if(this.caught){ctx.fillStyle='rgba(46,4,8,'+Math.min(.7,this.caught*.7)+')';ctx.fillRect(0,0,640,384)}
   if(this.alert){ctx.strokeStyle='rgba(199,41,43,'+(.28+.18*Math.sin(this.elapsed*7))+')';ctx.lineWidth=14;ctx.strokeRect(0,0,640,384)}
   ctx.strokeStyle='#ffffffaa';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(316,192);ctx.lineTo(324,192);ctx.moveTo(320,188);ctx.lineTo(320,196);ctx.stroke();
-  ctx.fillStyle='#0b0f14c9';ctx.fillRect(90,350,460,30);ctx.fillStyle='#a8c3b8';ctx.font='bold 12px monospace';ctx.textAlign='center';ctx.fillText(this.prompt()?'E / USE · '+this.prompt():this.notice>0?this.message:this.enemy.state==='CHASE'?'RUN — IT SEES YOU':this.enemy.state==='INVESTIGATE'?'IT HEARD SOMETHING — STAY QUIET':this.enemy.state==='SEARCH'?'IT IS SEARCHING — STAY HIDDEN':'Find the key, fuse and breaker',320,369);
+  ctx.fillStyle='#0b0f14c9';ctx.fillRect(90,350,460,30);ctx.fillStyle='#a8c3b8';ctx.font='bold 12px monospace';ctx.textAlign='center';ctx.fillText(this.prompt()?'E / USE · '+this.prompt():this.notice>0?this.message:this.enemy.state==='CHASE'?'RUN — IT SEES YOU':this.enemy.state==='INVESTIGATE'?'IT HEARD SOMETHING — STAY QUIET':this.enemy.state==='SEARCH'?'IT IS SEARCHING — STAY HIDDEN':this.floor.goal,320,369);
   ctx.textAlign='left';ctx.fillStyle='#0a0e14c9';ctx.fillRect(8,8,123,42);ctx.font='bold 11px monospace';ctx.fillStyle='#e7e7de';ctx.fillText('FLASH '+Math.ceil(this.battery)+'%',15,22);ctx.fillText('STAMINA '+Math.ceil(this.stamina)+'%',15,36);ctx.fillStyle='#78b995';ctx.fillRect(15,40,106*this.stamina/100,3);ctx.restore();
  }
  // Release the renderer when leaving or restarting the game.

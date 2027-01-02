@@ -1,6 +1,6 @@
 // Three.js is loaded only when this optional 3D game is started.
 // Pinned MIT-licensed release; no other arcade game requires this CDN.
-import {UNIT,BELL_LOCKERS,BELL_DESKS,doorLeaf,BELL_EXIT,BELL_BREAKER} from './after-bell.js';
+import {UNIT,doorLeaf} from './after-bell.js';
 import {monitorRig,poseMonitor} from './assets/3d/monitor-animation.js';
 import {ModelLibrary} from './assets/3d/model-library.js';
 import {MaterialLibrary} from './assets/3d/material-library.js';
@@ -59,22 +59,16 @@ export class BellRenderer{
   for(let y=0;y<map.length;y++)for(let x=0;x<map[y].length;x++){if(map[y][x])continue;const X=(x+.5)*U,Z=(y+.5)*U;this.put(floor,X,-.08,Z,U,.16,U,0,false);this.put(ceil,X,3.18,Z,U,.13,U,0,false);
    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]])if(map[y+dy]?.[x+dx]!==0){const wx=X+dx*U/2,wz=Z+dy*U/2;this.put(wall,wx,1.56,wz,U,3.12,.14,dx?Math.PI/2:0);this.put(trim,wx,.09,wz,U,.13,.18,dx?Math.PI/2:0)}
   }
-  for(const [x,y] of [[8,2],[8,5],[8,8],[8,11],[3,3],[13,3],[3,11],[13,11],[3,7],[13,7]]){
-   const X=(x+.5)*U,Z=(y+.5)*U;this.put(dark,X,3.05,Z,1.3,.14,.38);this.put(lamp,X,2.97,Z,1.13,.045,.24,0,false);
+  for(const {x,y} of this.model.props.filter(p=>p.type==='light')){
+   const X=x*U,Z=y*U;this.put(dark,X,3.05,Z,1.3,.14,.38);this.put(lamp,X,2.97,Z,1.13,.045,.24,0,false);
    const light=new this.T.PointLight(0x91c3b3,8,7,2);light.position.set(X,2.82,Z);this.scene.add(light);this.lights.push(light);
   }
-  for(let n=0;n<BELL_LOCKERS.length;n++){const l=BELL_LOCKERS[n],X=l.x*U,Z=l.y*U,ry=n===0?Math.PI/2:n===1?-Math.PI/2:n===2?Math.PI/2:-Math.PI/2;
-   placeSchoolProp(this,'locker',{metal,dark,trim},X,Z,ry);
-  }
-  // Furnishings sit beside walls, leaving the room centers open.
-  // Furniture dimensions correspond to the simulation collision boxes.
-  for(const [x,y] of BELL_DESKS){
-   placeSchoolProp(this,'desk',{wood,trim,paper},x*U,y*U);
-  }
-  // Classroom notice boards and labels, outside direct traversable paths.
-  for(const [x,y,label] of [[1.08,3,'OFFICE'],[15.92,3,'SCIENCE'],[1.08,12,'CLASS 1'],[15.92,12,'CLASS 2']]){const ry=x<8?Math.PI/2:-Math.PI/2;this.sign(label,x*U,2.18,y*U,ry)}
-  this.put(dark,BELL_EXIT.x*U,1.26,1.14*U,1.8,2.52,.19);this.put(metal,BELL_EXIT.x*U+.6,1.02,1.25*U,.11,.30,.12);this.sign('EXIT',BELL_EXIT.x*U,2.80,1.28*U,0,'#a4ffae');
-  const b=BELL_BREAKER;this.put(dark,b.x*U,1.15,b.y*U,.52,.76,.30);this.sign('POWER',b.x*U,1.83,b.y*U+.16,0,'#ffd294');this.flush();
+  for(const l of this.model.lockers)placeSchoolProp(this,'locker',{metal,dark,trim},l.x*U,l.y*U,l.rotation);
+  // The same fixture positions drive physics and visual placement.
+  for(const [x,y] of this.model.desks)placeSchoolProp(this,'desk',{wood,trim,paper},x*U,y*U);
+  for(const p of this.model.props.filter(p=>p.type==='sign'))this.sign(p.text,p.x*U,2.18,p.y*U,p.rotation);
+  const exit=this.model.exit;this.put(dark,exit.x*U,1.26,(exit.y-.21)*U,1.8,2.52,.19);this.put(metal,exit.x*U+.6,1.02,(exit.y-.10)*U,.11,.30,.12);this.sign('EXIT',exit.x*U,2.80,(exit.y-.07)*U,0,'#a4ffae');
+  const b=this.model.breaker;this.put(dark,b.x*U,1.15,b.y*U,.52,.76,.30);this.sign('POWER',b.x*U,1.83,b.y*U+.16,0,'#ffd294');this.flush();
  }
  // ===== HINGED DOOR MODELS =====
  // The mesh group is positioned at the hinge; frames remain static.
@@ -111,7 +105,7 @@ export class BellRenderer{
  // visible until all five animation pivots are available; no gameplay changes.
  async loadMonitorModel(){
   try{
-   const root=await this.models.create('characters','hall-monitor-night');
+   const root=await this.models.create('characters',this.model.enemy.stats.model);
    if(this.disposed)return;
    const rig=monitorRig(root);
    if(!rig)throw new Error('Hall monitor is missing animation pivots');

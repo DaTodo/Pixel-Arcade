@@ -5,6 +5,7 @@ import {BellAudio} from './after-bell-audio.js';
 import {loadThree,BellRenderer} from './after-bell-renderer.js';
 import {DungeonRenderer} from './dungeon-renderer.js';
 import {loadDungeonData} from './dungeon-data.js';
+import {loadBellData} from './after-bell-data.js';
 import {W,H,games,drawArt} from './games.js';
 import {characterClasses,getClass,describeCharacter,attributes,attributeNames} from './dungeon-characters.js';
 import {GameInput,joystickAt,landscapeAction} from './game-input.js';
@@ -338,7 +339,7 @@ async function start(confirmed=false){
  if(game.id==='bell'){
   bellAudio.stop();if(sound)bellAudio.prime(audio);
   mode='starting';overlay('3D HORROR','Loading school…','Initializing the 3D renderer.',null);
-  try{const T=await loadThree();if(runEpoch!==epoch||active!==game||mode!=='starting')return;model=new game.Game(api());model.quality=bellQuality;model.mount(new BellRenderer(T,$('screen'),model));localRunNotice='Local adventure · no ranked score';mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncLandscape()}
+  try{const [T,data]=await Promise.all([loadThree(),loadBellData()]);if(runEpoch!==epoch||active!==game||mode!=='starting')return;if(data.source==='fallback')console.warn('After the Bell: using validated backup map',data.error);model=new game.Game(api(),Math.random,{data});model.quality=bellQuality;model.mount(new BellRenderer(T,$('screen'),model));localRunNotice='Local adventure · no ranked score'+(data.source==='fallback'?' · Backup map':'');mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncLandscape()}
   catch(e){if(runEpoch!==epoch||active!==game)return;model?.dispose?.();model=null;$('bellScene')?.remove();canvas.width=W;canvas.height=H;drawArt(ctx,'bell',W,H);mode='ready';overlay('3D UNAVAILABLE','Unable to start 3D','Check that WebGL and the network are available. Other arcade games still work.','Try again',start);console.warn('After the Bell:',e)}
   return;
  }

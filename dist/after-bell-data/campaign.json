@@ -1,0 +1,241 @@
+{
+  "chapters": [
+    {
+      "id": "after-bell",
+      "title": "After the Bell",
+      "opening": "Find a key and fuse. Restore power. Escape.",
+      "ending": "You escaped!",
+      "floors": [
+        {
+          "name": "School",
+          "story": "Find a key and fuse. Restore power. Escape.",
+          "theme": "school",
+          "goal": "Find the key, fuse and breaker",
+          "required": [
+            "key",
+            "power"
+          ],
+          "lockedMessage": "Restore power to unlock the exit.",
+          "map": [
+            "#################",
+            "#.....#...#.....#",
+            "#.....#...#.....#",
+            "#...............#",
+            "#.....#...#.....#",
+            "#.....#...#.....#",
+            "###.###...###.###",
+            "#...............#",
+            "#...............#",
+            "###.###...###.###",
+            "#.....#...#.....#",
+            "#.....#...#.....#",
+            "#...............#",
+            "#.....#...#.....#",
+            "#################"
+          ],
+          "spawn": {
+            "cell": [8, 12],
+            "angle": -1.5707963267948966
+          },
+          "doors": [
+            [6, 3],
+            [10, 3],
+            [6, 12],
+            [10, 12],
+            [3, 6],
+            [13, 6],
+            [3, 9],
+            [13, 9]
+          ],
+          "enemies": [
+            {
+              "type": "hall-monitor",
+              "cell": [8, 2],
+              "angle": 1.5707963267948966,
+              "patrol": [
+                [13, 3],
+                [13, 7],
+                [8, 8],
+                [3, 11],
+                [3, 7],
+                [8, 4]
+              ]
+            }
+          ],
+          "items": [
+            {
+              "type": "key",
+              "cell": [2, 2],
+              "alternates": [
+                [3, 11],
+                [4, 4]
+              ]
+            },
+            {
+              "type": "fuse",
+              "cell": [13, 11],
+              "alternates": [
+                [12, 2],
+                [14, 12]
+              ]
+            },
+            {
+              "type": "battery",
+              "cell": [2, 11],
+              "alternates": [
+                [14, 4],
+                [2, 4]
+              ]
+            }
+          ],
+          "props": [
+            {
+              "type": "locker",
+              "cell": [7, 10],
+              "offset": [-0.36, 0],
+              "rotation": 1.5707963267948966
+            },
+            {
+              "type": "locker",
+              "cell": [9, 5],
+              "offset": [0.36, 0],
+              "rotation": -1.5707963267948966
+            },
+            {
+              "type": "locker",
+              "cell": [1, 7],
+              "offset": [-0.36, 0],
+              "rotation": 1.5707963267948966
+            },
+            {
+              "type": "locker",
+              "cell": [15, 8],
+              "offset": [0.36, 0],
+              "rotation": -1.5707963267948966
+            },
+            {
+              "type": "desk",
+              "cell": [1, 2],
+              "offset": [-0.34, -0.5]
+            },
+            {
+              "type": "desk",
+              "cell": [1, 4],
+              "offset": [-0.34, -0.1]
+            },
+            {
+              "type": "desk",
+              "cell": [5, 1],
+              "offset": [0.34, 0.1]
+            },
+            {
+              "type": "desk",
+              "cell": [11, 2],
+              "offset": [-0.34, -0.5]
+            },
+            {
+              "type": "desk",
+              "cell": [15, 4],
+              "offset": [0.34, -0.1]
+            },
+            {
+              "type": "desk",
+              "cell": [1, 11],
+              "offset": [-0.34, -0.5]
+            },
+            {
+              "type": "desk",
+              "cell": [5, 12],
+              "offset": [0.34, -0.1]
+            },
+            {
+              "type": "desk",
+              "cell": [15, 11],
+              "offset": [0.34, -0.5]
+            },
+            {
+              "type": "desk",
+              "cell": [11, 13],
+              "offset": [-0.34, -0.5]
+            },
+            {
+              "type": "light",
+              "cell": [8, 2]
+            },
+            {
+              "type": "light",
+              "cell": [8, 5]
+            },
+            {
+              "type": "light",
+              "cell": [8, 8]
+            },
+            {
+              "type": "light",
+              "cell": [8, 11]
+            },
+            {
+              "type": "light",
+              "cell": [3, 3]
+            },
+            {
+              "type": "light",
+              "cell": [13, 3]
+            },
+            {
+              "type": "light",
+              "cell": [3, 11]
+            },
+            {
+              "type": "light",
+              "cell": [13, 11]
+            },
+            {
+              "type": "light",
+              "cell": [3, 7]
+            },
+            {
+              "type": "light",
+              "cell": [13, 7]
+            },
+            {
+              "type": "sign",
+              "cell": [1, 3],
+              "offset": [-0.42, -0.5],
+              "text": "OFFICE",
+              "rotation": 1.5707963267948966
+            },
+            {
+              "type": "sign",
+              "cell": [15, 3],
+              "offset": [0.42, -0.5],
+              "text": "SCIENCE",
+              "rotation": -1.5707963267948966
+            },
+            {
+              "type": "sign",
+              "cell": [1, 12],
+              "offset": [-0.42, -0.5],
+              "text": "CLASS 1",
+              "rotation": 1.5707963267948966
+            },
+            {
+              "type": "sign",
+              "cell": [15, 12],
+              "offset": [0.42, -0.5],
+              "text": "CLASS 2",
+              "rotation": -1.5707963267948966
+            },
+            {
+              "type": "breaker",
+              "cell": [15, 2],
+              "offset": [-0.35, 0]
+            }
+          ],
+          "exit": [8, 1],
+          "exitOffset": [0, -0.15]
+        }
+      ]
+    }
+  ]
+}
