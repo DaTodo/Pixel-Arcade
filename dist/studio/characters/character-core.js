@@ -17,6 +17,29 @@ export const GEAR=['none','badge','sword','dagger','club','shield'];
 export const COLORS=['skin','outfit','pants','hair','accent','eyes'];
 export const RANGES={height:[1,2.6],build:[.65,1.55],head:[.75,1.4],limbs:[.75,1.25]};
 export const SCULPT_RANGES={gaunt:[0,1],ribs:[0,1],hunch:[0,1],eyeDepth:[0,1],jaw:[.65,1.45],mouth:[0,1],fingers:[.65,1.5],legs:[.8,1.2]};
+// Additive, editable face and posture parameters. Defaults preserve old preset JSON.
+export const FACE_RANGES={skullWidth:[.75,1.35],skullLength:[.8,1.25],forehead:[-.6,.6],eyeSize:[.65,1.35],eyeSpacing:[.75,1.25],eyelid:[0,1],brow:[-.65,.65],browRidge:[0,1],noseWidth:[.65,1.45],noseLength:[.65,1.4],noseBridge:[0,1],cheeks:[-.6,.6],chin:[.7,1.35],jawForward:[-.5,.5],mouthWidth:[.65,1.4],lips:[.5,1.5],smile:[-1,1],earSize:[.65,1.5],earPoint:[0,1],faceAsymmetry:[-.5,.5]};
+export const POSTURE_RANGES={lean:[-.35,.8],upperCurve:[-.35,.65],neckTilt:[-.5,.5],headTilt:[-.6,.6],shoulderTilt:[-.4,.4],shoulderRoll:[-.4,.5],armSpread:[0,.8],armForward:[-.45,1.1],elbowBend:[0,1.4],wristTilt:[-.6,.6],pelvisTilt:[-.35,.35],hipBend:[-.2,.85],kneeBend:[0,1.2],stanceWidth:[0,.45],footTurn:[-.35,.5],poseAsymmetry:[-.5,.5]};
+export const FACE_MATERIAL_RANGES={pores:[0,1],wrinkles:[0,1],eyeShadows:[0,1],scars:[0,1],blemishes:[0,1],lipTint:[0,1]};
+const FACE_DEFAULTS={skullWidth:1,skullLength:1,eyeSize:1,eyeSpacing:1,eyelid:.25,browRidge:.35,noseWidth:1,noseLength:1,noseBridge:.4,chin:1,mouthWidth:1,lips:1,earSize:1,pores:.35,wrinkles:.18,eyeShadows:.25,blemishes:.2,lipTint:.25};
+export const POSTURES={
+ upright:{label:'Upright'},hunched:{label:'Hunched',lean:.34,upperCurve:.42,neckTilt:-.28,armForward:.18,elbowBend:.18,hipBend:.12,kneeBend:.22},
+ crouched:{label:'Low / crawler-like',lean:.55,upperCurve:.35,neckTilt:-.37,armForward:.68,elbowBend:.58,hipBend:.65,kneeBend:1.05,stanceWidth:.23},
+ shambler:{label:'Shambler',lean:.18,upperCurve:.15,headTilt:.26,shoulderTilt:.25,armForward:.37,elbowBend:.25,hipBend:.13,kneeBend:.18,poseAsymmetry:.4},
+ aggressive:{label:'Aggressive',lean:.26,upperCurve:.1,neckTilt:-.12,armSpread:.48,armForward:.4,elbowBend:.65,hipBend:.21,kneeBend:.42,stanceWidth:.28,footTurn:.2},
+ distorted:{label:'Distorted',lean:.2,upperCurve:.35,headTilt:-.48,shoulderTilt:-.32,shoulderRoll:.26,armSpread:.3,armForward:.25,elbowBend:.62,wristTilt:.35,poseAsymmetry:-.4}
+};
+export const EXPRESSIONS={
+ neutral:{label:'Neutral',smile:0,brow:0,eyelid:.25,mouth:0},
+ stare:{label:'Blank stare',smile:0,brow:.08,eyelid:.05,mouth:.08},
+ angry:{label:'Angry',smile:-.4,brow:-.55,eyelid:.55,mouth:.15},
+ sinister:{label:'Sinister smile',smile:.9,brow:-.25,eyelid:.43,mouth:.28},
+ scream:{label:'Screaming',smile:-.2,brow:.5,eyelid:.06,mouth:1},
+ fearful:{label:'Fearful',smile:-.5,brow:.5,eyelid:.12,mouth:.38},
+ snarl:{label:'Snarling',smile:-.22,brow:-.5,eyelid:.48,mouth:.66}
+};
+export function applyPosture(input,id){if(!Object.hasOwn(POSTURES,id))return normalizeCharacter(input);let c={...input,posture:id};for(const key of Object.keys(POSTURE_RANGES))c[key]=POSTURES[id][key]??0;return normalizeCharacter(c)}
+export function applyExpression(input,id){if(!Object.hasOwn(EXPRESSIONS,id))return normalizeCharacter(input);const {label,...values}=EXPRESSIONS[id];return normalizeCharacter({...input,...values,expression:id})}
 export const MATERIAL_RANGES={weather:[0,1],veins:[0,1],roughness:[.25,1]};
 export const SKIN_STYLES=['natural','pale','mottled','cracked','stone','scaled'];
 export const OUTFIT_STYLES=['clothed','ragged','skin'];
@@ -25,7 +48,8 @@ export function normalizeCharacter(value={}){
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid character preset');
  const type=Object.hasOwn(PRESETS,value.type)?value.type:'human',base=PRESETS[type],out={version:1,type,name:typeof value.name==='string'?value.name.trim().slice(0,80):base.label};
  if(!out.name)out.name=base.label;
- for(const [key,[min,max]] of Object.entries({...RANGES,...SCULPT_RANGES,...MATERIAL_RANGES})){const n=value[key];out[key]=typeof n==='number'&&Number.isFinite(n)?Math.max(min,Math.min(max,n)):base[key]??({jaw:1,fingers:1,legs:1,roughness:.82}[key]??0)}
+ for(const [key,[min,max]] of Object.entries({...RANGES,...SCULPT_RANGES,...MATERIAL_RANGES,...FACE_RANGES,...POSTURE_RANGES,...FACE_MATERIAL_RANGES})){const n=value[key];out[key]=typeof n==='number'&&Number.isFinite(n)?Math.max(min,Math.min(max,n)):base[key]??FACE_DEFAULTS[key]??({jaw:1,fingers:1,legs:1,roughness:.82}[key]??0)}
+ out.posture=Object.hasOwn(POSTURES,value.posture)?value.posture:'custom';out.expression=Object.hasOwn(EXPRESSIONS,value.expression)?value.expression:'custom';
  out.modelStyle=['articulated','anatomical'].includes(value.modelStyle)?value.modelStyle:base.modelStyle||'articulated';out.skinStyle=SKIN_STYLES.includes(value.skinStyle)?value.skinStyle:base.skinStyle||'natural';out.outfitStyle=OUTFIT_STYLES.includes(value.outfitStyle)?value.outfitStyle:base.outfitStyle||'clothed';
  for(const key of COLORS)out[key]=typeof value[key]==='string'&&/^#[0-9a-f]{6}$/i.test(value[key])?value[key].toLowerCase():base[key];
  out.hairstyle=HAIR.includes(value.hairstyle)?value.hairstyle:base.hairstyle;out.gear=GEAR.includes(value.gear)?value.gear:base.gear;return out;

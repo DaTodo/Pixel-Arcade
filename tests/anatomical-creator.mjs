@@ -19,7 +19,7 @@ function encode(doc,bin){const j=Buffer.from(JSON.stringify(doc)),n=Math.ceil(j.
 if(process.env.THREE_MODULE){
  const T=await import(pathToFileURL(process.env.THREE_MODULE).href);
  for(const type of ['stalker','revenant','wraith','human','brute']){
-  const c={...preset(type),modelStyle:'anatomical'},bytes=createAnatomicalGLB(T,c),d=inspectCustomGLB(bytes.buffer);assert(bytes.length<768*1024,bytes.length);assert.equal(d.skins.length,1);assert.equal(d.images.length,3);assert(d.meshes[0].primitives.every(p=>p.attributes.JOINTS_0!==undefined&&p.attributes.WEIGHTS_0!==undefined&&p.attributes.TEXCOORD_0!==undefined));
+  const c={...preset(type),modelStyle:'anatomical'},bytes=createAnatomicalGLB(T,c),d=inspectCustomGLB(bytes.buffer);assert(bytes.length<768*1024,bytes.length);assert.equal(d.skins.length,1);assert.equal(d.images.length,6);assert(d.meshes[0].primitives.every(p=>p.attributes.JOINTS_0!==undefined&&p.attributes.WEIGHTS_0!==undefined&&p.attributes.TEXCOORD_0!==undefined));
   const pack=await decodeCustomPack(bytes.buffer,T),root=pack.root;const rig=monitorRig(root);assert(rig?.head.isBone);const box=new T.Box3().setFromObject(root);assert(Math.abs(box.min.y)<.02);assert(Math.abs(box.max.y-c.height)<.07,type+' height '+box.max.y);
   let mesh;root.traverse(n=>{if(n.isSkinnedMesh&&!mesh)mesh=n});assert(mesh);const weight=mesh.geometry.getAttribute('skinWeight');for(let i=0;i<weight.count;i++)assert(Math.abs(weight.getX(i)+weight.getY(i)+weight.getZ(i)+weight.getW(i)-1)<1e-5);
   // The actual weighted vertices, not just the bone transforms, must move.

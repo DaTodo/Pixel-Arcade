@@ -64,7 +64,7 @@ export function decodePack(buffer,T,{staticOnly=false}={}){
   for(const index of doc.scenes[doc.scene||0].nodes)root.add(node(index));
   root.updateMatrixWorld(true);
   // Generated meshes contain explicit inverse-bind matrices and normalized 4-joint weights.
-  for(const [mesh,skinIndex] of pendingSkins){const s=doc.skins[skinIndex],bones=s.joints.map(i=>nodeMap.get(i));if(bones.some(b=>!b?.isBone))throw Error('Missing skin joint');const a=getAttr(s.inverseBindMatrices);if(a.itemSize!==16||a.count!==bones.length)throw Error('Invalid bind matrices');const inverses=bones.map((_,i)=>new T.Matrix4().fromArray(a.array,i*16));mesh.bind(new T.Skeleton(bones,inverses),new T.Matrix4());mesh.skeleton.update();mesh.frustumCulled=false;mesh.computeBoundingBox();mesh.computeBoundingSphere()}
+  for(const [mesh,skinIndex] of pendingSkins){const s=doc.skins[skinIndex],bones=s.joints.map(i=>nodeMap.get(i));if(bones.some(b=>!b?.isBone))throw Error('Missing skin joint');const a=getAttr(s.inverseBindMatrices);if(a.itemSize!==16||a.count!==bones.length)throw Error('Invalid bind matrices');const inverses=bones.map((_,i)=>new T.Matrix4().fromArray(a.array,i*16));mesh.bind(new T.Skeleton(bones,inverses),new T.Matrix4());mesh.updateMatrixWorld(true);mesh.skeleton.update();mesh.frustumCulled=false;mesh.computeBoundingBox();mesh.computeBoundingSphere()}
   return {root,dispose(){disposed=true;root.traverse(n=>n.skeleton?.dispose());for(const g of geometries)g.dispose();for(const m of materials)m.dispose();for(const t of textures)t.dispose()}};
  }catch(error){disposed=true;for(const g of geometries)g.dispose();for(const m of materials)m.dispose();for(const t of textures)t.dispose();throw error}
 }
