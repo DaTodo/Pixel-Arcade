@@ -218,19 +218,19 @@
   {
     "id": "hall-monitor-night",
     "name": "Night Monitor",
-    "description": "Dark uniform, brass badge, and stern expression",
+    "description": "Weathered night-duty uniform, peaked cap, weary eyes and brass badge",
     "pack": "characters"
   },
   {
     "id": "hall-monitor-janitor",
     "name": "Custodian",
-    "description": "Olive work jacket, cap, and heavy boots",
+    "description": "Heavy work jacket, knit cap, stooped shoulders and utility pockets",
     "pack": "characters"
   },
   {
     "id": "hall-monitor-prefect",
     "name": "The Prefect",
-    "description": "Long maroon coat, glasses, and ID lanyard",
+    "description": "Tall, narrow silhouette, long maroon coat, glasses and ID card",
     "pack": "characters"
   }
 ]

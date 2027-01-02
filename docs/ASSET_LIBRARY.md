@@ -55,7 +55,7 @@ original, stylized, low-poly geometry using shared opaque PBR materials.
 The packs can be imported into Blender individually; each named root is one
 reusable asset. They use Y-up coordinates and metres, with floor-level origins
 and +Z forward for characters. Parts may overlap intentionally as assemblies.
-They are not rigged/skinned; character limbs use separate joint groups.
+They are not skinned; the hall monitors now use 12 named articulated groups.
 
 - `dist/assets/3d/models/dungeon.glb`: stone wall, arch, pillar, stairs, iron gate, door, treasure chest, barrel, torch, crate, altar and rubble.
 - `dist/assets/3d/models/school.glb`: locker, student desk, chair, teacher desk, chalkboard, bookshelf, file cabinet, water fountain, clock, bench, bin and janitor cart.
@@ -64,7 +64,7 @@ They are not rigged/skinned; character limbs use separate joint groups.
 - `dist/assets/3d/models/catalog.json`: names, IDs, descriptions and pack keys.
 - `dist/assets/3d/model-library.js`: compact runtime loader for these packs, with shared materials and mesh buffers.
 - `dist/asset-gallery/index.html`: interactive catalog (served at /asset-gallery/).
-- `scripts/generate-3d-models.py`: editable original model generator; run with Python 3 and NumPy from any directory.
+- `scripts/generate-3d-models.py`: editable original model generator; run with Python 3, NumPy and Pillow from any directory.
 - `tests/model-library.mjs`: structure, plus optional actual Three.js runtime tests.
 
 ### Use a model
@@ -84,17 +84,23 @@ models.dispose();
 The library loads each pack once, and creates independent model transforms
 while sharing geometry and materials. Do not dispose shared mesh geometry
 individually while other model instances are still in the scene. This loader
-supports the deliberately simple RetroPlayForge pack format (non-indexed
-triangle geometry, opaque PBR materials, TRS nodes); use Three.js's official
-GLTFLoader for arbitrary externally authored glTF files. These new GLB
-models have solid PBR colors, not UV texture maps; the existing school
-surface textures remain separate and continue to be used by After the Bell.
+supports the deliberately simple RetroPlayForge pack format (indexed or non-indexed
+triangle geometry, UVs, embedded PNG color maps, opaque PBR materials, TRS nodes); use Three.js's official
+GLTFLoader for arbitrary externally authored glTF files. The dungeon, school and outdoor GLB packs use solid PBR colors. The character pack includes embedded original fabric and skin color maps with UVs; the existing school surface texture sets remain separate.
 
 ### Hall monitor integration
 
 After the Bell starts with the previous procedural enemy as a fallback.
 It asynchronously swaps in `hall-monitor-night` when its GLB pack is loaded.
-Five local pivots named head, leftArm, rightArm, leftLeg and rightLeg receive
-the existing head-look and walk/chase animations. The position, AI, line
+Twelve local pivots (head, spine, shoulders, elbows, hips, knees and ankles) receive the shared articulated animation system. The position, AI, line
 of sight, difficulty and collision behavior remain unchanged. The two
 alternate models are available to preview and are not randomized in gameplay.
+
+## Hall monitor v2 details
+
+- `scripts/hall_monitor_models.py`: character proportions, sculpted ring profiles, facial details, uniform details, embedded original fabric/skin textures, and joint hierarchies. The main generator imports this module.
+- `dist/assets/3d/monitor-animation.js`: reusable distance-driven animation poses for idle, patrol, search, chase and capture; frame-rate-independent easing for joint rotations and heading.
+- `dist/asset-gallery/index.html?collection=characters`: choose any of the three characters and use the animation preview menu.
+- `tests/monitor-animation.mjs`: stride, joint articulation, easing, search, capture and turning tests.
+
+Night Monitor remains the default in the game. Custodian and Prefect are gallery assets for future levels. Movement, AI, hit/collision sizes, scoring and audio are unchanged. These are stylized articulated meshes, not a weighted skeleton or motion-capture rig. The embedded textures multiply uniform/skin material tints and are shared across the three designs.
