@@ -1,6 +1,7 @@
 // Three.js is loaded only when this optional 3D game is started.
 // Pinned MIT-licensed release; no other arcade game requires this CDN.
 import {UNIT,BELL_LOCKERS,BELL_DESKS,doorLeaf,BELL_EXIT,BELL_BREAKER} from './after-bell.js';
+import {monitorRig,poseMonitor} from './assets/3d/monitor-animation.js';
 import {ModelLibrary} from './assets/3d/model-library.js';
 import {MaterialLibrary} from './assets/3d/material-library.js';
 import {placeSchoolProp} from './assets/3d/prefabs/school-props.js';
@@ -23,7 +24,7 @@ export class BellRenderer{
   this.scene.add(new T.HemisphereLight(0x7999ac,0x453c32,.46));
   this.flashlight=new T.SpotLight(0xffefd3,125,20,.50,.72,2);this.flashlight.castShadow=true;this.flashlight.shadow.mapSize.set(512,512);this.flashlight.shadow.bias=-.00045;this.flashlight.shadow.normalBias=.025;this.scene.add(this.flashlight,this.flashlight.target);
   this.ambient=new T.PointLight(0x9bb7cd,2.8,4,2);this.scene.add(this.ambient);
-  this.lights=[];this.build(model.map);this.makeDoors(model);this.makeEnemy();this.loadMonitorModel();this.makeItems(model);this.makeFlashlight();this.scene.add(this.camera);this.quality='medium';this.size='';
+  this.lights=[];this.build(model.map);this.makeDoors(model);this.makeEnemy();this.monitorRig=monitorRig(this.enemy,{head:this.head,arms:this.arms,legs:this.legs});this.lastMonitorTime=0;this.loadMonitorModel();this.makeItems(model);this.makeFlashlight();this.scene.add(this.camera);this.quality='medium';this.size='';
  }
  // ===== FALLBACK PROCEDURAL TEXTURES =====
  // Keep the original generated texture available until the shared PBR maps load.
@@ -112,10 +113,10 @@ export class BellRenderer{
   try{
    const root=await this.models.create('characters','hall-monitor-night');
    if(this.disposed)return;
-   const head=root.getObjectByName('head'),arms=['leftArm','rightArm'].map(n=>root.getObjectByName(n)),legs=['leftLeg','rightLeg'].map(n=>root.getObjectByName(n));
-   if(!head||arms.some(a=>!a)||legs.some(a=>!a))return;
-   root.position.copy(this.enemy.position);root.rotation.copy(this.enemy.rotation);
-   this.scene.remove(this.enemy);this.scene.add(root);this.enemy=root;this.head=head;this.arms=arms;this.legs=legs;
+   const rig=monitorRig(root);
+   if(!rig)return;
+   root.position.copy(this.enemy.position);root.rotation.copy(this.enemy.rotation);root.rotation.x=0;
+   this.scene.remove(this.enemy);this.scene.add(root);this.enemy=root;this.monitorRig=rig;this.head=rig.head;this.arms=rig.arms;this.legs=rig.legs;
   }catch{/* The original procedural hall monitor remains active if loading fails. */}
  }
  // ===== PICKUPS =====
@@ -149,10 +150,11 @@ export class BellRenderer{
   // Environment light and flicker respond to restored power and threat level.
   this.lights.forEach((l,i)=>{l.intensity=(model.power?40:i%3===0?10:3.5)*(i%4===0?.76+.24*Math.sin(t*2+i):1)*(model.tension>.65&&i%3===0?.65+.35*Math.sin(t*4+i)**2:1)});
   for(const d of model.doors){const [a,b]=doorLeaf(d);this.doorMeshes[d.index].rotation.y=-Math.atan2(b.y-a.y,b.x-a.x);}
-  // Use distance traveled for animation phase so a stopped enemy stops walking.
-  const e=model.enemy;const phase=e.walk*7,amp=e.moving?(e.state==='CHASE'?.95:.48):0;this.enemy.position.set(e.x*U,e.moving?Math.abs(Math.sin(phase))*.055:0,e.y*U);this.enemy.rotation.y=Math.PI/2-e.angle;this.enemy.rotation.x=model.caught?.30:e.state==='CHASE'?.13:0;this.head.rotation.y=-e.look;this.head.rotation.x=e.state==='SEARCH'?.13*Math.sin(t*2):0;
-  this.arms.forEach((a,i)=>{a.rotation.x=model.caught?-1.28:Math.sin(phase+i*Math.PI)*amp+(e.state==='CHASE'?-.23:0);a.rotation.z=(i===0?1:-1)*(e.state==='CHASE'?.16:.035)});
-  this.legs.forEach((a,i)=>a.rotation.x=Math.sin(phase+(1-i)*Math.PI)*amp);
+  // Distance-driven stride plus eased articulated poses. Navigation, collisions
+  // and enemy state are still calculated entirely by AfterBell.enemyStep().
+  const e=model.enemy,dt=Math.max(0,Math.min(.1,t-this.lastMonitorTime));this.lastMonitorTime=t;
+  const height=poseMonitor(this.monitorRig,{time:t,distance:e.walk,moving:e.moving,state:e.state,look:e.look,caught:!!model.caught,heading:Math.PI/2-e.angle},dt);
+  this.enemy.position.set(e.x*U,height,e.y*U);
   for(const i of model.items){const g=this.items.get(i.id);g.visible=!i.taken;g.rotation.y=t*.8;g.position.y=.62+Math.sin(t*1.6)*.05}
   this.renderer.render(this.scene,this.camera);
  }

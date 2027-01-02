@@ -1,4 +1,4 @@
-"""Make original, compact glTF 2.0 packs. Run with Python 3 + numpy.
+"""Make original, compact glTF 2.0 packs. Run with Python 3 + NumPy and Pillow.
 Each named root is one model; dimensions in metres, Y-up, floor origin.
 Primitive meshes are shared across the pack. No external models are used.
 """
@@ -98,6 +98,7 @@ class Pack:
   return self.node(name or mat,root,(x,y,z),(rx,ry,rz),(w,h,d),self.mesh(shape,mat))
  def save(self):
   doc={'asset':{'version':'2.0','generator':'RetroPlayForge original model generator'},'scene':0,'scenes':[{'nodes':self.roots}],'nodes':self.nodes,'meshes':self.meshes,'materials':self.materials,'accessors':self.acc,'bufferViews':self.views,'buffers':[{'byteLength':len(self.bin)}]}
+  doc.update(getattr(self,'extra_json',{}))
   js=json.dumps(doc,separators=(',',':')).encode();js+=b' ' * (-len(js)%4);data=bytes(self.bin);data+=b'\0'*(-len(data)%4)
   out=struct.pack('<4sII',b'glTF',2,12+8+len(js)+8+len(data))+struct.pack('<I4s',len(js),b'JSON')+js+struct.pack('<I4s',len(data),b'BIN\0')+data
   (OUT/(self.name+'.glb')).write_bytes(out)
@@ -251,32 +252,8 @@ def make_outdoor():
   b(r,'wood',x,1.03,0,.085,.10,2.26)
  return p
 def characters():
- p=Pack('characters');b=p.part
- for id,label,desc,coat,skin,variant in [
-  ('hall-monitor-night','Night Monitor','Dark uniform, brass badge, and stern expression','uniform','skin',0),
-  ('hall-monitor-janitor','Custodian','Olive work jacket, cap, and heavy boots','uniform2','skin2',1),
-  ('hall-monitor-prefect','The Prefect','Long maroon coat, glasses, and ID lanyard','red','skin',2)]:
-  r=p.asset(id,label,desc)
-  # +Z is forward; named pivot groups support the game's walk and look animations.
-  b(r,coat,0,1.38,0,.63,.81,.36,'sphere');b(r,coat,0,1.16,0,.61,.39,.34)
-  b(r,'cream',0,1.66,.14,.24,.23,.1);b(r,'black',0,1.56,.215,.075,.27,.035)
-  b(r,'brass' if variant!=1 else 'steel',.17,1.58,.194,.13,.12,.035)
-  for y in [1.24,1.37,1.49]:b(r,'black',0,y,.185,.028,.028,.028,'sphere')
-  b(r,skin,0,1.86,0,.18,.22,.17,'cyl')
-  head=p.node('head',r,(0,1.98,0));b(head,skin,0,.12,0,.37,.49,.34,'sphere');b(head,'hair',0,.3,-.035,.38,.18,.36,'sphere')
-  for x in [-.19,.19]:b(head,skin,x,.12,0,.07,.13,.075,'sphere')
-  for x in [-.075,.075]:b(head,'eyes',x,.16,.157,.048,.032,.025,'sphere');b(head,'hair',x,.2,.16,.073,.023,.025,rz=(1 if x<0 else -1)*.12)
-  b(head,skin,0,.1,.18,.075,.105,.1,'sphere');b(head,'hair',0,.035,.15,.13,.019,.035)
-  if variant==0:b(head,'uniform',0,.34,0,.42,.11,.39,'cyl');b(head,'black',0,.31,.14,.37,.04,.23)
-  if variant==1:b(head,'uniform2',0,.34,0,.43,.12,.39,'sphere');b(head,'uniform2',0,.31,.15,.39,.035,.25)
-  if variant==2:
-   for x in [-.08,.08]:b(head,'black',x,.16,.182,.105,.072,.017);b(head,'glass',x,.16,.194,.075,.048,.009)
-   b(head,'black',0,.16,.19,.07,.014,.013)
-  for side,name in [(-1,'left'),(1,'right')]:
-   arm=p.node(name+'Arm',r,(side*.33,1.68,0));b(arm,coat,0,-.25,0,.19,.55,.19,'cyl');b(arm,'black',0,-.51,0,.18,.09,.18,'cyl');b(arm,skin,0,-.62,0,.16,.21,.17,'sphere')
-   leg=p.node(name+'Leg',r,(side*.16,.95,0));b(leg,'pants',0,-.37,0,.24,.74,.24,'cyl');b(leg,'shoe',0,-.84,.067,.25,.2,.38,'sphere')
-  if variant==2:b(r,'red',0,.95,-.02,.61,.44,.33)
- return p
+ from hall_monitor_models import build_monitors
+ return build_monitors(Pack,PALETTE)
 if __name__=='__main__':
  packs=[make_dungeon(),make_school(),make_outdoor(),characters()]
  for p in packs:p.save()
