@@ -23,5 +23,13 @@
       "binding": "STUDIO_ASSETS",
       "bucket_name": "retroplayforge-studio"
     }
-  ]
+  ],
+  "previews": {
+    "r2_buckets": [
+      {
+        "binding": "STUDIO_ASSETS",
+        "bucket_name": "retroplayforge-studio-preview"
+      }
+    ]
+  }
 }
