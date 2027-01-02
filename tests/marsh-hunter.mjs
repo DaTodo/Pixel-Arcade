@@ -35,6 +35,37 @@ for(let i=1;i<=12;i++){
 assert.equal(all.round,13);assert(roundSpeed(13)>roundSpeed(2));assert(roundSpeed(10000)<=MARSH.maxSpeedMultiplier);
 const {game:held}=build();rise(held);hit(held,held.ducks[2]);resolve(held);tick(held,60);assert.equal(held.round,2);assert.equal(held.phase,'waiting');assert(held.needsRelease);tick(held,100);assert.equal(held.phase,'waiting');held.setJoystick(0,0,false);tick(held,1);rise(held);
 const {game:mouse}=build();const mp=duckPose(mouse.ducks[2],mouse.elapsed);mouse.aimAt(mp.x,mp.y);mouse.raiseMouse();assert(mouse.requestFire());tick(mouse,7);assert.equal(mouse.shots,1);assert.equal(mouse.phase,'flight');
+// A missed bird must leave, become untargetable, and then reappear as
+// the original object. Its first exit is not an escape or a wave finish.
+const {game:circle}=build();rise(circle);
+const tracked=circle.ducks[0],initialVy=tracked.vy;
+tick(circle,12);assert.notEqual(tracked.vy,initialVy,'banking changes the flight vector');
+let frames=0;
+while(tracked.type!=='circling'&&frames++<400)circle.update(.05);
+assert.equal(tracked.type,'circling');assert.equal(circle.escaped,0);
+assert.equal(circle.phase,'flight');assert.equal(circle.ducks.length,MARSH.flockSize);
+while(tracked.pass!==2&&frames++<600)circle.update(.05);
+assert.equal(tracked.pass,2);assert.equal(tracked.type,'flight');
+assert(circle.ducks.includes(tracked),'no duplicate flock spawn');
+while(!tracked.entered&&frames++<800)circle.update(.05);
+assert(tracked.entered);tick(circle,12);
+assert(tracked.x>MARSH.aimMargin&&tracked.x<MARSH.width-MARSH.aimMargin);
+hit(circle,tracked);assert.equal(circle.score,1,'return pass scores exactly one');
+resolve(circle);assert.equal(circle.escaped,MARSH.flockSize-1);next(circle);assert.equal(circle.round,2);
+// Every unhit duck gets exactly two passes, including at maximum difficulty.
+for(const round of [1,10,40]){
+ const {game:miss}=build();miss.round=round;miss.beginRound();rise(miss);
+ const seen=new Set();let count=0;
+ while(miss.phase==='flight'&&count++<1000){
+  for(const d of miss.ducks)if(d.type==='circling')seen.add(d);
+  miss.update(.05);
+ }
+ assert.equal(seen.size,MARSH.flockSize);
+ assert.equal(miss.phase,'result');assert.equal(miss.escaped,MARSH.flockSize);
+ assert(miss.ducks.every(d=>d.pass===2&&d.type==='escaped'));
+ assert.equal(miss.score,0);next(miss);assert(miss.over);
+ console.log('Round '+round+' all-miss flock flight duration: '+(count*.05).toFixed(1)+' seconds');
+}
 const {game:reload}=build();rise(reload);reload.ammo=1;reload.aimAt(20,20);reload.requestFire();assert(reload.reload>0);tick(reload,35);assert.equal(reload.ammo,MARSH.magazine);
 const grad={addColorStop(){}};const ctx=new Proxy({createLinearGradient(){return grad},createRadialGradient(){return grad}},{get(t,p){return t[p]??(()=>{})}});all.draw(ctx);
-console.log('Marsh Hunter: resting flock, five distinct flight paths, off-screen exits, exact duck-count score, perfect/missed rounds, 12+ rounds, release gate, reload, mouse and renderer verified.');
+console.log('Marsh Hunter: resting flock, five zigzag flight paths, one return pass, off-screen exits, exact duck-count score, perfect/missed rounds, 12+ rounds, release gate, reload, mouse and renderer verified.');

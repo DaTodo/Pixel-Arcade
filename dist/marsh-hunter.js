@@ -20,7 +20,7 @@ export class MarshHunter{
         this.ducks=[];this.transition=0;this.particles=[];this.beginRound();
     }
     beginRound(){
-        // Each wave is one finite flock. No targets respawn mid-round.
+        // One finite flock. A missed bird can circle back once; no new birds spawn.
         this.hits=0;this.escaped=0;this.target=MARSH.flockSize;this.phase='waiting';
         this.ammo=MARSH.magazine;this.reload=0;this.cooldown=0;this.transition=0;this.pending=0;
         this.p.rise=0;this.mouseStand=0;this.needsRelease=this.stick.held||this.keyboardAim().held;
@@ -37,12 +37,16 @@ export class MarshHunter{
         for(const [i,d] of this.ducks.entries()){
             if(d.type!=='swim')continue;
             // Fan outward: shallow left/right, steep diagonals, and one upward.
-            // Each velocity vector is unique and persists until the duck leaves view.
+            // Each duck has its own heading, speed, banking rhythm and return pass.
             const base=this.target===MARSH.scatterAngles.length?MARSH.scatterAngles[i]:this.target===1?0:-74+148*i/(this.target-1);
             const angle=(base+between(this.rng,[-MARSH.flightAngleJitter,MARSH.flightAngleJitter]))*Math.PI/180;
             d.type='takeoff';d.speed=between(this.rng,MARSH.flightSpeed)*roundSpeed(this.round);
             d.vx=Math.sin(angle)*d.speed;d.vy=-Math.cos(angle)*d.speed;
             d.direction=d.vx<0?-1:1;d.airTime=0;
+            d.heading=angle;d.pass=1;d.flightClock=0;
+            d.bankAngle=between(this.rng,MARSH.zigzagAngle)*Math.PI/180;
+            d.bankPeriod=between(this.rng,MARSH.zigzagPeriod)/Math.sqrt(roundSpeed(this.round));
+            d.bankPhase=0;d.entered=true;
         }
         this.say('FLUSH! · Hit as many as you can',1.4);this.api.marshEvent?.('flush');
     }
@@ -96,9 +100,23 @@ export class MarshHunter{
         return true;
     }
     // ===== DUCK BEHAVIOR =====
+    // The same object survives its first exit. Circling birds are invisible and
+    // cannot be hit. After a short delay they make one last pass across the sky.
+    beginReturn(d){
+        d.type='flight';d.pass=2;d.flightClock=0;d.entered=false;
+        d.direction=d.returnSide==='left'?1:-1;
+        d.x=d.returnSide==='left'?-MARSH.escapeMargin-8:MARSH.width+MARSH.escapeMargin+8;
+        d.y=d.returnY;d.speed*=MARSH.returnSpeedMultiplier;
+        d.vx=d.direction*d.speed;d.vy=0;
+    }
     updateDuck(d,dt){
         if(d.type==='hit'){d.hitTime=Math.max(0,d.hitTime-dt);return}
         if(d.type==='escaped')return;
+        if(d.type==='circling'){
+            d.returnTime-=dt;
+            if(d.returnTime<=0)this.beginReturn(d);
+            return;
+        }
         if(d.type==='swim'){
             // Rest on the pond forever, without wandering into another bird's lane.
             d.x+=d.direction*d.speed*dt;
@@ -106,15 +124,35 @@ export class MarshHunter{
             if(d.x<lo||d.x>hi){d.x=clamp(d.x,lo,hi);d.direction*=-1}
             return;
         }
-        // Distinct two-dimensional trajectories: birds can exit the sky or either side.
+        d.flightClock+=dt;
+        // Oscillate smoothly between banking angles, rather than changing position
+        // abruptly. All ducks have independent periods and angles.
+        const bank=Math.sin(d.flightClock*Math.PI*2/d.bankPeriod+d.bankPhase)*d.bankAngle;
+        if(d.pass===1){
+            const heading=clamp(d.heading+bank,-Math.PI*.48,Math.PI*.48);
+            d.vx=Math.sin(heading)*d.speed;d.vy=-Math.cos(heading)*d.speed;
+            if(Math.abs(d.vx)>2)d.direction=d.vx<0?-1:1;
+        }else{
+            // The return pass crosses the whole pond, alternating up/down banks.
+            // Keep the path in the sky while preserving forward progress.
+            const bend=bank*.9;
+            d.vx=d.direction*Math.cos(bend)*d.speed;d.vy=Math.sin(bend)*d.speed;
+            // Ease back toward the return altitude so birds do not fly behind grass.
+            d.vy+=(d.returnY-d.y)*.30;
+        }
         d.x+=d.vx*dt;d.y+=d.vy*dt;
         if(d.type==='takeoff'){d.airTime+=dt;if(d.airTime>.4)d.type='flight'}
+        if(d.pass===2&&d.x>=0&&d.x<=MARSH.width)d.entered=true;
         const p=duckPose(d,this.elapsed);
-        // Wait for the entire visible silhouette to leave the screen.
         const margin=MARSH.escapeMargin*p.scale;
-        if(p.x>MARSH.width+margin||p.x< -margin||p.y< -margin){
-            d.type='escaped';this.escaped++;
-        }
+        const left=p.x< -margin,right=p.x>MARSH.width+margin,top=p.y< -margin;
+        if(!d.entered||(!left&&!right&&!top))return;
+        if(d.pass===1){
+            d.type='circling';d.returnTime=between(this.rng,MARSH.returnDelay);
+            // Exiting upward goes around the scene and re-enters on a side.
+            d.returnSide=left?'left':right?'right':d.vx<0?'left':'right';
+            d.returnY=between(this.rng,MARSH.returnHeight);d.bankPhase=this.rng()*Math.PI*2;
+        }else{d.type='escaped';this.escaped++}
     }
     // ===== ROUNDS AND SCORING =====
     finishRound(){
@@ -158,6 +196,7 @@ export class MarshHunter{
             if(this.pending){this.pending=Math.max(0,this.pending-dt);if(this.pending&&this.p.rise>=.76)this.fire()}
             for(const d of this.ducks)this.updateDuck(d,dt);
             if(this.phase==='flight'&&this.hits+this.escaped>=this.target)this.finishRound();
+            else if(this.phase==='flight'&&this.ducks.some(d=>d.type==='circling')&&!this.ducks.some(d=>d.type==='flight'||d.type==='takeoff'))this.say('FLOCK CIRCLING · Second chance incoming',.8);
         }
         this.api.hud?.('SCORE '+this.score,'ROUND '+this.round+' · '+this.hits+'/'+this.target,'AMMO '+this.ammo+'/'+MARSH.magazine+' · '+(this.phase==='waiting'?'READY':this.phase==='result'?'RESULT':(this.target-this.hits-this.escaped)+' LEFT'));
     }
