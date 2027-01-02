@@ -1,3 +1,4 @@
+import {objectVisualSpec,buildObjectVisual,updateStyledExit,exitLabel} from './studio-object-visual.js';
 import {studioPose} from './assets/3d/studio-animation.js';
 import {buildStudioExtras} from './studio-extras.js';
 import {surfaceId} from './level-assets.js';
@@ -98,31 +99,38 @@ export class DungeonWorld{
  prop(id,x,z,y,w,h,d,fallback,uniform=false){
   const holder=new this.T.Group();holder.position.set(x,y,z);this.level.add(holder);this.cube(holder,fallback,0,h/2,0,w,h,d);this.useAsset(holder,'dungeon',id,w,h,d,uniform);return holder;
  }
+ styled(parent,style,kind,anchor,material,exact=false,type){
+  const epoch=this.epoch,spec=objectVisualSpec('depths',kind,type);
+  const entry=buildObjectVisual(this.T,parent,{style,...spec,anchor,baseOffset:spec.offset,baseLift:spec.lift,unit:U,geometry:this.box,material,models:this.models,assets:this.assetLibrary,materialFor:id=>{this.surfaceLibrary??=new MaterialLibrary(this.T,4,this.assetLibrary);return this.surfaceLibrary.material(id)},alive:()=>!this.disposed&&this.epoch===epoch,exact,addLabel:(...args)=>exitLabel(this.T,...args,this)});
+  this.pending.push(entry.ready);return entry;
+ }
  loadFloor(game){
   this.epoch++;this.studioExtras?.dispose();this.studioExtras=null;this.floorMap=game.map;this.assetLibrary=game.floor?.assetLibrary;this.surfaceLibrary?.dispose();this.surfaceLibrary=null;
   const surf=(key,x,y,fallback)=>{const id=surfaceId(game.floor,key,x,y);if(!id)return fallback;this.surfaceLibrary??=new MaterialLibrary(this.T,4,this.assetLibrary);return this.surfaceLibrary.material(id)};
   if(this.level)this.scene.remove(this.level);this.level=new this.T.Group();this.scene.add(this.level);this.objects.clear();this.enemies.clear();this.doors=[];this.pending=[];this.batches.clear();
-  const outdoor=game.floor.environment==='outdoor';this.scene.background.set(outdoor?0x314957:0x050508);this.scene.fog.color.copy(this.scene.background);this.skyLight.intensity=outdoor?.75:.12;
+  const outdoor=game.floor.environment==='outdoor';const scene=game.floor.sceneSettings||{};this.scene.background.set(scene.background??(outdoor?0x314957:0x050508));this.scene.fog.color.set(scene.fogColor??this.scene.background);this.skyLight.color.set(scene.ambientColor??0x9da7b6);this.skyLight.intensity=scene.ambientIntensity??(outdoor?.75:.12);
   const map=game.map,open=(x,y)=>walkableTile(map[y]?.[x])||[2,10].includes(map[y]?.[x]);
   // Draw solid wall cells only when adjacent to reachable space. Floor risers
   // follow groundHeight() and barricades follow surfaceHeight().
   for(let y=0;y<map.length;y++)for(let x=0;x<map[y].length;x++){
-   const tile=map[y][x],X=(x+.5)*U,Z=(y+.5)*U,e=groundHeight(map,x+.5,y+.5)*U;
+   const tile=map[y][x],X=(x+.5)*U,Z=(y+.5)*U,e=groundHeight(map,x+.5,y+.5)*U,style=game.floor.terrainStyles?.[x+','+y];
    if(open(x,y)){
     this.batch(surf('floor',x,y,outdoor?this.grass:this.floorMat),X,e-.075,Z,U,.15,U,false);if(!outdoor)this.batch(surf('ceiling',x,y,this.ceiling),X,U+.075,Z,U,.15,U,false);
     if(e>0)this.batch(surf('wall',x,y,this.stone),X,e/2-.035,Z,U,e+.07,U);
-    if(tile===8)this.prop('stone-rubble',X,Z,.015,U*.78,U*.16,U*.76,this.rubble,true);
-    if(tile===9)this.batch(this.water,X,.015,Z,U*.98,.03,U*.98,false);
-    if(tile===10)this.prop('dungeon-crate',X,Z,0,U*.98,surfaceHeight(map,x+.5,y+.5)*U,U*.98,this.wood);
+    if(!style&&tile===8)this.prop('stone-rubble',X,Z,.015,U*.78,U*.16,U*.76,this.rubble,true);
+    if(!style&&tile===9)this.batch(this.water,X,.015,Z,U*.98,.03,U*.98,false);
+    if(!style&&tile===10)this.prop('dungeon-crate',X,Z,0,U*.98,surfaceHeight(map,x+.5,y+.5)*U,U*.98,this.wood);
    }else if([3,4].includes(tile)){
-    this.prop(tile===3?'stone-pillar':'dungeon-crate',X,Z,0,U,U,U,tile===3?this.stone:this.wood);
+    if(!style)this.prop(tile===3?'stone-pillar':'dungeon-crate',X,Z,0,U,U,U,tile===3?this.stone:this.wood);
     if(!outdoor)this.batch(surf('ceiling',x,y,this.ceiling),X,U+.075,Z,U,.15,U,false);
    }else if(tile===1&&[[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>open(x+dx,y+dy)))this.batch(surf('wall',x,y,this.stone),X,U*.5,Z,U,U,U);
+   if(style)this.styled(this.level,style,'terrain',[X,e,Z],tile===9?this.water:tile===4||tile===10?this.wood:this.stone,false,tile);
   }
   this.flush();
   for(const d of game.doors){
    const group=new this.T.Group();this.level.add(group);
    const segments=doorVisual(d).map(seg=>{
+    if(seg.kind==='panel'&&d.style){const root=new this.T.Group();group.add(root);root.position.set(seg.x,seg.y,seg.z);root.rotation.y=seg.yaw;this.styled(root,d.style,'door',[0,-seg.height/2,0],surf('door',d.x,d.y,this.wood),true);return root}
     const box=this.cube(group,seg.kind==='panel'?surf('door',d.x,d.y,this.wood):this.stone,seg.x,seg.y,seg.z,seg.length,seg.height,seg.kind==='panel'?.045*U:.16*U,seg.yaw);
     if(seg.kind==='panel'){for(const v of [-.10,.15])this.cube(box,this.iron,0,v,.58,.92,.055,.22,0,false);this.ball(box,this.gold,.34,.01,.75,.04,.04,.24)}
     return box;
@@ -134,26 +142,26 @@ export class DungeonWorld{
    const holder=this.prop('wall-torch',torch.x*U,torch.y*U,groundHeight(map,torch.x,torch.y)*U+.16*U,.22*U,.56*U,.21*U,this.wood,true);
    holder.rotation.y=0;
   }
-  const exit=game.exit;this.exitRoot=new this.T.Group();this.exitRoot.position.set(exit.x*U,groundHeight(map,exit.x,exit.y)*U,exit.y*U);this.level.add(this.exitRoot);
+  const exit=game.exit;this.styledExit=null;this.exitGate=null;this.exitGlow=null;if(exit.style){this.styledExit=this.styled(this.level,exit.style,'exit',[exit.x*U,groundHeight(map,exit.x,exit.y)*U,exit.y*U],this.wood)}else{this.exitRoot=new this.T.Group();this.exitRoot.position.set(exit.x*U,groundHeight(map,exit.x,exit.y)*U,exit.y*U);this.level.add(this.exitRoot);
   this.exitArch=new this.T.Group();this.exitRoot.add(this.exitArch);this.cube(this.exitArch,this.stone,-.31*U,.46*U,0,.12*U,.92*U,.17*U);this.cube(this.exitArch,this.stone,.31*U,.46*U,0,.12*U,.92*U,.17*U);this.cube(this.exitArch,this.stone,0,.88*U,0,.74*U,.12*U,.17*U);
   this.useAsset(this.exitArch,'dungeon','stone-arch',.88*U,.96*U,.22*U,false);
   this.exitGate=new this.T.Group();this.exitRoot.add(this.exitGate);
   for(let i=-3;i<=3;i++)this.cube(this.exitGate,this.iron,i*.10*U,.41*U,0,.033*U,.82*U,.04*U);this.cube(this.exitGate,this.gold,0,.52*U,.07*U,.68*U,.048*U,.05*U);
-  this.exitGlow=this.ball(this.exitRoot,this.green,0,.35*U,.04*U,.11*U,.11*U,.11*U);this.exitGlow.visible=false;
+  this.exitGlow=this.ball(this.exitRoot,this.green,0,.35*U,.04*U,.11*U,.11*U,.11*U);this.exitGlow.visible=false}
   for(const e of game.enemies)this.makeEnemy(e);
   if(game.floor?.decorations?.length||game.floor?.lights?.length)this.studioExtras=buildStudioExtras(this.T,this.level,game.floor,this.models,U,(x,y)=>groundHeight(game.map,x,y));
  }
  makeChest(chest){
-  const holder=new this.T.Group();holder.position.set(chest.x*U,groundHeight(this.floorMap,chest.x,chest.y)*U,chest.y*U);this.level.add(holder);if(chest.visual){holder.scale.setScalar(chest.visual.scale);holder.rotation.y=chest.visual.yaw*Math.PI/180;holder.position.y+=chest.visual.lift*U}
-  const body=new this.T.Group();holder.add(body);this.cube(body,this.wood,0,.15*U,0,.65*U,.30*U,.40*U);
+  const holder=new this.T.Group();holder.position.set(chest.x*U,groundHeight(this.floorMap,chest.x,chest.y)*U,chest.y*U);this.level.add(holder);if(chest.visual&&!chest.style){holder.scale.setScalar(chest.visual.scale);holder.rotation.y=chest.visual.yaw*Math.PI/180;holder.position.y+=chest.visual.lift*U}
+  const body=new this.T.Group();holder.add(body);if(chest.style){this.styled(body,chest.style,'chest',[0,0,0],this.wood);this.objects.set(chest,{holder,body,customChest:true});return}this.cube(body,this.wood,0,.15*U,0,.65*U,.30*U,.40*U);
   this.useAsset(body,'dungeon','treasure-chest',.65*U,.41*U,.40*U,false);
   const opened=new this.T.Group();holder.add(opened);opened.visible=false;this.cube(opened,this.wood,0,.12*U,0,.65*U,.24*U,.40*U);const lid=this.cube(opened,this.wood,0,.37*U,-.13*U,.65*U,.10*U,.4*U);lid.rotation.x=.84;
   this.objects.set(chest,{holder,body,opened});
  }
  makeItem(item){
-  const g=new this.T.Group();g.position.set(item.x*U,groundHeight(this.floorMap,item.x,item.y)*U,item.y*U);this.level.add(g);if(item.visual){g.scale.setScalar(item.visual.scale);g.position.y+=item.visual.lift*U}
+  const g=new this.T.Group();g.position.set(item.x*U,groundHeight(this.floorMap,item.x,item.y)*U,item.y*U);this.level.add(g);if(item.visual&&!item.style){g.scale.setScalar(item.visual.scale);g.position.y+=item.visual.lift*U}
   const color=item.type==='potion'?this.red:item.type==='relic'?this.fire:this.gold;
-  if(item.type==='potion'){this.ball(g,color,0,.16*U,0,.11*U,.16*U,.11*U);this.rod(g,this.wood,0,.32*U,0,.045*U,.09*U)}
+  if(item.style){this.styled(g,item.style,'item',[0,0,0],color);this.objects.set(item,{holder:g,item:true});return}if(item.type==='potion'){this.ball(g,color,0,.16*U,0,.11*U,.16*U,.11*U);this.rod(g,this.wood,0,.32*U,0,.045*U,.09*U)}
   else if(item.type==='coins'){for(let i=0;i<4;i++)this.rod(g,color,(i%2-.5)*.11*U,.025*U+i*.018*U,((i>>1)-.5)*.10*U,.068*U,.035*U)}
   else{const jewel=this.cube(g,color,0,.22*U,0,.16*U,.28*U,.10*U);jewel.rotation.z=Math.PI/4}
   this.objects.set(item,{holder:g,item:true});
@@ -181,8 +189,8 @@ export class DungeonWorld{
   this.scene.fog.near=radius*.52;this.scene.fog.far=radius;this.light.distance=radius;this.light.color.set(profile.color);this.light.intensity=(profile===lightProfiles.orb?37:32)*flicker;
   this.light.position.copy(this.camera.position);this.light.position.y-=.08;this.held.rotation.z=.05*Math.sin(t*3);if(this.flame)this.flame.scale.y=.14*(.88+.12*Math.sin(t*16));
   for(const {model,segments} of this.doors)for(const [index,s] of doorVisual(model).entries()){const m=segments[index];m.position.set(s.x,s.y,s.z);m.rotation.y=s.yaw}
-  for(const [obj,entry] of this.objects){if(entry.item){entry.holder.visible=game.items.includes(obj)&&!obj.taken;entry.holder.rotation.y=t*.75+(obj.visual?.yaw||0)*Math.PI/180}else{entry.body.visible=!obj.opened;entry.opened.visible=!!obj.opened}}
-  this.exitGate.visible=!game.unlocked();this.exitGlow.visible=game.unlocked();
+  for(const [obj,entry] of this.objects){if(entry.item){entry.holder.visible=game.items.includes(obj)&&!obj.taken;entry.holder.rotation.y=t*.75+(obj.style?0:obj.visual?.yaw||0)*Math.PI/180}else if(!entry.customChest){entry.body.visible=!obj.opened;entry.opened.visible=!!obj.opened}}
+  if(this.styledExit)updateStyledExit(this.styledExit,game.unlocked(),dt);else{this.exitGate.visible=!game.unlocked();this.exitGlow.visible=game.unlocked()}
   for(const e of game.enemies)if(!this.enemies.has(e))this.makeEnemy(e);
   for(const [e,v] of this.enemies){const d=Math.hypot(e.x-p.x,e.y-p.y),visible=e.hp>0&&lightStrength(d,profile)>.015;v.holder.visible=visible;if(!visible)continue;
    let y=groundHeight(game.map,e.x,e.y)*U;v.holder.position.set(e.x*U,y+(e.visual?.lift||0)*U,e.y*U);v.holder.rotation.y=Math.PI/2-e.angle+(e.visual?.yaw||0)*Math.PI/180;

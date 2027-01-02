@@ -1,3 +1,4 @@
+import {objectVisualSpec,buildObjectVisual,exitLabel} from '../studio-object-visual.js';
 import {attachStudioCollision,decorationBox,collisionWarnings,objectPosition,snappedPosition} from '../studio-collision.js';
 // Live design viewport: the same map coordinates, materials, GLBs and extra
 // lights as the games, with independent editor camera and visible placement markers.
@@ -92,7 +93,7 @@ export class StudioViewport{
  nudge(direction){if(this.mode!=='walk')return;const key={forward:'KeyW',back:'KeyS',left:'KeyA',right:'KeyD'}[direction];this.keys.add(key);this.move(.15);this.keys.delete(key);this.cameraAt()}
  cameraAt(){if(!this.camera||!this.center)return;if(this.mode!=='walk'){const d=this.distance,c=Math.cos(this.pitch),h=this.center.height||0;this.camera.position.set(this.center.x+d*c*Math.sin(this.yaw),h+d*Math.sin(this.pitch),this.center.y+d*c*Math.cos(this.yaw));this.camera.lookAt(this.center.x,h,this.center.y)}else if(this.walk){const {x,y}=this.walk,g=groundHeight(this.map,x,y);this.camera.position.set(x,g+.62,y);this.camera.lookAt(x+Math.sin(this.walkYaw)*Math.cos(this.walkPitch),g+.62+Math.sin(this.walkPitch),y-Math.cos(this.walkYaw)*Math.cos(this.walkPitch))}}
  setMode(mode){this.mode=mode;this.keys.clear();this.cancelDrag();if(this.roof)this.roof.visible=mode==='walk'&&this.raw?.environment!=='outdoor';this.status.textContent=cameraHint(mode);this.cameraAt();this.renderer?.domElement.focus()}
- setLighting(value){this.lightMode=value;if(this.fill){this.fill.intensity=value ? .20 : 2;this.sun.intensity=value ? 0 : 1.5}}
+ setLighting(value){this.lightMode=value;if(this.fill){this.fill.intensity=value?(this.raw?.sceneSettings?.ambientIntensity??.20):2;this.fill.color.set(this.raw?.sceneSettings?.ambientColor??0xd3e9ff);this.sun.intensity=value ? 0 : 1.5}}
  resetCamera(){if(!this.map)return;this.center={x:this.map[0].length/2,y:this.map.length/2,height:0};this.distance=Math.max(this.map[0].length,this.map.length)*1.22;this.yaw=.65;this.pitch=.78;const s=this.raw?.spawn;this.walk={x:(s?.cell?.[0]??1)+.5,y:(s?.cell?.[1]??1)+.5};this.walkYaw=(s?.angle||0)+Math.PI/2;this.walkPitch=0;this.cameraAt()}
  select(cell){
   this.selected=cell;if(!this.selectedMesh)return;
@@ -118,13 +119,13 @@ export class StudioViewport{
  }
  pick(e,groundOnly=false){const hit=this.hitAt(e,groundOnly);if(hit)this.onCell(hit.cell,{...hit,additive:e.ctrlKey||e.metaKey})}
 
- clearRoot(){this.epoch++;this.extras?.dispose();this.extras=null;if(this.root){this.root.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.userData.studioLine)o.geometry.dispose()});this.root.removeFromParent()}this.root=null;for(const m of this.markMaterials||[])m.dispose();this.markMaterials=[]}
+ clearRoot(){this.epoch++;this.extras?.dispose();this.extras=null;if(this.root){this.root.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.userData.studioLine)o.geometry.dispose()});this.root.removeFromParent()}this.root=null;for(const m of this.markMaterials||[])m.dispose();this.markMaterials=[];for(const g of this.markGeometries||[])g.dispose();for(const t of this.markTextures||[])t.dispose();this.markGeometries=[];this.markTextures=[]}
  async sync(project,raw,identity,cell){
   if(!this.active)return;const opened=await this.open();if(!opened||!this.active)return;
   const assets=project.campaign.assetLibrary||{};const sig=JSON.stringify([identity,raw,project.enemies,Object.keys(assets)]);if(sig===this.signature&&this.assets===project.campaign.assetLibrary){this.select(cell);return}this.signature=sig;
   const T=this.T,game=project.game,changed=this.identity!==identity;this.identity=identity;this.raw=raw;this.map=raw.map.map(row=>[...row].map(t=>tiles[t]??1));attachStudioCollision(this.map,raw.decorations);this.clearRoot();const epoch=this.epoch;this.root=new T.Group();this.scene.add(this.root);this.pickables=[];
   if(this.assets!==project.campaign.assetLibrary||!this.materials){this.materials?.dispose();this.materials=new MaterialLibrary(T,4,assets);this.assets=project.campaign.assetLibrary}
-  const defaults=DEFAULTS[game],batches=new Map(),roof=new T.Group();this.roof=roof;this.root.add(roof);roof.visible=this.mode==='walk'&&raw.environment!=='outdoor';this.scene.background.set(raw.environment==='outdoor'?0x314957:0x131c25);
+  const defaults=DEFAULTS[game],batches=new Map(),roof=new T.Group();this.roof=roof;this.root.add(roof);roof.visible=this.mode==='walk'&&raw.environment!=='outdoor';this.scene.background.set(raw.sceneSettings?.background??(raw.environment==='outdoor'?0x314957:0x131c25));
   const grass=new T.MeshStandardMaterial({color:0x65794a,roughness:1});this.markMaterials.push(grass);const material=(type,x,y)=>{const assigned=surfaceId(raw,type,x,y);if(type==='floor'&&raw.environment==='outdoor'&&!assigned)return grass;const id=assigned||defaults[type];return this.materials.material(Object.hasOwn(MATERIALS,id)||assets[id]?.kind==='material'?id:defaults[type])};
   const add=(mat,x,y,z,sx,sy,sz,cell,ceiling=false,rot=0)=>{const key=mat.uuid+ceiling;if(!batches.has(key))batches.set(key,{mat,ceiling,in:[]});batches.get(key).in.push({x,y,z,sx,sy,sz,cell,rot})};
   const h=game==='bell'?1.17:1,doors=new Set((raw.doors||[]).map(c=>c.join(',')));
@@ -133,19 +134,30 @@ export class StudioViewport{
    if(tile===1){add(material('wall',x,y),cx,h/2,cy,1,h,1,c);continue}
    add(material('floor',x,y),cx,ground-.05,cy,1,.1,1,c);add(material('ceiling',x,y),cx,h+.04,cy,1,.08,1,c,true);
    if(ground>0)add(material('wall',x,y),cx,ground/2-.01,cy,1,ground+.02,1,c);
-   if(tile===3||tile===4||tile===10)add(material(tile===3?'wall':'door',x,y),cx,tile===10?.21:.48,cy,tile===3?.66:.85,tile===10?.42:.96,tile===3?.66:.85,c);
-   if(doors.has(c.join(','))){const axis=this.map[y]?.[x-1]===0&&this.map[y]?.[x+1]===0;add(material('door',x,y),cx,.42*h,cy,.8,.84*h,.10,c,false,axis?Math.PI/2:0)}
+   if(!raw.terrainStyles?.[c.join(',')]&&(tile===3||tile===4||tile===10))add(material(tile===3?'wall':'door',x,y),cx,tile===10?.21:.48,cy,tile===3?.66:.85,tile===10?.42:.96,tile===3?.66:.85,c);
+   if(doors.has(c.join(','))&&!raw.doorStyles?.[c.join(',')]){const axis=this.map[y]?.[x-1]===0&&this.map[y]?.[x+1]===0;add(material('door',x,y),cx,.42*h,cy,.8,.84*h,.10,c,false,axis?Math.PI/2:0)}
   }
   const dummy=new T.Object3D();for(const {mat,ceiling,in:entries} of batches.values()){const mesh=new T.InstancedMesh(this.box,mat,entries.length);mesh.userData.cells=entries.map(o=>o.cell);entries.forEach((o,i)=>{dummy.position.set(o.x,o.y,o.z);dummy.scale.set(o.sx,o.sy,o.sz);dummy.rotation.y=o.rot;dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)});(ceiling?roof:this.root).add(mesh);if(!ceiling)this.pickables.push(mesh)}
+  const styled=(p,obj,kind,anchor,yaw=0)=>{
+   const spec=objectVisualSpec(game,kind,obj.type),style={...obj.style,yaw:(obj.style.yaw||0)+yaw},holder=new T.Group();this.root.add(holder);holder.userData.cell=p.cell;if(p.group!=='terrain')holder.userData.placement={group:p.group,index:p.index};this.pickables.push(holder);
+   const fallback=kind==='door'||kind==='exit'?material('door',...p.cell):this.materials.material(game==='bell'?'school-painted-steel':'dungeon-aged-wood');
+   buildObjectVisual(T,holder,{style,...spec,anchor,baseOffset:spec.offset,baseLift:spec.lift,unit:1,geometry:this.box,material:fallback,models:this.models,assets,materialFor:id=>this.materials.material(id),alive:()=>this.epoch===epoch,exact:kind==='door',addLabel:(...args)=>exitLabel(T,...args,{materials:this.markMaterials,geometries:this.markGeometries,textures:this.markTextures})});
+  };
+  for(const [key,style] of Object.entries(raw.terrainStyles||{})){const c=key.split(',').map(Number),x=c[0]+.5,y=c[1]+.5;styled({group:'terrain',cell:c},{style,type:this.map[c[1]]?.[c[0]]},'terrain',[x,groundHeight(this.map,x,y),y])}
+  for(const [index,c] of (raw.doors||[]).entries()){const style=raw.doorStyles?.[c.join(',')];if(!style)continue;const x=c[0]+.5,y=c[1]+.5,axis=this.map[c[1]]?.[c[0]-1]===0&&this.map[c[1]]?.[c[0]+1]===0;styled({group:'doors',index,cell:c},{style},'door',[x,groundHeight(this.map,x,y),y],axis?90:0)}
   const marker=(cell,color,height=.2,scale=1)=>{const mat=new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.3});this.markMaterials.push(mat);const mesh=new T.Mesh(this.markerGeo,mat);mesh.scale.setScalar(scale);mesh.position.set(cell[0]+.5,groundHeight(this.map,cell[0]+.5,cell[1]+.5)+height,cell[1]+.5);mesh.userData.cell=cell;this.root.add(mesh);this.pickables.push(mesh);return mesh};
   for(const p of placements(raw)){
    if(['doors','decorations','lights'].includes(p.group)||p.group==='triggers'&&!this.logicOverlay)continue;
-   const obj=p.group==='spawn'?raw.spawn:p.group==='exit'?{}:raw[p.group]?.[p.index],c=p.cell;if(!c||!this.map[c[1]]?.[c[0]]&&this.map[c[1]]?.[c[0]]!==0)continue;
+   const obj=p.group==='spawn'?raw.spawn:p.group==='exit'?{style:raw.exitStyle,offset:raw.exitOffset}:raw[p.group]?.[p.index],c=p.cell;if(!c||!this.map[c[1]]?.[c[0]]&&this.map[c[1]]?.[c[0]]!==0)continue;
    let model,pack,scale=.7;if(p.group==='enemies'){model=obj.model||project.enemies[obj.type]?.model;pack=game==='bell'?'characters':'monsters';scale=.78*(obj.visual?.scale||1)}
    else if(p.group==='props'){model={locker:'school-locker',desk:'school-desk',sign:'chalkboard'}[obj.type];pack='school';scale=obj.type==='locker'?.8:.5}
    else if(p.group==='chests'){model='treasure-chest';pack='dungeon';scale=.65}
    const color={spawn:0xd1fa64,exit:0xffcf5b,enemies:0xe97579,items:0x69c7ff,props:0xbb9ee7,chests:0xf3aa70,triggers:0x63e1cd}[p.group]||0xffffff;
    const mark=marker(c,color,p.group==='enemies'?.35:.2);mark.userData.placement={group:p.group,index:p.index};
+   if(obj.style&&['exit','props','items','chests'].includes(p.group)){
+    const x=c[0]+.5+(obj.offset?.[0]||0),y=c[1]+.5+(obj.offset?.[1]||0);
+    styled(p,obj,{exit:'exit',props:'prop',items:'item',chests:'chest'}[p.group],[x,groundHeight(this.map,x,y)+(game==='bell'&&p.group==='items'?.14:0),y],p.group==='props'?(obj.rotation||0)*180/Math.PI:0);mark.visible=false;continue;
+   }
    if(model){const holder=new T.Group();holder.position.set(c[0]+.5+(obj.offset?.[0]||0),groundHeight(this.map,c[0]+.5,c[1]+.5)+(obj.visual?.lift||0),c[1]+.5+(obj.offset?.[1]||0));holder.rotation.y=(obj.rotation||Math.PI/2-(obj.angle||0))+(obj.visual?.yaw||0)*Math.PI/180;holder.userData.cell=c;holder.userData.placement={group:p.group,index:p.index};this.root.add(holder);this.pickables.push(holder);this.models.create(pack,model,assets).then(root=>{if(this.epoch!==epoch)return;holder.add(fitDecoration(T,root,scale));mark.visible=false}).catch(()=>{})}
   }
   let extras={};try{extras=compileStudio({...raw,decorations:undefined,triggers:undefined},this.map,assets,game)}catch{};

@@ -312,7 +312,7 @@ export class DungeonDepths {
   this.items=f.items.map(i=>({...i,sprite:i.type}));this.exit={...f.exit};
   this.sigil=false;this.relic=false;this.wardenDefeated=false;
   this.lastExplored=null;this.explored=new Set();this.visible=new Set();this.seenMarkers=new Set();this.playerRoll=null;this.enemyRoll=null;
-  this.torches=[];for(let y=1;y<this.map.length-1;y++)for(let x=1;x<this.map[0].length-1;x++)if(walkableTile(this.map[y][x])&&this.map[y-1][x]===1&&(x*7+y*11)%5===0)this.torches.push({x:x+.5,y:y+.16,sprite:'torch'});
+  this.torches=[];if(f.sceneSettings?.autoTorches!==false)for(let y=1;y<this.map.length-1;y++)for(let x=1;x<this.map[0].length-1;x++)if(walkableTile(this.map[y][x])&&this.map[y-1][x]===1&&(x*7+y*11)%5===0)this.torches.push({x:x+.5,y:y+.16,sprite:'torch'});
   this.message=f.goal;this.cool=.35;this.explore();this.notifyCharacter();
  }
  createEnemy(e,index=0){return ({...e,...this.enemyStats[e.type],model:e.model||this.enemyStats[e.type].model,suspicion:0,investigate:null,searchSweep:0,patrolIndex:e.patrol.length>1?1:0,patrolWait:.8+index*.18,maxHp:this.enemyStats[e.type].hp,cool:0,pathTime:0,target:null,lastSeen:null,alertTime:0,awake:false,windup:0,lunge:0,hurt:0,walkPhase:0,moving:false})}

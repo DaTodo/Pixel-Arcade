@@ -82,7 +82,7 @@ $('downloadGame').onclick=async()=>{if(!publishedSnapshot)return;const b=$('down
 async function refreshPrefabs(){try{prefabs=await listPrefabs();options($('prefabList'),prefabs.map(p=>({value:p.id,label:p.name})),$('prefabList').value);$('placePrefab').disabled=$('deletePrefab').disabled=!prefabs.length}catch{}}
 $('placePrefab').onclick=()=>{if($('prefabList').value)setTool('prefab')};
 $('deletePrefab').onclick=async()=>{if($('prefabList').value&&confirm('Remove this prefab from the shelf?')){await removePrefab($('prefabList').value);refreshPrefabs()}};
-async function capturePrefab(){const obj=current();if(!obj)return;const name=prompt('Prefab name',obj.name||obj.model||selection.group);if(!name?.trim())return;const assets={};if(obj.model&&project.campaign.assetLibrary?.[obj.model])assets[obj.model]=clone(project.campaign.assetLibrary[obj.model]);await savePrefab({id:crypto.randomUUID(),name:name.trim().slice(0,64),group:selection.group,object:clone(obj),assets});await refreshPrefabs();message('Prefab saved to the shared shelf.')}
+async function capturePrefab(){const obj=current();if(!obj)return;const name=prompt('Prefab name',obj.name||obj.model||selection.group);if(!name?.trim())return;const assets={};for(const id of [obj.model,obj.style?.model,obj.style?.material])if(id&&project.campaign.assetLibrary?.[id])assets[id]=clone(project.campaign.assetLibrary[id]);await savePrefab({id:crypto.randomUUID(),name:name.trim().slice(0,64),group:selection.group,object:clone(obj),assets});await refreshPrefabs();message('Prefab saved to the shared shelf.')}
 
 function validateNow(){if(!project)return;const v=validate(project);message(v.message,!v.ok);$('validation').classList.toggle('warning',!!v.warnings?.length);return v.ok}
 function beginEdit(){undo.push(clone(project));if(undo.length>(Object.keys(project.campaign.assetLibrary||{}).length?15:50))undo.shift();redo=[]}
@@ -144,8 +144,33 @@ function selectedPanel(){
  const fields=document.createElement('div');fields.className='fields two';root.append(fields);
  const update=(key,v)=>change(()=>{if(selection.group==='exit'){if(key==='cell')f().exit=v;else if(key==='offset')f().exitOffset=v}else if(selection.group==='doors'){moveDoor(f(),selection.index,v)}else current()[key]=v});
  for(let i=0;i<2;i++)field(fields,i===0?'X':'Y',obj.cell[i],v=>{const c=[...obj.cell];c[i]=v;update('cell',c)},{type:'number',min:0,max:79,step:1});
+ // Built-in interactive objects can keep their behavior while replacing their appearance.
+ if(['exit','doors','items','chests','props'].includes(selection.group)){
+  const kind=selection.group==='doors'?'door':selection.group==='exit'?'exit':'object',style=obj.style;
+  const assign=v=>change(()=>{if(kind==='exit'){if(v)f().exitStyle=v;else delete f().exitStyle}else if(kind==='door'){f().doorStyles??={};const key=f().doors[selection.index].join(',');if(v)f().doorStyles[key]=v;else delete f().doorStyles[key]}else{if(v)current().style=v;else delete current().style}});
+  const modify=(k,v)=>assign({...style,[k]:v});
+  const card=document.createElement('div');card.className='fields two';root.append(card);
+  const h=document.createElement('h4');h.textContent='Object appearance';root.append(h);root.append(card);
+  field(card,'Appearance',style?'custom':'default',v=>assign(v==='custom'?(kind==='exit'?{label:'EXIT',prompt:'Open exit',animation:'none'}:{}):null),{values:[{value:'default',label:'Game default'},{value:'custom',label:'Custom asset / material'}]});
+  if(style){
+   field(card,'3D model',style.model?style.pack+':'+style.model:'',v=>{const [pack,model]=v.split(':');assign({...style,model:model||undefined,pack:pack||undefined})},{values:[{value:'',label:'Textured panel / primitive'},...decorationOptions()]});
+   field(card,'Material',style.material||'',v=>modify('material',v||undefined),{values:surfaceOptions()});
+   if(kind!=='door'){
+    field(card,'Asset scale',style.scale??1,v=>modify('scale',Math.max(.1,Math.min(3,v))),{type:'number',min:.1,max:3,step:.05});
+    field(card,'Asset rotation °',style.yaw??0,v=>modify('yaw',Math.max(-180,Math.min(180,v))),{type:'number',min:-180,max:180,step:5});
+    field(card,'Asset height offset',style.lift??0,v=>modify('lift',Math.max(-.5,Math.min(2,v))),{type:'number',min:-.5,max:2,step:.05});
+    for(const [i,label] of ['Visual offset X','Visual offset Z'].entries())field(card,label,style.offset?.[i]||0,v=>{const a=[...(style.offset||[0,0])];a[i]=Math.max(-1,Math.min(1,v));modify('offset',a)},{type:'number',min:-1,max:1,step:.05});
+   }
+   if(kind==='exit'){
+    field(card,'Exit sign (blank hides)',style.label??'EXIT',v=>modify('label',v.slice(0,32)));
+    if(game==='bell')field(card,'Interaction prompt',style.prompt??'Open exit',v=>modify('prompt',v.trim().slice(0,64)||'Open exit'));
+    field(card,'Animation on unlock',style.animation??'none',v=>modify('animation',v),{values:[{value:'none',label:'Stationary'},{value:'swing',label:'Swing open'},{value:'slide',label:'Slide sideways'},{value:'lift',label:'Raise up'}]});
+   }
+   const note=document.createElement('p');note.className='help';note.textContent=kind==='door'?'The replacement leaf fits the original hinge and collision geometry. Cell door material is used unless overridden.':'Appearance only. The interaction position, gameplay role and existing collision stay unchanged. Visual offsets do not move the interaction point.';root.append(note);
+  }
+ }
  if(selection.group==='enemies'){field(fields,'Character model',obj.model||'',v=>change(()=>{if(v)current().model=v;else delete current().model}),{values:[{value:'',label:'Inherit enemy type'},...modelOptions()]});field(fields,'Enemy type',obj.type,v=>update('type',v),{values:Object.keys(project.enemies)});field(fields,'Angle (degrees)',Math.round((obj.angle||0)*180/Math.PI),v=>update('angle',v*Math.PI/180),{type:'number',step:1})}
- if(['enemies','items','chests'].includes(selection.group)){
+ if(['enemies','items','chests'].includes(selection.group)&&!obj.style){
   const adjust=(key,value)=>{change(()=>{current().visual={scale:1,yaw:0,lift:0,...current().visual,[key]:value}});if(selection?.group==='enemies')assetPreview.setVisual(current().model||project.enemies[current().type]?.model,current().visual)};
   field(fields,'Visual scale',obj.visual?.scale??1,v=>adjust('scale',Math.max(.4,Math.min(2.5,v))),{type:'number',min:.4,max:2.5,step:.1});
   field(fields,'Model yaw °',obj.visual?.yaw??0,v=>adjust('yaw',Math.max(-180,Math.min(180,v))),{type:'number',min:-180,max:180,step:5});
@@ -159,7 +184,7 @@ function selectedPanel(){
   field(fields,'Rotation (degrees)',Math.round((obj.rotation||0)*180/Math.PI),v=>update('rotation',v*Math.PI/180),{type:'number',step:1});
   if(obj.type==='sign')field(fields,'Sign text',obj.text||'ROOM',v=>update('text',v));
  }
- if(['props','enemies','items','chests','lights'].includes(selection.group)||(selection.group==='exit'&&game==='bell'))for(let i=0;i<2;i++)field(fields,i?'Offset Y':'Offset X',obj.offset?.[i]||0,v=>{const a=[...(obj.offset||[0,0])];a[i]=v;update('offset',a)},{type:'number',step:.05,min:-.5,max:.49});
+ if(['props','enemies','items','chests','lights'].includes(selection.group)||selection.group==='exit')for(let i=0;i<2;i++)field(fields,i?'Offset Y':'Offset X',obj.offset?.[i]||0,v=>{const a=[...(obj.offset||[0,0])];a[i]=v;update('offset',a)},{type:'number',step:.05,min:-.5,max:.49});
  if(['decorations','lights','triggers'].includes(selection.group))field(fields,'Object name',obj.name||'',v=>update('name',v.trim().slice(0,64)||undefined));
  if(selection.group==='decorations'){
   const mode=collisionMode(obj),pos=objectPosition(obj),snap=+$('placementSnap').value;
@@ -240,6 +265,12 @@ function floorFields(){
  for(const [k,label] of [['name','Floor name'],['story','Story'],['goal','Objective text'],['lockedMessage','Locked exit message']])field(root,label,f()[k],v=>change(()=>f()[k]=v),{type:k==='story'?'textarea':'text'});
  if(game==='depths')field(root,'Environment',f().environment||'interior',v=>change(()=>f().environment=v),{values:[{value:'interior',label:'Indoor dungeon'},{value:'outdoor',label:'Open-air terrain'}]});
  field(root,'Custom objective required',f().requireStudioGoal?'yes':'no',v=>change(()=>f().requireStudioGoal=v==='yes'),{values:[{value:'no',label:'No'},{value:'yes',label:'Yes — event completes objective'}]});
+ const scene=f().sceneSettings||{},setScene=(key,val)=>change(()=>{f().sceneSettings={...scene,[key]:val}}),outdoor=f().environment==='outdoor';
+ const sceneDefaults=game==='bell'?{background:'#080d11',fogColor:'#090e12',ambientColor:'#7999ac',ambientIntensity:.46}:{background:outdoor?'#314957':'#050508',fogColor:outdoor?'#314957':'#050508',ambientColor:'#9da7b6',ambientIntensity:outdoor?.75:.12};
+ for(const [k,label] of [['background','Background color'],['fogColor','Fog color'],['ambientColor','Ambient light color']])field(root,label,scene[k]??sceneDefaults[k],v=>setScene(k,v),{type:'color'});
+ field(root,'Ambient light intensity',scene.ambientIntensity??sceneDefaults.ambientIntensity,v=>setScene('ambientIntensity',Math.max(0,Math.min(3,v))),{type:'number',min:0,max:3,step:.05});
+ if(game==='depths')field(root,'Automatic wall torches',scene.autoTorches===false?'off':'on',v=>setScene('autoTorches',v==='on'),{values:[{value:'on',label:'Enabled (game default)'},{value:'off',label:'Disabled — design your own lighting'}]});
+ root.append(button('Reset scene appearance',()=>change(()=>delete f().sceneSettings)));
  field(root,'Theme',f().theme,v=>change(()=>f().theme=v),{values:game==='bell'?['school']:['slate','ember']});
  for(const k of GAME[game].requirements){const l=document.createElement('label');l.className='check';const cb=document.createElement('input');cb.type='checkbox';cb.checked=f().required.includes(k);cb.onchange=()=>change(()=>{f().required=cb.checked?[...f().required,k]:f().required.filter(x=>x!==k)});l.append(cb,document.createTextNode('Require '+k));root.append(l)}
 }
@@ -367,6 +398,19 @@ function assetPanel(){
  if(cell){const p=document.createElement('p');p.textContent='Cell ['+cell.join(', ')+'] · overrides floor defaults';p.className='help';root.append(p);
   const isDoor=f().doors.some(d=>cellEq(d,cell)),tile=f().map[cell[1]]?.[cell[0]],keys=isDoor?['door','floor','ceiling']:tile==='#'?['wall']:['floor','ceiling',...(game==='depths'&&'123'.includes(tile)?['wall']:[])];
   for(const key of keys)field(root,labelId(key),settingAtCell()?.materials?.[key]||'',v=>setSurface('cell',key,v),{values:surfaceOptions()});
+  if(game==='depths'&&'PCRWB'.includes(tile)){
+   const style=f().terrainStyles?.[cell.join(',')],assign=v=>change(()=>{f().terrainStyles??={};if(v)f().terrainStyles[cell.join(',')]=v;else delete f().terrainStyles[cell.join(',')]});
+   field(root,'Terrain asset',style?'custom':'default',v=>assign(v==='custom'?{}:null),{values:[{value:'default',label:'Game default'},{value:'custom',label:'Custom model / material'}]});
+   if(style){
+    const modify=(k,v)=>assign({...style,[k]:v});
+    field(root,'3D model',style.model?style.pack+':'+style.model:'',v=>{const [pack,model]=v.split(':');assign({...style,pack:pack||undefined,model:model||undefined})},{values:[{value:'',label:'Textured primitive'},...decorationOptions()]});
+    field(root,'Material',style.material||'',v=>modify('material',v||undefined),{values:surfaceOptions()});
+    field(root,'Asset scale',style.scale??1,v=>modify('scale',Math.max(.1,Math.min(3,v))),{type:'number',min:.1,max:3,step:.05});
+    field(root,'Asset rotation °',style.yaw??0,v=>modify('yaw',Math.max(-180,Math.min(180,v))),{type:'number',min:-180,max:180,step:5});
+    field(root,'Asset height offset',style.lift??0,v=>modify('lift',Math.max(-.5,Math.min(2,v))),{type:'number',min:-.5,max:2,step:.05});
+   }
+  }
+
  }else{root.textContent='Select a map cell to customize its material.'}
  const assets=$('assetList');assets.replaceChildren();const list=Object.entries(imported());$('assetUsage').textContent=Math.round(JSON.stringify(imported()).length/1024)+' KB / '+Math.round(MAX_EMBEDDED/1024)+' KB embedded budget · '+list.length+' imported assets';
  for(const [id,a] of list){const row=document.createElement('div');row.className='asset-row';if(a.kind==='material'){const img=document.createElement('img');img.src=a.color;img.alt='';row.append(img)}const label=document.createElement('div');label.textContent=a.name;const detail=document.createElement('small');detail.textContent=' · '+a.kind+(Object.values(a).some(cloudRef)?' · cloud':' · embedded');label.append(detail);row.append(label);if(a.kind==='sound')row.append(button('▶',()=>{previewSound.stop();previewSound.play({asset:id,volume:1,pitch:1},imported())}));row.append(button('Save to shelf',async()=>{try{await shelfSave(id,a);await refreshShelf();message('Saved '+a.name+' to the shared browser shelf.')}catch(e){message('Shelf save failed: '+e.message,true)}}));row.append(button('Remove',()=>{if(!confirm('Remove '+a.name+'? Assigned references must be changed first.'))return;change(()=>{const old=imported()[id];delete imported()[id];try{compileProject(project)}catch(e){imported()[id]=old;throw Error('Cannot remove: '+e.message)}})},'danger'));assets.append(row)}

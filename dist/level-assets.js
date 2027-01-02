@@ -61,8 +61,49 @@ export function compileAppearance(f,map,assets,game){
  if(f.audio)result.audio=audio(f.audio);
  if(f.surfaces){assert(object(f.surfaces),'surface overrides must be an object');result.surfaces={};for(const [key,v] of Object.entries(f.surfaces)){assert(/^\d+,\d+$/.test(key)&&object(v),'invalid cell override');const [x,y]=key.split(',').map(Number);assert(map[y]?.[x]!==undefined,'override outside map '+key);result.surfaces[key]={...(v.materials?{materials:materials(v.materials)}:{}),...(v.audio?{audio:audio(v.audio)}:{})}}}
  if(f.soundZones)result.soundZones=zoneSettings(f.soundZones,map,assets);
+ if(f.sceneSettings!==undefined){
+  const v=f.sceneSettings;assert(object(v),'scene settings must be an object');const settings={};
+  for(const k of ['background','fogColor','ambientColor'])if(v[k]!==undefined){assert(typeof v[k]==='string'&&/^#[0-9a-f]{6}$/i.test(v[k]),'invalid scene color');settings[k]=v[k]}
+  if(v.ambientIntensity!==undefined){assert(Number.isFinite(v.ambientIntensity)&&v.ambientIntensity>=0&&v.ambientIntensity<=3,'ambient intensity out of range');settings.ambientIntensity=v.ambientIntensity}
+  if(v.autoTorches!==undefined){assert(game==='depths'&&typeof v.autoTorches==='boolean','invalid automatic torch setting');settings.autoTorches=v.autoTorches}
+  result.sceneSettings=settings;
+ }
+ if(f.terrainStyles!==undefined){
+  assert(game==='depths'&&object(f.terrainStyles),'terrain appearance requires the dungeon engine');result.terrainStyles={};
+  for(const [key,v] of Object.entries(f.terrainStyles)){assert(/^\d+,\d+$/.test(key),'invalid terrain appearance cell');const [x,y]=key.split(',').map(Number);assert([3,4,8,9,10].includes(map[y]?.[x]),'terrain appearance requires special terrain at '+key);result.terrainStyles[key]=compileObjectStyle(v,assets).style}
+ }
+
  if(Object.keys(assets).length)result.assetLibrary=assets;return result;
 }
 export function surfaceId(f,key,x,y){return f?.surfaces?.[Math.floor(x)+','+Math.floor(y)]?.materials?.[key]||f?.appearance?.[key]}
 export function eventSetting(f,event,pos){const key=pos&&Math.floor(pos.x)+','+Math.floor(pos.y);return pos?.audio?.[event]||(key&&f?.surfaces?.[key]?.audio?.[event])||f?.audio?.[event]}
 export function dataBytes(uri){return Uint8Array.from(atob(uri.split(',')[1]),c=>c.charCodeAt(0)).buffer}
+
+// Optional replacement appearance for built-in interactive objects. Position
+// here is visual only: gameplay anchors and collision stay in the level schema.
+export function compileObjectStyle(v,assets,kind='object'){
+ if(v===undefined)return {};
+ assert(object(v),'object appearance must be an object');
+ const out={};
+ if(v.model!==undefined&&v.model!==''){out.model=modelId(v.model,assets);assert(['dungeon','school','outdoor','characters','monsters'].includes(v.pack),'invalid object model pack');out.pack=v.pack}
+ if(v.material!==undefined&&v.material!==''){assert(materialId(v.material,assets),'unknown object material '+v.material);out.material=v.material}
+ const finite=(n,min,max)=>typeof n==='number'&&Number.isFinite(n)&&n>=min&&n<=max;
+ if(kind!=='door'){
+  const scale=v.scale??1,yaw=v.yaw??0,lift=v.lift??0,offset=v.offset??[0,0];
+  assert(finite(scale,.1,3)&&finite(yaw,-180,180)&&finite(lift,-.5,2)&&Array.isArray(offset)&&offset.length===2&&offset.every(n=>finite(n,-1,1)),'object visual transform out of range');
+  Object.assign(out,{scale,yaw,lift,offset:[...offset]});
+ }
+ if(kind==='exit'){
+  const animation=v.animation??'none',label=v.label??'EXIT',prompt=v.prompt??'Open exit';
+  assert(['none','swing','slide','lift'].includes(animation),'invalid exit animation');
+  assert(typeof label==='string'&&label.length<=32&&typeof prompt==='string'&&prompt.trim().length>0&&prompt.length<=64,'invalid exit label/prompt');
+  Object.assign(out,{animation,label,prompt});
+ }
+ return {style:out};
+}
+export function compileDoorStyles(f,doors,assets){
+ const styles=f.doorStyles??{};assert(object(styles),'door styles must be an object');
+ const keys=new Set(doors.map(d=>Math.floor(d.x)+','+Math.floor(d.y)));
+ for(const key of Object.keys(styles))assert(keys.has(key),'door appearance references a missing door at '+key);
+ return doors.map(d=>({...d,...compileObjectStyle(styles[Math.floor(d.x)+','+Math.floor(d.y)],assets,'door')}));
+}
