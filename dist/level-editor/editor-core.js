@@ -1,4 +1,4 @@
-import {MAX_DECOR,MAX_LIGHTS} from '../studio-data.js';
+import {MAX_DECOR,MAX_LIGHTS,MAX_TRIGGERS} from '../studio-data.js';
 // Pure level-editing operations. The games' own compilers validate the result.
 import {compileDungeonData} from '../dungeon-schema.js';
 import {compileBellData} from '../after-bell-schema.js';
@@ -23,13 +23,13 @@ export function blankFloor(game,w=15,h=13){
 }
 export function paint(f,game,cell,tile){
  const [x,y]=cell; if(!GAME[game].tiles.includes(tile)||x<=0||y<=0||y>=f.map.length-1||x>=f.map[0].length-1)return false;
- const old=f.map[y][x];const door=f.doors.some(c=>equal(c,cell));if(old===(tile==='D'?'.':tile)&&door===(tile==='D'))return false;
+ const old=f.map[y][x];const door=f.doors.some(c=>equal(c,cell));if(door&&tile!=='D'&&(f.triggers||[]).some(e=>e.action==='open-door'&&equal(e.target,cell)))return false;if(old===(tile==='D'?'.':tile)&&door===(tile==='D'))return false;
  f.map[y]=f.map[y].slice(0,x)+(tile==='D'?'.':tile)+f.map[y].slice(x+1);
  if(tile==='D'){if(!door)f.doors.push(cell)}else f.doors=f.doors.filter(c=>!equal(c,cell));
  return true;
 }
 export function placements(f){
- return [{group:'spawn',index:0,name:'Player spawn',cell:f.spawn.cell},{group:'exit',index:0,name:'Exit',cell:f.exit},...['doors','enemies','items','props','chests','decorations','lights'].flatMap(group=>(f[group]||[]).map((v,index)=>({group,index,name:group==='doors'?'Door':group==='chests'?'Chest':group==='decorations'?v.model:group==='lights'?'Point light':v.type,cell:group==='doors'?v:v.cell})))];
+ return [{group:'spawn',index:0,name:'Player spawn',cell:f.spawn.cell},{group:'exit',index:0,name:'Exit',cell:f.exit},...['doors','enemies','items','props','chests','decorations','lights','triggers'].flatMap(group=>(f[group]||[]).map((v,index)=>({group,index,name:v.name||(group==='doors'?'Door':group==='chests'?'Chest':group==='decorations'?v.model:group==='lights'?'Point light':group==='triggers'?'Trigger':v.type),cell:group==='doors'?v:v.cell})))];
 }
 export function getPlacement(f,s){if(!s)return null;if(s.group==='spawn')return f.spawn;if(s.group==='exit')return {cell:f.exit,offset:f.exitOffset};if(s.group==='doors')return {cell:f.doors[s.index]};return f[s.group]?.[s.index]}
 export function place(f,game,tool,cell,type){
@@ -38,6 +38,7 @@ export function place(f,game,tool,cell,type){
  if(tool==='exit'){f.exit=cell;return {group:'exit',index:0}}
  const group=tool;
  if(group==='decorations'){const [pack,model]=String(type).split(':');if(!pack||!model)throw Error('Select a model first.');f.decorations??=[];if(f.decorations.length>=MAX_DECOR)throw Error('Decoration limit reached.');f.decorations.push({cell,pack,model,scale:.8,rotation:0,lift:0,offset:[0,0]});return {group,index:f.decorations.length-1}}
+ if(group==='triggers'){f.triggers??=[];if(f.triggers.length>=MAX_TRIGGERS)throw Error('Trigger limit reached.');f.triggers.push({cell,name:'Trigger '+(f.triggers.length+1),action:'message',message:'You found a hidden passage.',condition:'',once:true});return {group,index:f.triggers.length-1}}
  if(group==='lights'){f.lights??=[];if(f.lights.length>=MAX_LIGHTS)throw Error('Light limit reached.');f.lights.push({cell,color:'#ffb66a',intensity:18,range:4,height:.8,flicker:0,offset:[0,0]});return {group,index:f.lights.length-1}}
  f[group]??=[];
  if(group==='enemies'&&game==='bell'&&f.enemies.length){f.enemies[0].cell=cell;f.enemies[0].type=type;return {group,index:0}}
@@ -46,7 +47,15 @@ export function place(f,game,tool,cell,type){
  const item={cell,...(group==='chests'?{gold:25,heal:10,loot:'field-armor'}:{type}),...(group==='enemies'?{angle:0,patrol:[]}:{}),...(group==='items'&&game==='bell'?{alternates:[]}:{}),...(group==='props'&&type==='sign'?{text:'ROOM'}:{})};
  f[group].push(item);return {group,index:f[group].length-1};
 }
-export function remove(f,s){if(!s||['spawn','exit'].includes(s.group))return false;f[s.group].splice(s.index,1);return true}
+export function moveDoor(f,index,cell){const old=f.doors[index];f.doors[index]=cell;for(const event of f.triggers||[])if(event.action==='open-door'&&equal(event.target,old))event.target=[...cell]}
+export function remove(f,s){if(!s||['spawn','exit'].includes(s.group))return false;if(s.group==='doors'&&(f.triggers||[]).some(e=>e.action==='open-door'&&equal(e.target,f.doors[s.index])))throw Error('Change the trigger target before deleting this door.');f[s.group].splice(s.index,1);return true}
+export function duplicateObject(f,s,cell){
+ if(!['decorations','lights','triggers','chests'].includes(s?.group))throw Error('This object cannot be duplicated.');
+ if(!'.123RW'.includes(f.map[cell[1]]?.[cell[0]]||'?')||f.doors.some(c=>equal(c,cell)))throw Error('Choose a clear floor cell.');
+ const limit={decorations:MAX_DECOR,lights:MAX_LIGHTS,triggers:MAX_TRIGGERS}[s.group]??100;
+ if(f[s.group].length>=limit)throw Error('Object limit reached.');
+ const copy={...clone(getPlacement(f,s)),cell:[...cell]};if(copy.name)copy.name=(copy.name.slice(0,59)+' copy');f[s.group].push(copy);return {group:s.group,index:f[s.group].length-1};
+}
 export function resize(f,w,h){
  if(!Number.isInteger(w)||!Number.isInteger(h)||Math.min(w,h)<5||Math.max(w,h)>80)throw Error('Use 5–80 cells in each direction.');
  const original=f.map;

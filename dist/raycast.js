@@ -1,3 +1,4 @@
+import {studioBlocked,studioRouteBlocked,studioPathBlocked} from './studio-runtime.js';
 // Small reusable grid raycaster: perpendicular distance, collision and projection.
 export const FOV_PLANE=.70;
 export const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -15,7 +16,7 @@ export function movementCost(map,a,b){
  const cuts=[0,1];for(const [start,delta] of [[a.x,dx],[a.y,dy]]){if(!delta)continue;for(let k=Math.floor(Math.min(start,start+delta))+1;k<Math.max(start,start+delta);k++){const t=(k-start)/delta;if(t>0&&t<1)cuts.push(t)}}
  cuts.sort((a,b)=>a-b);let cost=0;for(let i=1;i<cuts.length;i++){const t=(cuts[i]+cuts[i-1])/2;cost+=(cuts[i]-cuts[i-1])*length*terrainCost(map,a.x+dx*t,a.y+dy*t)}return cost;
 }
-export function pathBlockedByCover(map,a,b){const d=Math.hypot(b.x-a.x,b.y-a.y);for(let t=.05;t<d;t+=.05){const f=t/d;if(map[Math.floor(a.y+(b.y-a.y)*f)]?.[Math.floor(a.x+(b.x-a.x)*f)]===10)return true}return false}
+export function pathBlockedByCover(map,a,b){if(studioPathBlocked(map,a,b))return true;const d=Math.hypot(b.x-a.x,b.y-a.y);for(let t=.05;t<d;t+=.05){const f=t/d;if(map[Math.floor(a.y+(b.y-a.y)*f)]?.[Math.floor(a.x+(b.x-a.x)*f)]===10)return true}return false}
 export function coverBonus(map,a,b){
  const d=Math.hypot(b.x-a.x,b.y-a.y);for(let t=.05;t<d;t+=.05){if(d-t>1.3)continue;const f=t/d;if(map[Math.floor(a.y+(b.y-a.y)*f)]?.[Math.floor(a.x+(b.x-a.x)*f)]===10)return 2;}return 0;
 }
@@ -52,6 +53,7 @@ function segmentDistance(x,y,{a,b}){
 }
 // Check body radius against walls, uneven terrain and door geometry.
 export function canOccupy(map,x,y,r=.19,doors=[]){
+ if([[-r,-r],[-r,r],[r,-r],[r,r]].some(([u,v])=>studioBlocked(map,x+u,y+v)))return false;
  if(wallAt(map,x-r,y-r)||wallAt(map,x-r,y+r)||wallAt(map,x+r,y-r)||wallAt(map,x+r,y+r))return false;
  for(const d of doors)for(const seg of doorSegments(d))if(seg.kind!=='lintel'&&segmentDistance(x,y,seg)<r+.017)return false;
  return true;
@@ -98,7 +100,7 @@ export function nextStep(map,start,target){
   const [x,y,first]=queue[i];
   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
    const nx=x+dx,ny=y+dy,k=nx+','+ny;
-   if(seen.has(k)||wallAt(map,nx,ny)||!stepAllowed(map,x,y,nx,ny))continue;
+   if(seen.has(k)||wallAt(map,nx,ny)||studioRouteBlocked(map,nx,ny)||!stepAllowed(map,x,y,nx,ny))continue;
    const initial=first||{x:nx+.5,y:ny+.5};
    if(nx===tx&&ny===ty)return initial;
    seen.add(k);queue.push([nx,ny,initial]);

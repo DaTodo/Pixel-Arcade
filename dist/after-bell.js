@@ -1,3 +1,4 @@
+import {StudioRuntime,studioBlocked,studioRouteBlocked,studioPathBlocked} from './studio-runtime.js';
 // Original single-player school escape. Simulation has no browser dependency.
 import {chapters,enemyStats} from "./after-bell-chapters.js";
 const backupFloor=chapters[0].floors[0];
@@ -48,15 +49,15 @@ export function clearLine(map,a,b){
 // Breadth-first search over walkable cells. Returns waypoints at cell centers, excluding the start.
 export function route(map,from,to){
  const sx=Math.floor(from.x),sy=Math.floor(from.y),tx=Math.floor(to.x),ty=Math.floor(to.y);
- if(!openCell(map,sx,sy)||!openCell(map,tx,ty))return [];
+ if(!openCell(map,sx,sy)||!openCell(map,tx,ty)||studioRouteBlocked(map,tx,ty))return [];
  const width=map[0].length,queue=[[sx,sy]],seen=new Map([[sy*width+sx,null]]);
  for(let i=0;i<queue.length;i++){const [x,y]=queue[i];if(x===tx&&y===ty){const p=[];let k=y*width+x;while(seen.get(k)!==null){p.push({x:k%width+.5,y:Math.floor(k/width)+.5});k=seen.get(k)}return p.reverse()}
-  for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+dx,ny=y+dy,k=ny*width+nx;if(openCell(map,nx,ny)&&!seen.has(k)){seen.set(k,y*width+x);queue.push([nx,ny])}}}
+  for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+dx,ny=y+dy,k=ny*width+nx;if(openCell(map,nx,ny)&&!studioRouteBlocked(map,nx,ny)&&!seen.has(k)){seen.set(k,y*width+x);queue.push([nx,ny])}}}
  return [];
 }
 // Collision uses axis-separated movement so a character can slide along walls.
 export function move(map,p,dx,dy,r=.20,doors=[],fixtures){
- const free=(x,y)=>[[-r,-r],[-r,r],[r,-r],[r,r]].every(([a,b])=>openCell(map,x+a,y+b))&&!fixtureBlocked(x,y,r,true,fixtures)&&!doors.some(d=>doorBlocked(d,x,y,r));
+ const free=(x,y)=>[[-r,-r],[-r,r],[r,-r],[r,r]].every(([a,b])=>openCell(map,x+a,y+b)&&!studioBlocked(map,x+a,y+b))&&!fixtureBlocked(x,y,r,true,fixtures)&&!doors.some(d=>doorBlocked(d,x,y,r));
  if(free(p.x+dx,p.y))p.x+=dx;if(free(p.x,p.y+dy))p.y+=dy;
 }
 // ===== GAME SIMULATION =====
@@ -68,7 +69,7 @@ export class AfterBell{
   this.chapter=(options.data?.chapters||chapters)[0];this.floor=this.chapter.floors[0];this.map=schoolMap(this.floor);this.p={...this.floor.spawn,pitch:0};
   this.props=this.floor.props;this.lockers=propsOf(this.floor,'locker');this.desks=propsOf(this.floor,'desk').map(({x,y})=>[x,y]);this.fixtures={lockers:this.lockers,desks:this.desks};
   this.exit=this.floor.exit;this.breaker=propsOf(this.floor,'breaker')[0];this.patrol=this.floor.enemies[0].patrol;
-  this.doors=makeDoors(this.floor);this.doorNoise=null;this.exertion=0;this.tension=0;this.running=false;this.caught=0;
+  this.doors=makeDoors(this.floor);this.studio=new StudioRuntime(this.floor,this.map,this.doors);this.doorNoise=null;this.exertion=0;this.tension=0;this.running=false;this.caught=0;
   const e=this.floor.enemies[0];this.enemy={type:e.type,...(e.visual?{visual:e.visual}:{}),...(e.audio?{audio:e.audio}:{}),x:e.x,y:e.y,angle:e.angle,stats:{...(options.data?.enemyStats||enemyStats)[e.type],...(e.model?{model:e.model}:{})},state:'PATROL',patrol:0,goal:null,path:[],repath:0,memory:0,walk:0,step:0,look:0,scan:0,pause:0,previousState:'PATROL'};
   // Choose from the primary cell and optional alternates on every restart.
   this.items=this.floor.items.map(i=>({id:i.type,...(i.visual?{visual:i.visual}:{}),...choose(rng,[{x:i.x,y:i.y},...i.alternates]),taken:false}));
@@ -94,7 +95,7 @@ export class AfterBell{
  // ===== DOOR INTERACTION =====
  // Select a direction that swings away from the opening actor, then set an animation target.
  swing(d,target,actor='player'){
-  if(d.target===target)return;
+  if(d.target===target||target&&d.studioLocked)return;
   if(target&&d.open<.01){const who=actor==='enemy'?this.enemy:this.p;d.dir=(d.axis==='x'?who.x<d.x:who.y<d.y)?1:-1}
   d.target=target;d.hold=actor==='enemy'?2.8:0;
   this.api.bellEvent?.('door',{x:d.x,y:d.y,opening:!!target});
@@ -118,7 +119,7 @@ export class AfterBell{
  // Handle E / USE: collect items, hide, move a door, restore power or exit.
  interact(){
   if(this.over||this.caught)return false;const t=this.nearest();if(!t){this.say('Move closer to an object.');return false}
-  if(t.id==='door'){this.swing(t,1-t.target);this.say(t.target?'Door opening':'Door closing');return true}
+  if(t.id==='door'){if(t.studioLocked){this.say('Locked · find the trigger');return false}this.swing(t,1-t.target);this.say(t.target?'Door opening':'Door closing');return true}
   if(t.id==='unhide'){this.hidden=false;this.say('Stay quiet.');return true}
   if(t.id==='hide'){if(this.enemy.state==='CHASE'&&dist(this.p,this.enemy)<2.5&&this.sight(this.enemy,this.p,this.crouched)){this.say('It can see you. Break line of sight first.');return false}this.hidden=true;this.say('Hidden — listen for footsteps.');this.api.fx?.('pop');return true}
   if(t.id==='breaker'){if(this.power){this.say('Power is already restored.');return false}if(!this.fuse){this.say('The breaker needs a fuse.');return false}this.power=true;this.score+=250;this.say('Power restored. Find the exit.');this.api.fx?.('pop');return true}
@@ -148,12 +149,12 @@ export class AfterBell{
   if(e.state!=='PATROL')e.pause=0;else e.pause=Math.max(0,e.pause-dt);
   if(e.goal&&e.pause<=0){
    while(e.path.length&&dist(e,e.path[0])<.14)e.path.shift();
-   const target=this.sight(e,e.goal)&&!this.doors.some(k=>k.open<.96&&segDist(k.x,k.y,e,e.goal)<.5)?e.goal:e.path[0];
+   const target=this.sight(e,e.goal)&&!studioPathBlocked(this.map,e,e.goal)&&!this.doors.some(k=>k.open<.96&&segDist(k.x,k.y,e,e.goal)<.5)?e.goal:e.path[0];
    if(target&&dist(e,target)>.08){
     const a=angle(e,target);e.angle=a;
     // Pause at a nearby shut door and request that it open before moving through.
     const door=this.doors.find(k=>dist(e,k)<.95&&Math.abs(wrap(angle(e,k)-a))<1.1&&k.open<.95);
-    if(door){if(!door.target)this.swing(door,1,'enemy')}
+    if(door&&!door.studioLocked){if(!door.target)this.swing(door,1,'enemy')}
     // Enemy movement speeds in cells per second. Increase CHASE speed for difficulty.
     else {const speed=e.state==='CHASE'?c.chaseSpeed:e.state==='SEARCH'||e.state==='INVESTIGATE'?c.searchSpeed:c.speed,step=Math.min(speed*dt,dist(e,target)),before={x:e.x,y:e.y};
      move(this.map,e,Math.cos(a)*step,Math.sin(a)*step,.18,this.doors,this.fixtures);moved=dist(before,e);e.walk+=moved;e.step+=moved;
@@ -192,6 +193,7 @@ this.notice=Math.max(0,this.notice-dt);this.updateDoors(dt);
   if(moving){const v=running?2.20:this.crouched?.70:1.28,n=Math.hypot(f,s),a=this.p.angle;const dx=(Math.cos(a)*f-Math.sin(a)*s)/n*v*dt,dy=(Math.sin(a)*f+Math.cos(a)*s)/n*v*dt;const old={...this.p};move(this.map,this.p,dx,dy,.20,this.doors,this.fixtures);actualMove=dist(old,this.p);this.running=running&&actualMove>0;if(actualMove>0){this.step+=actualMove;if(this.step>(running?.72:1.0)){this.step=0;if(!this.crouched)this.api.footstep?.(running)}}}
   // Sprint drains stamina and builds exertion, which controls the heavy breathing effect.
   this.stamina=clamp(this.stamina+(this.running?-20:12)*dt,0,100);this.exertion=clamp(this.exertion+(this.running?.75:-.20)*dt,0,1);this.enemyStep(dt,actualMove>0,this.running);
+  this.studio.update(this.p,this,{message:text=>{this.say(text);this.studioNotice=this.elapsed+2.7},openDoor:d=>this.swing(d,1,'trigger')});
   this.api.hud?.('KEY '+(this.key?'✓':'—')+' · FUSE '+(this.fuse?'✓':'—'),'POWER '+(this.power?'ON':'OFF')+' · '+Math.floor(this.elapsed)+'s','BAT '+Math.ceil(this.battery)+'%');
  }
  mount(renderer){this.renderer=renderer}
@@ -203,7 +205,7 @@ this.notice=Math.max(0,this.notice-dt);this.updateDoors(dt);
   if(this.caught){ctx.fillStyle='rgba(46,4,8,'+Math.min(.7,this.caught*.7)+')';ctx.fillRect(0,0,640,384)}
   if(this.alert){ctx.strokeStyle='rgba(199,41,43,'+(.28+.18*Math.sin(this.elapsed*7))+')';ctx.lineWidth=14;ctx.strokeRect(0,0,640,384)}
   ctx.strokeStyle='#ffffffaa';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(316,192);ctx.lineTo(324,192);ctx.moveTo(320,188);ctx.lineTo(320,196);ctx.stroke();
-  ctx.fillStyle='#0b0f14c9';ctx.fillRect(90,350,460,30);ctx.fillStyle='#a8c3b8';ctx.font='bold 12px monospace';ctx.textAlign='center';ctx.fillText(this.prompt()?'E / USE · '+this.prompt():this.notice>0?this.message:this.enemy.state==='CHASE'?'RUN — IT SEES YOU':this.enemy.state==='INVESTIGATE'?'IT HEARD SOMETHING — STAY QUIET':this.enemy.state==='SEARCH'?'IT IS SEARCHING — STAY HIDDEN':this.floor.goal,320,369);
+  ctx.fillStyle='#0b0f14c9';ctx.fillRect(90,350,460,30);ctx.fillStyle='#a8c3b8';ctx.font='bold 12px monospace';ctx.textAlign='center';ctx.fillText(this.studioNotice>this.elapsed?this.message:this.prompt()?'E / USE · '+this.prompt():this.notice>0?this.message:this.enemy.state==='CHASE'?'RUN — IT SEES YOU':this.enemy.state==='INVESTIGATE'?'IT HEARD SOMETHING — STAY QUIET':this.enemy.state==='SEARCH'?'IT IS SEARCHING — STAY HIDDEN':this.floor.goal,320,369);
   ctx.textAlign='left';ctx.fillStyle='#0a0e14c9';ctx.fillRect(8,8,123,42);ctx.font='bold 11px monospace';ctx.fillStyle='#e7e7de';ctx.fillText('FLASH '+Math.ceil(this.battery)+'%',15,22);ctx.fillText('STAMINA '+Math.ceil(this.stamina)+'%',15,36);ctx.fillStyle='#78b995';ctx.fillRect(15,40,106*this.stamina/100,3);ctx.restore();
  }
  // Release the renderer when leaving or restarting the game.

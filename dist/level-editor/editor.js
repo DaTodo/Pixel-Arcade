@@ -1,3 +1,4 @@
+import {TRIGGER_CONDITIONS} from '../studio-data.js';
 import {StudioViewport} from './studio-viewport.js';
 import {AssetPreview} from './asset-preview.js';
 import {shelfList,shelfSave,shelfRemove} from './shared-assets.js';
@@ -5,7 +6,7 @@ import {MATERIALS} from '../assets/3d/material-library.js';
 import {SURFACES,EVENTS,MAX_EMBEDDED,MAX_ASSET_BYTES,validateAssetLibrary,materialId,dataBytes} from '../level-assets.js';
 import {LevelSound} from '../level-sound.js';
 import {decodePack} from '../assets/3d/model-library.js';
-import {GAME,TILE,PROPS,clone,floorAt,normalizeProject,blankFloor,paint,placements,getPlacement,place,remove,resize,validate,previewProject,storageKey,playtestKey,compileProject} from './editor-core.js';
+import {GAME,TILE,PROPS,clone,floorAt,normalizeProject,blankFloor,paint,placements,getPlacement,place,remove,moveDoor,duplicateObject,resize,validate,previewProject,storageKey,playtestKey,compileProject} from './editor-core.js';
 import {gamePath} from '../game-pages.js';
 import {getModelCatalog} from '../assets/3d/model-library.js';
 const $=id=>document.getElementById(id),canvas=$('map'),ctx=canvas.getContext('2d');
@@ -37,9 +38,9 @@ function button(label,fn,cls=''){const b=document.createElement('button');b.type
 function setTool(t){if(!project||loading)return;tool=t;renderTools();draw()}
 function renderTools(){
  $('selectTool').setAttribute('aria-pressed',String(tool==='select'));$('panTool').setAttribute('aria-pressed',String(tool==='pan'));canvas.style.touchAction=tool==='pan'?'pan-x pan-y':'none';canvas.style.cursor=tool==='pan'?'grab':'crosshair';$('terrain').replaceChildren();for(const symbol of GAME[game].tiles){const b=button(TILE[symbol][0],()=>{tile=symbol;setTool('paint')},'tool');const sw=document.createElement('span');sw.className='swatch';sw.style.background=TILE[symbol][1];sw.textContent=symbol;b.prepend(sw);b.setAttribute('aria-pressed',String(tool==='paint'&&tile===symbol));$('terrain').append(b)}
- $('objects').replaceChildren();const group=[['spawn','Player spawn'],['exit','Exit'],['enemies','Enemy'],['items','Item'],['decorations','Decoration'],['lights','Point light'],...(game==='bell'?[['props','School prop']]:[['chests','Treasure chest']])];for(const [key,label] of group){const b=button(label,()=>setTool(key),'tool');b.setAttribute('aria-pressed',String(tool===key));$('objects').append(b)}
+ $('objects').replaceChildren();const group=[['spawn','Player spawn'],['exit','Exit'],['enemies','Enemy'],['items','Item'],['decorations','Decoration'],['lights','Point light'],['triggers','Event trigger'],...(game==='bell'?[['props','School prop']]:[['chests','Treasure chest']])];for(const [key,label] of group){const b=button(label,()=>setTool(key),'tool');b.setAttribute('aria-pressed',String(tool===key));$('objects').append(b)}
  const types=tool==='enemies'?Object.keys(project.enemies):tool==='items'?GAME[game].items:tool==='props'?PROPS:tool==='decorations'?decorationOptions():[];$('typeLabel').hidden=!types.length;if(types.length)options($('type'),types,$('type').value);
- $('activeTool').textContent=tool==='paint'?TILE[tile][0]:tool==='patrol'?'Add patrol point':tool==='alternate'?'Add pickup location':tool==='move'?'Move selected object':tool==='select'?'Select':tool;
+ $('activeTool').textContent=tool==='paint'?TILE[tile][0]:tool==='patrol'?'Add patrol point':tool==='alternate'?'Add pickup location':tool==='move'?'Move selected object':tool==='duplicate'?'Click destination to duplicate':tool==='targetDoor'?'Click target door':tool==='select'?'Select':tool;
 }
 function field(parent,label,value,commit,{type='text',values,min,max,step}={}){
  const wrapper=document.createElement('label');wrapper.textContent=label;const input=document.createElement(values?'select':type==='textarea'?'textarea':'input');if(values)options(input,values,value);else{if(type!=='textarea')input.type=type;input.value=value??'';if(min!==undefined)input.min=min;if(max!==undefined)input.max=max;if(step!==undefined)input.step=step}
@@ -50,7 +51,7 @@ function selectedPanel(){
  if(!obj){const p=document.createElement('p');p.className='help';p.textContent='Select a cell or object in either view.';root.append(p);return}
  const heading=document.createElement('strong');heading.textContent=placements(f()).find(p=>same(p,selection))?.name||'Object';root.append(heading);
  const fields=document.createElement('div');fields.className='fields two';root.append(fields);
- const update=(key,v)=>change(()=>{if(selection.group==='exit'){if(key==='cell')f().exit=v;else if(key==='offset')f().exitOffset=v}else if(selection.group==='doors'){f().doors[selection.index]=v}else current()[key]=v});
+ const update=(key,v)=>change(()=>{if(selection.group==='exit'){if(key==='cell')f().exit=v;else if(key==='offset')f().exitOffset=v}else if(selection.group==='doors'){moveDoor(f(),selection.index,v)}else current()[key]=v});
  for(let i=0;i<2;i++)field(fields,i===0?'X':'Y',obj.cell[i],v=>{const c=[...obj.cell];c[i]=v;update('cell',c)},{type:'number',min:0,max:79,step:1});
  if(selection.group==='enemies'){field(fields,'Character model',obj.model||'',v=>change(()=>{if(v)current().model=v;else delete current().model}),{values:[{value:'',label:'Inherit enemy type'},...modelOptions()]});field(fields,'Enemy type',obj.type,v=>update('type',v),{values:Object.keys(project.enemies)});field(fields,'Angle (degrees)',Math.round((obj.angle||0)*180/Math.PI),v=>update('angle',v*Math.PI/180),{type:'number',step:1})}
  if(['enemies','items','chests'].includes(selection.group)){
@@ -68,7 +69,10 @@ function selectedPanel(){
   if(obj.type==='sign')field(fields,'Sign text',obj.text||'ROOM',v=>update('text',v));
  }
  if(['props','enemies','items','chests','decorations','lights'].includes(selection.group)||(selection.group==='exit'&&game==='bell'))for(let i=0;i<2;i++)field(fields,i?'Offset Y':'Offset X',obj.offset?.[i]||0,v=>{const a=[...(obj.offset||[0,0])];a[i]=v;update('offset',a)},{type:'number',step:.05,min:-.5,max:.49});
+ if(['decorations','lights','triggers'].includes(selection.group))field(fields,'Object name',obj.name||'',v=>update('name',v.trim().slice(0,64)||undefined));
  if(selection.group==='decorations'){
+  field(fields,'Collision',obj.solid?'solid':'none',v=>update('solid',v==='solid'),{values:[{value:'none',label:'None (visual only)'},{value:'solid',label:'Solid cell'}]});
+  if(obj.solid){const note=document.createElement('p');note.className='help';note.textContent='Blocks the whole map cell for players and enemies, regardless of model scale.';root.append(note)}
   field(fields,'Model',obj.pack+':'+obj.model,v=>change(()=>{const [pack,model]=v.split(':');current().pack=pack;current().model=model}),{values:decorationOptions()});
   field(fields,'Scale (cells)',obj.scale??.8,v=>update('scale',Math.max(.1,Math.min(3,v))),{type:'number',min:.1,max:3,step:.1});
   field(fields,'Rotation °',obj.rotation??0,v=>update('rotation',Math.max(-180,Math.min(180,v))),{type:'number',min:-180,max:180,step:5});
@@ -81,8 +85,21 @@ function selectedPanel(){
   field(fields,'Height (cells)',obj.height??.8,v=>update('height',Math.max(.1,Math.min(2,v))),{type:'number',min:.1,max:2,step:.05});
   field(fields,'Flicker (%)',Math.round((obj.flicker??0)*100),v=>update('flicker',Math.max(0,Math.min(100,v))/100),{type:'number',min:0,max:100,step:5});
  }
+ if(selection.group==='triggers'){
+  const eventLabel=document.createElement('p');eventLabel.className='help';eventLabel.textContent='When the player enters this cell';root.append(eventLabel);
+  field(fields,'Condition',obj.condition||'',v=>update('condition',v),{values:[{value:'',label:'Always'},...TRIGGER_CONDITIONS[game].map(k=>({value:k,label:'Requires '+k}))]});
+  field(fields,'Action',obj.action||'message',v=>change(()=>{const o=current();o.action=v;if(v==='open-door'){o.target=f().doors[0]?[...f().doors[0]]:null;o.message=o.message||'A door opens.'}else{delete o.target;delete o.lockOnStart;o.message=o.message||'You found a hidden passage.'}}),{values:[{value:'message',label:'Show message'},{value:'open-door',label:'Unlock and open door'}]});
+  field(fields,'Message (44 characters)',obj.message||'',v=>update('message',v.slice(0,44)));
+  field(fields,'Activation',obj.once===false?'repeat':'once',v=>update('once',v==='once'),{values:[{value:'once',label:'Once per run'},{value:'repeat',label:'Every entry'}]});
+  if(obj.action==='open-door'){
+   field(fields,'Target door',obj.target?.join(',')||'',v=>update('target',v?v.split(',').map(Number):null),{values:[{value:'',label:'Choose a door'},...f().doors.map(c=>({value:c.join(','),label:'Door ['+c.join(', ')+']'}))]});
+   root.append(button('Pick target on map',()=>setTool('targetDoor')));
+   field(fields,'Door starts locked',obj.lockOnStart?'yes':'no',v=>update('lockOnStart',v==='yes'),{values:[{value:'no',label:'No'}, {value:'yes',label:'Yes — trigger unlocks'}]});
+  }
+ }
  if(selection.group==='chests'){for(const k of ['gold','heal'])field(fields,k,obj[k],v=>update(k,v),{type:'number',min:0,step:1});field(fields,'Loot ID',obj.loot||'',v=>update('loot',v||null))}
  const actions=document.createElement('div');actions.className='subactions';root.append(actions);actions.append(button('Move on map',()=>setTool('move')));
+ if(['decorations','lights','triggers','chests'].includes(selection.group))actions.append(button('Duplicate',()=>setTool('duplicate')));
  if(!['spawn','exit'].includes(selection.group))actions.append(button('Delete',()=>change(()=>{remove(f(),selection);selection=null;selectedCell=null;tool='select'}),'danger'));
  const array=selection.group==='enemies'?'patrol':selection.group==='items'&&game==='bell'?'alternates':null;
  if(array){actions.append(button(array==='patrol'?'+ Patrol point':'+ Alternate location',()=>setTool(array==='patrol'?'patrol':'alternate')));const p=document.createElement('p');p.className='help';p.textContent=array==='patrol'?'Patrol loops through these points:':'One pickup location is chosen per run:';root.append(p);for(const [i,c] of (obj[array]||[]).entries()){const b=button((i+1)+'. ['+c.join(', ')+'] ×',()=>change(()=>current()[array].splice(i,1)));b.className='tool';root.append(b)}}
@@ -100,16 +117,30 @@ function enemyFields(){
   field(root,key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase()),value,v=>change(()=>project.enemies[id][key]=v),{type:typeof value==='number'?'number':'text',step:'any',values});
  }
 }
+// Searchable scene hierarchy, independent from map painting.
+function renderHierarchy(){
+ if(!project)return;const list=$('placements'),query=$('objectSearch').value.trim().toLowerCase(),filter=$('objectFilter').value;list.replaceChildren();
+ for(const p of placements(f()).filter(p=>(!filter||p.group===filter)&&(!query||(p.name+' '+p.group+' '+p.cell.join(',')).toLowerCase().includes(query)))){
+  const b=button(marker[p.group]?.[0]+' · '+p.name,()=>{selection=p;selectedCell=p.cell;tool='select';refresh()});
+  const pos=document.createElement('span');pos.textContent=p.cell.join(', ');b.append(pos);b.setAttribute('aria-pressed',String(same(p,selection)));list.append(b)
+ }
+ if(!list.children.length)list.textContent='No matching objects';
+}
+$('objectSearch').oninput=renderHierarchy;$('objectFilter').onchange=renderHierarchy;
 function refresh(){
  if(!project)return;const floor=f();options($('chapter'),project.campaign.chapters.map((c,i)=>({value:i,label:c.title})),chapter);options($('floor'),project.campaign.chapters[chapter].floors.map((f,i)=>({value:i,label:f.name})),floorIndex);$('addFloor').hidden=game==='bell';$('deleteFloor').hidden=game==='bell';$('deleteFloor').disabled=project.campaign.chapters[chapter].floors.length===1;$('width').value=floor.map[0].length;$('height').value=floor.map.length;$('mapTitle').textContent=floor.name;$('dimensions').textContent=floor.map[0].length+' × '+floor.map.length+' cells';
- if(selection&&!current())selection=null;if(selectedCell&&!floor.map[selectedCell[1]]?.[selectedCell[0]])selectedCell=null;renderTools();selectedPanel();const list=$('placements');list.replaceChildren();for(const p of placements(floor)){const b=button(p.name,()=>{selection=p;selectedCell=p.cell;tool='select';refresh()});const pos=document.createElement('span');pos.textContent=p.cell.join(', ');b.append(pos);b.setAttribute('aria-pressed',String(same(p,selection)));list.append(b)}
+ if(selection&&!current())selection=null;if(selectedCell&&!floor.map[selectedCell[1]]?.[selectedCell[0]])selectedCell=null;renderTools();selectedPanel();renderHierarchy();
  floorFields();assetPanel();options($('enemyType'),Object.keys(project.enemies),$('enemyType').value);enemyFields();$('jsonPreview').textContent=JSON.stringify(project.campaign,(k,v)=>typeof v==='string'&&v.startsWith('data:')?'[embedded file — included in export]':v,2);$('undo').disabled=!undo.length;$('redo').disabled=!redo.length;draw();validateNow();refreshStudio();
 }
-const marker={spawn:['S','#d1fa64'],exit:['X','#ffcf5b'],enemies:['E','#ef7779'],items:['I','#70b9f5'],props:['P','#c7a3ed'],chests:['C','#e9ad62'],decorations:['D','#9dbcee'],lights:['L','#ffe680']};
+const marker={spawn:['S','#d1fa64'],exit:['X','#ffcf5b'],enemies:['E','#ef7779'],items:['I','#70b9f5'],props:['P','#c7a3ed'],chests:['C','#e9ad62'],decorations:['D','#9dbcee'],lights:['L','#ffe680'],triggers:['T','#63e1cd']};
 function draw(){
  if(!project)return;const floor=f(),w=floor.map[0].length,h=floor.map.length,dpr=Math.min(2,devicePixelRatio||1);canvas.style.width=(w*zoom)+'px';canvas.style.height=(h*zoom)+'px';canvas.width=Math.round(w*zoom*dpr);canvas.height=Math.round(h*zoom*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const symbol=floor.doors.some(c=>cellEq(c,[x,y]))?'D':floor.map[y][x];ctx.fillStyle=TILE[symbol]?.[1]||'#c94444';ctx.fillRect(x*zoom,y*zoom,zoom-1,zoom-1);if(symbol!=='.'&&zoom>=24){ctx.fillStyle='#14191c';ctx.font='bold '+Math.round(zoom*.46)+'px monospace';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(symbol,x*zoom+zoom/2,y*zoom+zoom/2)}}
  for(const e of floor.enemies){const points=[e.cell,...(e.patrol||[])];if(points.length>1){ctx.strokeStyle='#f88f8f';ctx.lineWidth=2;ctx.setLineDash([4,4]);ctx.beginPath();for(const [i,c] of [...points,points[0]].entries()){const x=(c[0]+.5)*zoom,y=(c[1]+.5)*zoom;i?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.stroke();ctx.setLineDash([]);for(const [i,c] of points.slice(1).entries()){ctx.fillStyle='#f88f8f';ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.fillText(i+1,(c[0]+.5)*zoom,(c[1]+.5)*zoom)}}}
+ if($('logicOverlay').checked){
+  for(const d of floor.decorations||[])if(d.solid){ctx.fillStyle='#ff704640';ctx.fillRect(d.cell[0]*zoom,d.cell[1]*zoom,zoom-1,zoom-1);ctx.strokeStyle='#ff906d';ctx.lineWidth=2;ctx.strokeRect(d.cell[0]*zoom+2,d.cell[1]*zoom+2,zoom-4,zoom-4)}
+  for(const e of floor.triggers||[])if(e.action==='open-door'&&e.target){ctx.strokeStyle='#63e1cd';ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo((e.cell[0]+.5)*zoom,(e.cell[1]+.5)*zoom);ctx.lineTo((e.target[0]+.5)*zoom,(e.target[1]+.5)*zoom);ctx.stroke();ctx.setLineDash([])}
+ }
  const groups=new Map();for(const p of placements(floor)){if(p.group==='doors')continue;const key=p.cell.join(',');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(p)}
  for(const p of groups.values()){const shown=p.find(v=>same(v,selection))||p[0];const [x,y]=shown.cell;const [label,color]=marker[shown.group];ctx.beginPath();ctx.arc((x+.5)*zoom,(y+.5)*zoom,zoom*.35,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.fillStyle='#11161a';ctx.font='bold '+Math.max(9,Math.round(zoom*.44))+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(p.length>1?label+'+':label,(x+.5)*zoom,(y+.5)*zoom)}
  for(const i of floor.items)for(const c of i.alternates||[]){ctx.strokeStyle='#70b9f5';ctx.lineWidth=2;ctx.strokeRect((c[0]+.2)*zoom,(c[1]+.2)*zoom,.6*zoom,.6*zoom)}
@@ -122,8 +153,10 @@ function clickCell(c){
  if(!project||loading||!f().map[c[1]]?.[c[0]]||tool==='pan')return;
  if(tool==='paint'){change(()=>paint(f(),game,c,tile));return;}
  if(tool==='select'){selectedCell=c;const list=placements(f()).filter(p=>cellEq(p.cell,c));selection=list[(list.findIndex(p=>same(p,selection))+1)%list.length]||null;refresh();return}
+ if(tool==='targetDoor'){if(!f().doors.some(d=>cellEq(d,c))){message('Choose a door cell.',true);return}change(()=>{current().target=c;tool='select'});return}
+ if(tool==='duplicate'){change(()=>{selection=duplicateObject(f(),selection,c);selectedCell=c;tool='select'});return}
  if(tool==='move'||tool==='patrol'||tool==='alternate'){
-  if(!current())return;change(()=>{if(!'.123RW'.includes(f().map[c[1]][c[0]]))throw Error('Choose a walkable cell.');if(tool==='move'){if(selection.group==='exit')f().exit=c;else if(selection.group==='doors'){if(f().map[c[1]][c[0]]!=='.')throw Error('Door needs floor.');f().doors[selection.index]=c}else current().cell=c;tool='select'}else{const k=tool==='patrol'?'patrol':'alternates';current()[k]??=[];current()[k].push(c)}});return
+  if(!current())return;change(()=>{if(!'.123RW'.includes(f().map[c[1]][c[0]]))throw Error('Choose a walkable cell.');if(tool==='move'){if(selection.group==='exit')f().exit=c;else if(selection.group==='doors'){if(f().map[c[1]][c[0]]!=='.')throw Error('Door needs floor.');moveDoor(f(),selection.index,c)}else current().cell=c;tool='select'}else{const k=tool==='patrol'?'patrol':'alternates';current()[k]??=[];current()[k].push(c)}});return
  }
  change(()=>{selection=place(f(),game,tool,c,$('type').value);selectedCell=c;tool='select'});
 }
@@ -149,7 +182,7 @@ function refreshStudio(){if(!project||viewMode==='map')return;studio.sync(projec
 function setView(mode){viewMode=mode;$('studioViews').className='studio-views '+(mode==='3d'?'scene':mode);$('mapScroll').hidden=mode==='3d';$('sceneWrap').hidden=mode==='map';for(const [id,v] of [['viewMap','map'],['view3D','3d'],['viewSplit','split']])$(id).setAttribute('aria-pressed',String(mode===v));if(mode==='map')studio.hide();else{studio.active=true;refreshStudio()}}
 for(const [id,v] of [['viewMap','map'],['view3D','3d'],['viewSplit','split']])$(id).onclick=()=>setView(v);
 function cameraMode(mode){studio.setMode(mode);$('orbitView').setAttribute('aria-pressed',String(mode==='orbit'));$('walkView').setAttribute('aria-pressed',String(mode==='walk'));$('walkControls').hidden=mode!=='walk';if(viewMode==='map')setView('3d')}
-$('orbitView').onclick=()=>cameraMode('orbit');$('walkView').onclick=()=>cameraMode('walk');$('resetCamera').onclick=()=>studio.resetCamera();$('lightingMode').onchange=()=>studio.setLighting($('lightingMode').checked);
+$('orbitView').onclick=()=>cameraMode('orbit');$('walkView').onclick=()=>cameraMode('walk');$('resetCamera').onclick=()=>studio.resetCamera();$('lightingMode').onchange=()=>studio.setLighting($('lightingMode').checked);$('logicOverlay').onchange=()=>{studio.logicOverlay=$('logicOverlay').checked;studio.signature='';draw();refreshStudio()};
 for(const b of $('walkControls').querySelectorAll('button'))b.onclick=()=>studio.nudge(b.dataset.nudge);
 function selectedModel(){const [kind,id]=$('previewAsset').value.split(':');if(kind!=='model'||!id)return null;return (models.find(m=>m.id===id)?.pack||'outdoor')+':'+id}
 function pickDecoration(id){if(!id){message('Select a model, not a material, to place a decoration.',true);return false}setTool('decorations');$('type').value=id;message('Click a walkable cell to place the model.');return true}

@@ -160,3 +160,38 @@ uses the same campaign/enemies JSON, browser drafts and unranked playtest mode.
   check of the actual gameplay, lighting, animations and collision.
 - A published game still requires validated JSON exports to be committed
   to GitHub. The public Studio cannot upload to production by itself.
+
+## Studio logic and scene hierarchy
+
+Use **Scene hierarchy** to search by object name, group or cell. Decorations, lights and event triggers can be named. Select one of these objects (or a treasure chest), choose **Duplicate**, then click its new position. All edits participate in the existing undo/redo and project export workflow.
+
+### Solid decorations
+
+Select a decoration and choose **Collision → Solid cell**. The entire tile is reserved for movement collision and enemy routing, regardless of model size, rotation or offset. The 2D logic overlay draws a red outline; the 3D scene shows a red floor pad. Solid cells cannot contain a spawn, exit, door, patrol waypoint, pickup (including alternates), chest, prop, another solid decoration or trigger. This is intentionally grid-based collision, not automatically generated mesh physics. It does not block vision, attacks, or cast additional shadows.
+
+### Events
+
+Choose **Event trigger**, then click a clear floor tile. Configure:
+
+- **Condition:** always, or a game-specific objective flag (key/fuse/power or sigil/relic/wardenDefeated).
+- **Action:** show a message, or unlock and animate a target door open. Choose an existing door from the drop-down or pick it on the map.
+- **Door starts locked:** if enabled, the player and AI cannot open the door until a configured event activates it. The door is removed from AI routing while locked. Events do not award score.
+- **Activation:** once per floor visit/run, or each re-entry. If the condition becomes true while the player is inside the cell, the event activates on the next update. State resets on restarting or re-entering a floor. Multiple events targeting the same locked door act as alternative unlocks.
+- **Message:** optional for door events and required for message events (44 characters max).
+
+A teal dashed link on the 2D map (or teal line in 3D) connects an event to its target. A trigger stays invisible in gameplay. Moving a door through the editor updates its linked events; a referenced door cannot be removed before its event target is changed. Logic overlays can be toggled separately from the light preview.
+
+Example floor JSON fields:
+
+```json
+{
+  "decorations": [
+    {"name":"Stone obstacle","cell":[3,2],"pack":"outdoor","model":"boulder","solid":true}
+  ],
+  "triggers": [
+    {"name":"Secret passage","cell":[2,3],"action":"open-door","target":[5,4],"condition":"sigil","lockOnStart":true,"once":true,"message":"Secret passage unlocked"}
+  ]
+}
+```
+
+The example assumes clear map cells and an existing door at [5,4]. Substitute condition "key" for After the Bell. Older maps work without these optional fields. Validate the project, then use **Playtest floor** to check accessibility, objective order and gameplay. The format validator does not solve the entire level or guarantee reachability. Export the campaign and enemy JSON to publish through GitHub; local drafts never automatically replace production maps.

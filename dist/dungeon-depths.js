@@ -1,3 +1,4 @@
+import {StudioRuntime} from './studio-runtime.js';
 import {monsterFrame} from './assets/3d/monster-sprites.js';
 import {chapters,enemyStats} from './dungeon-chapters.js';
 import {FOV_PLANE,clamp,castRay,moveBody,lineOfSight,nextStep,cameraPoint,visibleCells,inSight,cellKey,doorHits,doorSegments,groundHeight,tileHeight,walkableTile,terrainCost,movementCost,surfaceHeight,coverBonus,pathBlockedByCover} from './raycast.js';
@@ -304,6 +305,7 @@ export class DungeonDepths {
  enterFloor(index){
   this.floorIndex=index;const f=this.chapter.floors[index];this.floor=f;this.map=f.map.map(row=>row.slice());this.p={...f.spawn,crouched:false,eyeHeight:.5,elevation:groundHeight(this.map,f.spawn.x,f.spawn.y),stealthFactor:this.derived.noise};this.skillUses=this.template.skill.uses;this.api.stance?.(false);this.noises=[];this.stepTravel=0;this.noiseLevel=0;
   this.doors=f.doors.map(d=>{const x=Math.floor(d.x),y=Math.floor(d.y);return {...d,axis:!f.map[y][x-1]&&!f.map[y][x+1]?'x':'y',swing:1,progress:0,opening:false,open:false}});for(const d of this.doors)this.map[Math.floor(d.y)][Math.floor(d.x)]=2;
+  this.studio=new StudioRuntime(f,this.map,this.doors);
   this.chests=f.chests.map(o=>({...o,sprite:'chest',opened:false}));
   this.encounter=null;this.swing=0;this.guard=false;this.combatEffects=[];
   this.enemies=f.enemies.map((e,index)=>({...e,...this.enemyStats[e.type],model:e.model||this.enemyStats[e.type].model,suspicion:0,investigate:null,searchSweep:0,patrolIndex:e.patrol.length>1?1:0,patrolWait:.8+index*.18,maxHp:this.enemyStats[e.type].hp,cool:0,pathTime:0,target:null,lastSeen:null,alertTime:0,awake:false,windup:0,lunge:0,hurt:0,walkPhase:0,moving:false}));
@@ -356,7 +358,7 @@ export class DungeonDepths {
   if(this.over||this.encounter)return false;
   const target=this.interactionTarget();if(!target){this.message='No door or chest in reach';return false}
   const o=target.object;
-  if(target.kind==='door'){o.swing=(o.axis==='x'?this.p.x<o.x:this.p.y<o.y)?1:-1;o.opening=true;this.message='The iron-bound door swings open';this.emitNoise(o,this.p.crouched?stealthRules.crouchDoorNoise:stealthRules.doorNoise);if(!this.api.levelFx?.('door',o))this.api.fx('pop');return true}
+  if(target.kind==='door'){if(o.studioLocked){this.message='Locked · find the trigger';return false}o.swing=(o.axis==='x'?this.p.x<o.x:this.p.y<o.y)?1:-1;o.opening=true;this.message='The iron-bound door swings open';this.emitNoise(o,this.p.crouched?stealthRules.crouchDoorNoise:stealthRules.doorNoise);if(!this.api.levelFx?.('door',o))this.api.fx('pop');return true}
   this.emitNoise(o,this.p.crouched?stealthRules.crouchChestNoise:stealthRules.chestNoise);o.opened=true;o.sprite='openChest';this.gold+=o.gold;this.score+=o.gold*3;
   const heal=Math.min(o.heal+this.derived.healingBonus,this.maxHp-this.hp);this.hp+=heal;
   this.inventory.add('potion');const loot=o.loot&&this.inventory.add(o.loot)?itemInfo(o.loot,this.template).name:null;this.message='Chest · '+(loot||'Healing draught')+' · +'+o.gold+' gold'+(heal?' · +'+heal+' HP':'');this.notifyCharacter();this.api.fx('pop');this.addEffect(o,'+'+o.gold+' GOLD','#f3c776');return true;
@@ -669,6 +671,8 @@ export class DungeonDepths {
   if(won){this.score+=1500;this.api.finish(this.score,{won:true,title:'Chapter I complete',description:this.template.name+' · '+this.chapter.ending+' Score: '+this.score+' · Level '+this.level+' · Gold '+this.gold})}
   else this.api.finish(this.score,{title:'The depths claimed you',description:this.template.name+' · Your expedition ended in '+this.floor.name+'. Level '+this.level+' · Gold '+this.gold+' · Score '+this.score});
  }
+ // Studio events activate on entry (and may require an objective item).
+ updateStudio(){if(this.over)return;this.studio?.update(this.p,this,{message:text=>{this.message=text},openDoor:d=>{if(!d.open&&!d.opening){d.swing=1;d.opening=true;this.api.levelFx?.('door',d)}}})}
  // ===== GAMEPLAY TICK =====
  // Update timing, input, stealth, interactions, exploration or combat as appropriate.
  update(dt){
@@ -679,7 +683,7 @@ export class DungeonDepths {
   const pressed=Object.fromEntries(Object.keys(held).map(k=>[k,held[k]&&!this.actionHeld[k]]));this.actionHeld=held;
   for(const e of this.enemies){e.hurt=Math.max(0,e.hurt-dt);e.lunge=Math.max(0,e.lunge-dt);e.moving=false}
   if(this.encounter){
-   this.updateOutsideCombatants(dt);this.updateEncounter(dt,pressed);this.api.hud('HP '+Math.max(0,this.hp)+'/'+this.maxHp,'LV '+this.level+' · GOLD '+this.gold,'SCORE '+this.score);return;
+   this.updateOutsideCombatants(dt);this.updateEncounter(dt,pressed);this.updateStudio();this.api.hud('HP '+Math.max(0,this.hp)+'/'+this.maxHp,'LV '+this.level+' · GOLD '+this.gold,'SCORE '+this.score);return;
   }
   if(pressed.potion)this.usePotion();
   const turn=+this.down('ArrowRight')-+this.down('ArrowLeft');this.look(turn*2.2*dt);
@@ -712,7 +716,7 @@ export class DungeonDepths {
    if(i.type==='relic'){this.relic=true;this.score+=400;this.message='Ember Seal recovered'}
    i.taken=true;this.api.fx('pop');
   }
-  this.items=this.items.filter(i=>!i.taken);
+  this.items=this.items.filter(i=>!i.taken);this.updateStudio();
   if(distance(this.exit,this.p)<.55){
    if(this.unlocked()){
     if(this.floorIndex===this.chapter.floors.length-1){this.finish(true);return}
