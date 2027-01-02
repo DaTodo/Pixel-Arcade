@@ -1,6 +1,6 @@
 import {connectCloud} from './cloud.js';
 const $=id=>document.getElementById(id);
-const games={star:'Star Assault',survive:'Last Survivor',dungeon:'Dungeon Legends',sky:'Sky Courier',coop:'Fox in the Chicken Pen'};
+const games={star:'Star Assault',survive:'Last Survivor',dungeon:'Dungeon Legends',sky:'Sky Courier',coop:'Fox in the Chicken Pen',marsh:'Marsh Hunter'};
 const fmt=x=>Number(x||0).toLocaleString();
 const date=x=>x?new Date(x).toLocaleDateString():'—';
 const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text!=null)el.textContent=String(text);if(cls)el.className=cls;return el};
@@ -66,7 +66,7 @@ async function runs(){
  $('runPage').textContent='Page '+(page+1);$('runPrev').disabled=page===0;$('runNext').disabled=rows.length<=50;$('runStatus').textContent='';
  }catch(e){if(access&&request===runRequest)$('runStatus').textContent=e.message}
 }
-function openModeration(r){if(!access||moderating)return;selected=r;$('moderateTitle').textContent=r.status==='disqualified'?'Restore score':'Disqualify score';$('moderateDetails').textContent=r.username+' · '+games[r.game_id]+' · '+fmt(r.score)+' points';$('moderateReason').value='';$('moderateStatus').textContent='';$('moderateDialog').showModal()}
+function openModeration(r){if(!access||moderating)return;selected=r;$('moderateTitle').textContent=r.status==='disqualified'?'Restore score':'Disqualify score';$('moderateDetails').textContent=r.username+' · '+games[r.game_id]+' · '+fmt(r.score)+(r.game_id==='marsh'?' ducks':' points');$('moderateReason').value='';$('moderateStatus').textContent='';$('moderateDialog').showModal()}
 $('cancelModerate').onclick=()=>{if(!moderating)$('moderateDialog').close()};
 $('moderateDialog').addEventListener('cancel',e=>{if(moderating)e.preventDefault()});
 $('moderateForm').onsubmit=async e=>{e.preventDefault();if(!access||!selected||moderating)return;const r=selected,gen=epoch;moderating=true;$('confirmModerate').disabled=$('cancelModerate').disabled=true;
@@ -82,3 +82,4 @@ async function authorize(session){
  catch(e){if(gen===epoch)lock('Unable to verify administrator access. '+e.message)}
 }
 try{client=await connectCloud();if(!client)throw Error('Online accounts unavailable');client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||session?.user?.id!==owner){lock('Checking administrator access…');setTimeout(()=>authorize(session),0)}});const {data,error}=await client.auth.getSession();if(error)throw error;await authorize(data.session)}catch(e){lock(e.message)}
+

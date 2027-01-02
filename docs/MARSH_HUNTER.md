@@ -1,6 +1,6 @@
 # Marsh Hunter — endless flock rounds
 
-A local-score arcade hunting game using layered 2D Canvas graphics.
+A ranked arcade hunting game using layered 2D Canvas graphics.
 
 ## Gameplay and controls
 
@@ -44,7 +44,11 @@ the next flock. `roundSpeed()` calculates a smoothly increasing difficulty.
 
 Edit `flockSize`, `flightSpeed`, `speedGrowth`, `maxSpeedMultiplier`,
 `aimSpeed`, `scatterAngles`, `zigzagAngle`, `zigzagPeriod`, `returnDelay`, or `returnSpeedMultiplier` in settings on the demo branch. Start
-the local server and refresh to test. No database changes are needed.
+the local server and refresh to test. The ranked server validates duck count against elapsed run time. If you change shot cooldown, flock size or round pause, update server validation before publishing.
+
+## Ranked scores
+
+Signed-in players receive a server-issued run ticket; the completed hunt submits only its duck count. The leaderboard supports all-time, week and month views. The server rejects impossible scores and stale or reused tickets. Guest and pre-ranking scores remain device-only. The existing XP policy applies, as with other ranked games. This is time-based plausibility protection, not full server-authoritative gameplay.
 
 ## Tests
 

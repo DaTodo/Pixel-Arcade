@@ -66,7 +66,7 @@ const achievements=[
  ['ten_runs','Regular Player','Finish 10 XP-eligible scoring runs.','◆'],
  ['twenty_five_runs','Arcade Veteran','Finish 25 XP-eligible scoring runs.','✦'],
  ['explorer','Explorer','Score in 3 different games.','◇'],
- ['all_games','Full Arcade','Score in all 5 ranked arcade games.','▦'],
+ ['all_games','Full Arcade','Score in 5 different ranked arcade games.','▦'],
  ['level_ten','Level Ten','Reach player level 10.','▲']
 ];
 let avatarSaving=false;
