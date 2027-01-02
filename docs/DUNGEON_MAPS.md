@@ -83,6 +83,6 @@ then merge to main for production. The game fetches the current JSON on
 launch, so even an edit via GitHub alone is picked up on the next deployment.
 If it cannot read or validate the JSON, the game logs a warning and uses its
 last generated backup. Validation catches malformed maps and invalid
-coordinates, not every possible unreachable path: playtest your designs.
+coordinates and unreachable exits or required objectives. Playtest your designs.
 
 After the Bell also uses this common map format. See [shared level editing](LEVEL_EDITING.md).

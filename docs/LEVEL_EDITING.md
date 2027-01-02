@@ -8,6 +8,26 @@ grid parser, coordinate conversion, validation and live loader.
 | Dungeon Depths | [campaign.json](../dist/dungeon-data/campaign.json) | [enemies.json](../dist/dungeon-data/enemies.json) |
 | After the Bell | [campaign.json](../dist/after-bell-data/campaign.json) | [enemies.json](../dist/after-bell-data/enemies.json) |
 
+## Visual editor
+
+Open `/editor/` on the site or the local demo and choose a game. Nothing you
+draw leaves your browser until you save it.
+
+- Paint tiles, or turn on **Fill a box** and drag. Place doors, enemies, pickups
+  and props from the left panel; edit what you select on the right.
+- **Play this level** opens the real game with your unsaved draft. Playtests do
+  not count towards your device best.
+- **Save** in Chrome or Edge asks for your Pixel-Arcade folder, then writes the
+  JSON files and the generated backup module. Other browsers download the same
+  files for you to put in place. Commit and push to publish.
+- "Fix" problems block Play and Save. "Check" problems are only warnings.
+- After the Bell plays one floor with one hall monitor, so placing the monitor,
+  breaker or a pickup again moves the existing one.
+
+Code: `dist/editor/`. `grid-mode.js` holds shared behaviour; `dungeon-mode.js`
+and `bell-mode.js` hold each game's tiles, objects, fields and checks.
+Test: `node tests/level-editor.mjs`.
+
 ## Common format
 
 Both campaign files contain chapters, each with a floors array. Every floor
@@ -88,5 +108,5 @@ Regenerate and commit the backup modules with your JSON changes, then test
 on demo before merging to main. Both games fetch the latest JSON on game
 start; if a file is missing or invalid, the console logs the error and the
 game uses its validated backup. Do not edit the generated chapter modules
-by hand. Validation cannot guarantee every objective is reachable, so
-playtest each design.
+by hand. Validation rejects a level whose exit or required objectives are cut
+off by walls, but playtest each design: it does not judge difficulty.
