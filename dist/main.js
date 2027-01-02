@@ -5,7 +5,10 @@ import {BellAudio} from './after-bell-audio.js';
 import {loadThree,BellRenderer} from './after-bell-renderer.js';
 import {DungeonRenderer} from './dungeon-renderer.js';
 import {loadDungeonData} from './dungeon-data.js';
+import {compileDungeonData} from './dungeon-schema.js';
+import {isPlaytest,playtestDraft} from './playtest.js';
 import {loadBellData} from './after-bell-data.js';
+import {compileBellData} from './after-bell-schema.js';
 import {W,H,games,drawArt} from './games.js';
 import {characterClasses,getClass,describeCharacter,attributes,attributeNames} from './dungeon-characters.js';
 import {GameInput,joystickAt,landscapeAction} from './game-input.js';
@@ -36,7 +39,7 @@ function save(){try{localStorage.setItem('pixel-arcade-scores',JSON.stringify(re
 // Marsh Hunter now counts ducks, so keep legacy point totals separate.
 function scoreKey(id){return id==='marsh'?'marsh-ducks-v1':id}
 function best(id){return Math.max(0,Number(records[scoreKey(id)])||0)}
-function record(score){if(active&&score>best(active.id)){records[scoreKey(active.id)]=score;save()}if(active)$('best').textContent='BEST '+best(active.id)}
+function record(score){if(!isPlaytest()&&active&&score>best(active.id)){records[scoreKey(active.id)]=score;save()}if(active)$('best').textContent='BEST '+best(active.id)}
 // Short legacy arcade sound effects, used by the original Canvas games.
 function tone(kind){if(!sound||!audio||audio.state!=='running')return;try{const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;o.type='square';o.frequency.setValueAtTime(kind==='shoot'?340:kind==='hit'?100:620,t);o.frequency.exponentialRampToValueAtTime(kind==='pop'?250:kind==='hit'?55:200,t+.07);g.gain.setValueAtTime(.025,t);g.gain.exponentialRampToValueAtTime(.001,t+.08);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.085)}catch{}}
 // Dungeon Depths uses a looped ambience track; BellAudio separately handles 3D horror.
@@ -327,6 +330,11 @@ function playRun(run,notice=''){
  cloudRun=run;localRunNotice=notice;input.clear();upgradePending=false;model=active.id==='depths'?new active.Game(api(),Math.random,{classId:selectedClass}):new active.Game(api());
  mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncDepthControls();syncLandscape();
 }
+// A playtest opened from the level editor uses the unsaved draft instead of the published campaign.
+async function loadLevel(id,compile,load){
+ const draft=playtestDraft(id);if(!draft)return load();
+ try{return {...compile(draft.campaign,draft.enemies),startFloor:draft.floor||0,source:'draft'}}catch(error){console.warn('Editor draft rejected',error);return load()}
+}
 // ===== START GAME =====
 // Resume audio from a user gesture and invalidate previous runs before loading a new one.
 async function start(confirmed=false){
@@ -339,19 +347,19 @@ async function start(confirmed=false){
  if(game.id==='bell'){
   bellAudio.stop();if(sound)bellAudio.prime(audio);
   mode='starting';overlay('3D HORROR','Loading school…','Initializing the 3D renderer.',null);
-  try{const [T,data]=await Promise.all([loadThree(),loadBellData()]);if(runEpoch!==epoch||active!==game||mode!=='starting')return;if(data.source==='fallback')console.warn('After the Bell: using validated backup map',data.error);model=new game.Game(api(),Math.random,{data});model.quality=bellQuality;model.mount(new BellRenderer(T,$('screen'),model));localRunNotice='Local adventure · no ranked score'+(data.source==='fallback'?' · Backup map':'');mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncLandscape()}
+  try{const [T,data]=await Promise.all([loadThree(),loadLevel('bell',compileBellData,loadBellData)]);if(runEpoch!==epoch||active!==game||mode!=='starting')return;if(data.source==='fallback')console.warn('After the Bell: using validated backup map',data.error);model=new game.Game(api(),Math.random,{data});model.quality=bellQuality;model.mount(new BellRenderer(T,$('screen'),model));localRunNotice='Local adventure · no ranked score'+(data.source==='fallback'?' · Backup map':data.source==='draft'?' · Editor playtest':'');mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncLandscape()}
   catch(e){if(runEpoch!==epoch||active!==game)return;model?.dispose?.();model=null;$('bellScene')?.remove();canvas.width=W;canvas.height=H;drawArt(ctx,'bell',W,H);mode='ready';overlay('3D UNAVAILABLE','Unable to start 3D','Check that WebGL and the network are available. Other arcade games still work.','Try again',start);console.warn('After the Bell:',e)}
   return;
  }
  // The dungeon uses the same simulation in WebGL and raycast mode.
  if(game.id==='depths'){
   mode='starting';overlay('DUNGEON DEPTHS','Entering the dungeon…','Loading the real-time 3D environment.',null);
-  const [T,data]=await Promise.all([loadThree().catch(error=>{console.warn('Dungeon Depths: Three.js unavailable',error);return null}),loadDungeonData()]);
+  const [T,data]=await Promise.all([loadThree().catch(error=>{console.warn('Dungeon Depths: Three.js unavailable',error);return null}),loadLevel('depths',compileDungeonData,loadDungeonData)]);
   if(data.source==='fallback')console.warn('Dungeon Depths: using validated backup map',data.error);
   if(runEpoch!==epoch||active!==game||mode!=='starting')return;
   model=new game.Game(api(),Math.random,{classId:selectedClass,data});model.quality=bellQuality;
   if(T){try{model.mount(new DungeonRenderer(T,$('screen'),model))}catch(error){console.warn('Dungeon Depths: WebGL unavailable',error)}}
-  localRunNotice=(model.renderer?'Local adventure · 3D':'Local adventure · compatibility mode')+(data.source==='fallback'?' · Backup map':'');mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncDepthControls();syncLandscape();return;
+  localRunNotice=(model.renderer?'Local adventure · 3D':'Local adventure · compatibility mode')+(data.source==='fallback'?' · Backup map':data.source==='draft'?' · Editor playtest':'');mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncDepthControls();syncLandscape();return;
  }
  // Local adventures never start a ranked server run.
  if(game.ranked===false){playRun(null,'Local adventure · no ranked score');return}

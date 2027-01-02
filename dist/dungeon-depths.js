@@ -167,20 +167,27 @@ export function renderWorld(g,map,player,entities,theme='slate',w=W,h=VH,profile
 }
 // ===== EXPLORATION MAP =====
 // Draw explored cells and visible objects; unexplored rooms stay hidden.
+// Large floors show a window that follows the player, so the map never grows over the view.
+export const MINIMAP_COLS=15,MINIMAP_ROWS=13;
+export function miniMapWindow(map,p){
+ const cols=Math.min(MINIMAP_COLS,map[0].length),rows=Math.min(MINIMAP_ROWS,map.length);
+ return {cols,rows,x:clamp(Math.floor(p.x)-(cols>>1),0,map[0].length-cols),y:clamp(Math.floor(p.y)-(rows>>1),0,map.length-rows)};
+}
 function miniMap(g,game){
- const tile=7,map=game.map,x=W-map[0].length*tile-12,y=24;
- rect(g,x-6,y-18,map[0].length*tile+12,map.length*tile+24,'#10121bea');
- label(g,'MAP',x,y-5,'#c3bec0',11);
- for(let yy=0;yy<map.length;yy++)for(let xx=0;xx<map[yy].length;xx++){
+ const tile=7,map=game.map,view=miniMapWindow(map,game.p),left=W-view.cols*tile-12,top=24,x=left-view.x*tile,y=top-view.y*tile;
+ const shown=o=>o.x>=view.x&&o.y>=view.y&&o.x<view.x+view.cols&&o.y<view.y+view.rows;
+ rect(g,left-6,top-18,view.cols*tile+12,view.rows*tile+24,'#10121bea');
+ label(g,'MAP',left,top-5,'#c3bec0',11);
+ for(let yy=view.y;yy<view.y+view.rows;yy++)for(let xx=view.x;xx<view.x+view.cols;xx++){
   const k=cellKey(xx,yy);if(!game.explored.has(k))continue;
   const live=game.visible.has(k);
   rect(g,x+xx*tile,y+yy*tile,tile-1,tile-1,map[yy][xx]===2?'#a97844':map[yy][xx]===3?'#777b87':map[yy][xx]===4?'#9a6a37':map[yy][xx]===8?'#826c5c':map[yy][xx]===9?'#406979':map[yy][xx]===10?'#ac9c88':tileHeight(map[yy][xx])?(live?'#b6a27b':'#6e604d'):map[yy][xx]?(live?'#8c7862':'#51493f'):(live?'#514439':'#302e32'));
  }
- for(const door of game.doors)if(game.visible.has(cellKey(door.x,door.y))){
+ for(const door of game.doors)if(shown(door)&&game.visible.has(cellKey(door.x,door.y))){
   const seg=doorSegments(door).find(s=>s.kind==='panel');g.strokeStyle='#d9a561';g.lineWidth=1.5;g.beginPath();g.moveTo(x+seg.a.x*tile,y+seg.a.y*tile);g.lineTo(x+seg.b.x*tile,y+seg.b.y*tile);g.stroke();
  }
- for(const i of game.items)if((i.type==='sigil'||i.type==='relic')&&game.seenMarkers.has(i.type))rect(g,x+i.x*tile-2,y+i.y*tile-2,4,4,'#fbc368');
- if(game.seenMarkers.has('exit'))rect(g,x+game.exit.x*tile-2,y+game.exit.y*tile-2,4,4,game.unlocked()?'#9cffa8':'#b87f5a');
+ for(const i of game.items)if(shown(i)&&(i.type==='sigil'||i.type==='relic')&&game.seenMarkers.has(i.type))rect(g,x+i.x*tile-2,y+i.y*tile-2,4,4,'#fbc368');
+ if(shown(game.exit)&&game.seenMarkers.has('exit'))rect(g,x+game.exit.x*tile-2,y+game.exit.y*tile-2,4,4,game.unlocked()?'#9cffa8':'#b87f5a');
  rect(g,x+game.p.x*tile-2,y+game.p.y*tile-2,4,4,'#fcf4ce');
  rect(g,x+game.p.x*tile+Math.cos(game.p.angle)*4-1,y+game.p.y*tile+Math.sin(game.p.angle)*4-1,3,3,'#d2ff55');
 }
@@ -298,7 +305,7 @@ export class DungeonDepths {
  constructor(api,rng=Math.random,options={}){
   this.api=api;this.keys=api.keys;this.rng=rng;this.template=getClass(options?.classId);this.stats={...this.template.stats};this.inventory=new Inventory(this.template);this.derived=withEquipment(deriveCharacter(this.template,this.stats,1),this.inventory);this.light=lightProfiles[typeof options==='string'?options:this.template.light]||lightProfiles.torch;this.enemyStats=options?.data?.enemyStats||enemyStats;this.chapter=(options?.data?.chapters||chapters)[0];this.floorIndex=0;this.score=0;
   this.level=1;this.xp=0;this.gold=0;this.maxHp=this.derived.startingHP;this.hp=this.maxHp;this.skillUses=this.template.skill.uses;this.t=0;this.swing=0;this.cool=0;this.hitFlash=0;this.over=false;this.guard=false;this.encounter=null;this.actionHeld={};this.combatEffects=[];
-  this.enterFloor(0);this.message=this.floor.goal+'. Explore by '+(this.light===lightProfiles.orb?'orb light.':'torchlight.');
+  this.enterFloor(options?.data?.startFloor||0);this.message=this.floor.goal+'. Explore by '+(this.light===lightProfiles.orb?'orb light.':'torchlight.');
  }
  // Load chapter map, enemies, lighting, doors, treasure and floor objectives from campaign data.
  enterFloor(index){

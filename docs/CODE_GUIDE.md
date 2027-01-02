@@ -25,6 +25,7 @@ Ctrl+Shift+F across the repository).
 | `dist/dungeon-lighting.js` | Dungeon carried light, falloff and flicker |
 | `dist/dungeon-stealth.js` | Dungeon vision, cover, suspicion and sound |
 | `dist/raycast.js` | Dungeon geometry, visibility, movement, pathfinding and camera projection |
+| `dist/editor/` | Visual level editor for both 3D games (served at /editor/) |
 | `dist/game-input.js` | Keyboard/touch held-state, joystick mapping and orientation decisions |
 | `dist/main.js` | Site controller: navigation, lifecycle, HUD, audio, input, account forms and cloud submission |
 | `dist/style.css` | Site and cabinet appearance, mobile/fullscreen rules |
