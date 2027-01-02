@@ -45,7 +45,7 @@ export function zoneSettings(zones,map,assets){
  });
 }
 export function compileAppearance(f,map,assets,game){
- const result=compileStudio(f,map,assets);const materials=v=>{assert(object(v),'materials must be an object');for(const [k,id] of Object.entries(v))assert(SURFACES.includes(k)&&materialId(id,assets),'unknown surface/material '+k+': '+id);return {...v}};
+ const result=compileStudio(f,map,assets,game);const materials=v=>{assert(object(v),'materials must be an object');for(const [k,id] of Object.entries(v))assert(SURFACES.includes(k)&&materialId(id,assets),'unknown surface/material '+k+': '+id);return {...v}};
  const audio=v=>compileAudio(v,assets,game);
  if(f.appearance)result.appearance=materials(f.appearance);
  if(f.audio)result.audio=audio(f.audio);

@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {blankFloor,compileProject,previewProject,place,paint,moveDoor,duplicateObject,remove,placements} from '../dist/level-editor/editor-core.js';
+import {StudioRuntime,studioBlocked,studioPathBlocked} from '../dist/studio-runtime.js';
+import {DungeonDepths} from '../dist/dungeon-depths.js';
+import {AfterBell,move,route} from '../dist/after-bell.js';
+import {moveBody,nextStep} from '../dist/raycast.js';
+const read=p=>JSON.parse(fs.readFileSync(new URL('../dist/'+p,import.meta.url)));
+const api={keys:new Set(),fx(){},hud(){},finish(){}};
+for(const [game,folder,Model] of [['depths','dungeon-data',DungeonDepths],['bell','after-bell-data',AfterBell]]){
+ const project={game,campaign:read(folder+'/campaign.json'),enemies:read(folder+'/enemies.json')};
+ const floor=blankFloor(game,9,9);
+ project.campaign.chapters=[{id:'test',title:'Test',opening:'Test world',ending:'Done',floors:[floor]}];
+ floor.spawn.cell=[2,2];floor.exit=[6,6];
+ const d=place(floor,game,'decorations',[3,2],'outdoor:boulder');floor.decorations[0].name='Stone obstacle';floor.decorations[0].solid=true;
+ const e=place(floor,game,'triggers',[2,3],'');let t=floor.triggers[0];
+ t.name='Entrance switch';t.action='open-door';t.target=[5,4];t.lockOnStart=true;t.message='Door unlocked';t.condition=game==='bell'?'key':'sigil';
+ paint(floor,game,[5,4],'D');
+ let data=compileProject(previewProject(project,0,0));let compiled=data.chapters[0].floors[0];
+ assert.equal(compiled.decorations[0].solid,true);assert.equal(compiled.triggers[0].lockOnStart,true);
+ assert.equal(placements(floor).find(p=>p.group==='triggers').name,'Entrance switch');
+ const copy=duplicateObject(floor,d,[4,3]);assert.equal(floor.decorations[1].solid,true);assert.equal(floor.decorations[1].name,'Stone obstacle copy');remove(floor,copy);
+ assert.throws(()=>remove(floor,{group:'doors',index:0}),/trigger/);
+ assert.equal(paint(floor,game,[5,4],'.'),false);
+ moveDoor(floor,0,[5,5]);assert.deepEqual(t.target,[5,5]);moveDoor(floor,0,[5,4]);
+ t.target=[1,1];assert.throws(()=>compileProject(project),/existing target door/);t.target=[5,4];
+ floor.decorations[0].cell=floor.spawn.cell;assert.throws(()=>compileProject(project),/conflicts/);floor.decorations[0].cell=[3,2];
+ t.condition='wrong';assert.throws(()=>compileProject(project),/condition/);t.condition=game==='bell'?'key':'sigil';
+ t.cell=[3,2];assert.throws(()=>compileProject(project),/clear floor/);t.cell=[2,3];
+ data=compileProject(project);compiled=data.chapters[0].floors[0];
+ const g=new Model(api,()=>0,{data});const door=g.doors[0];
+ assert.equal(door.studioLocked,true);
+ assert(studioBlocked(g.map,3.5,2.5));assert(studioPathBlocked(g.map,{x:2.5,y:2.5},{x:4.5,y:2.5}));
+ const body={x:2.5,y:2.5};
+ for(let i=0;i<50;i++)game==='bell'?move(g.map,body,.025,0,.2,g.doors,g.fixtures):moveBody(g.map,body,.025,0,.19,g.doors);
+ assert(body.x<3,'solid stops actual body movement');
+ const from={x:2.5,y:2.5},to={x:4.5,y:2.5};
+ const step=game==='bell'?route(g.map,from,to)[0]:nextStep(g.map,from,to);
+ assert(step&&!studioBlocked(g.map,step.x,step.y));
+ // Verify the actual game update unlocks and animates only after condition is met.
+ if(game==='bell'){g.enemyStep=()=>{};g.swing(door,1);assert.equal(door.target,0)}
+ else g.enemies=[];
+ g.p.x=2.5;g.p.y=3.5;g.update(.016);
+ assert(door.studioLocked);
+ g[t.condition]=true;g.update(.016);
+ assert.equal(door.studioLocked,false);assert.equal(g.message,'Door unlocked');
+ assert(game==='bell'?door.target===1:door.opening);
+ assert(!g.map.studioLockedDoors.has('5,4'));
+ for(let i=0;i<30;i++)g.update(.05);
+ assert(game==='bell'?door.open===1:door.open===true);
+ const restarted=new Model(api,()=>0,{data});assert.equal(restarted.doors[0].studioLocked,true,'reset per run');
+ assert.equal(compiled.triggers[0].lockOnStart,true);
+}
+const map=[[0,0,0]],door={x:2.5,y:.5},runtime=new StudioRuntime({triggers:[{cell:[0,0],action:'message',message:'repeat',once:false},{cell:[1,0],action:'message',message:'once',once:true}]},map,[door]),messages=[];
+const enter=x=>runtime.update({x:x+.5,y:.5},{},{message:s=>messages.push(s),openDoor(){}});
+enter(0);enter(0);enter(1);enter(0);enter(1);assert.deepEqual(messages,['repeat','once','repeat']);
+console.log('Studio logic: shared validation, duplicate/edit, collision, routing, locked door activation, conditional events, repeat/once and run reset passed.');
