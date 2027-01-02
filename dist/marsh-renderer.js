@@ -199,10 +199,10 @@ export function drawHuntingHUD(g,game){
     g.restore();
     // Compact overlay; the surrounding arcade HUD also displays these values.
     g.fillStyle='#0d211bd9';g.fillRect(8,8,135,43);g.fillRect(W-146,8,138,43);
-    g.font='bold 12px system-ui';g.fillStyle='#e7f0d6';g.textAlign='left';g.fillText('ROUND '+game.round+'/'+MARSH.roundTargets.length,16,23);
-    g.fillText(game.hits+'/'+game.target+' DUCKS',16,40);g.textAlign='right';g.fillText(Math.ceil(game.time)+'s  ·  '+game.score+' PTS',W-16,23);
+    g.font='bold 12px system-ui';g.fillStyle='#e7f0d6';g.textAlign='left';g.fillText('ROUND '+game.round,16,23);
+    g.fillText(game.hits+' HIT · '+(game.target-game.hits-game.escaped)+' LEFT',16,40);g.textAlign='right';g.fillText(game.score+' PTS',W-16,23);
     g.fillText(game.reload?'RELOADING…':game.ammo+'/'+MARSH.magazine+' AMMO',W-16,40);
     if(game.reload){g.fillStyle='#c0da7b';g.fillRect(W-138,46,122*(1-game.reload/MARSH.reloadSeconds),3)}
-    if(game.noticeTime>0){g.fillStyle='#12271ebd';g.fillRect(138,H-37,364,29);g.textAlign='center';g.font='bold 12px system-ui';g.fillStyle='#f3efd8';g.fillText(game.notice,W/2,H-18)}
+    if(game.phase==='waiting'||game.noticeTime>0){g.fillStyle='#12271ebd';g.fillRect(138,H-37,364,29);g.textAlign='center';g.font='bold 12px system-ui';g.fillStyle='#f3efd8';g.fillText(game.phase==='waiting'?(game.needsRelease?'Release the joystick / keys to crouch':'FLOCK READY · Rise when you are ready'):game.notice,W/2,H-18)}
     g.textAlign='left';
 }

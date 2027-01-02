@@ -3,12 +3,13 @@
 // values here (not in the input or rendering code).
 export const MARSH = Object.freeze({
     width:640,height:384,horizon:150,
-    flyingDucks:5,swimmingDucks:4,
-    flightSpeed:[42,79],swimSpeed:[8,16],
+    flockSize:5,
+    flightSpeed:[49,72],swimSpeed:[6,11],
     flightHeight:[40,126],swimHeight:[190,276],
     riseRate:5.8,aimSpeed:220,aimMargin:18,
     windSpeed:1.4,waterSpeed:.8,maxRenderWidth:1600,
-    roundSeconds:45,roundTargets:[5,7,9,11,13],
+    roundPause:2.2,perfectBonus:250,escapeMargin:35,
+    speedGrowth:.095,maxSpeedMultiplier:3.2,
     magazine:5,reloadSeconds:1.65,shotCooldown:.30,
     flightPoints:150,swimPoints:100
 });
