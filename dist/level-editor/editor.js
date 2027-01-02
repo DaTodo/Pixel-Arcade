@@ -4,7 +4,7 @@ import {snappedPosition} from '../studio-collision.js';
 import {decorationBox,collisionMode,collisionWarnings,boxCorners,objectPosition} from '../studio-collision.js';
 import {tiles} from '../level-schema.js';
 import {eventActions,floorEvents} from '../studio-runtime.js';
-import {listProjects,getProject,saveProject,deleteProject,newProject as makeProject,createGameProject,newGameFloor,checkProject,playableProject,listPrefabs,savePrefab,deletePrefab as removePrefab} from '../studio-projects.js';
+import {listProjects,getProject,saveProject,deleteProject,newProject as makeProject,createIndependentProject,newGameFloor,checkProject,rememberStudioDestination,readStudioDestination,chooseStudioDestination,studioDestinationURL,playableProject,listPrefabs,savePrefab,deletePrefab as removePrefab} from '../studio-projects.js';
 import {TRIGGER_CONDITIONS} from '../studio-data.js';
 import {StudioViewport} from './studio-viewport.js';
 import {AssetPreview} from './asset-preview.js';
@@ -63,20 +63,36 @@ function save(){if(!project||project.game!==game)return;
  if(projectId){const id=projectId,record={id,project:clone(project),chapter,floorIndex,updated:Date.now()};$('saveStatus').textContent='Saving project…';projectQueue=projectQueue.catch(()=>{}).then(()=>saveProject(record)).then(()=>{if(projectId===id)$('saveStatus').textContent='Project saved locally'}).catch(()=>{if(projectId===id)$('saveStatus').textContent='Project save failed — export your work'});return}
  try{localStorage.setItem(storageKey(game),JSON.stringify({project,chapter,floorIndex}));$('saveStatus').textContent='Draft saved locally'}catch{$('saveStatus').textContent='Local save unavailable — export your work'}
 }
-async function refreshProjects(){try{await projectQueue;const records=await listProjects();options($('projectList'),[{value:'',label:'Official game draft'},...records.sort((a,b)=>b.updated-a.updated).map(r=>({value:r.id,label:r.project.title||'Untitled game'}))],projectId||$('projectList').value);$('projectStatus').textContent=records.length+' saved projects · stored in this browser'}catch(e){$('projectStatus').textContent='Project library unavailable: '+e.message}}
-function projectHeader(){$('gameSettingsButton').hidden=!projectId||project.game!=='depths';$('activeProjectName').textContent=projectId?project.title||'Untitled game':GAME[game].name+' · official draft';$('renameProject').disabled=!projectId;$('reset').disabled=!!projectId;$('game').disabled=!!projectId}
-function activateNamed(record){project=normalizeProject(clone(record.project));projectId=record.id;game=project.game;const url=new URL(location.href);url.searchParams.set('project',projectId);url.searchParams.set('game',game);history.replaceState(null,'',url);$('game').value=game;chapter=Math.min(record.chapter||0,project.campaign.chapters.length-1);floorIndex=Math.min(record.floorIndex||0,project.campaign.chapters[chapter].floors.length-1);undo=[];redo=[];selection=null;multi=[];stamp=null;selectedCell=null;tool='select';studio.signature='';studio.identity=null;assetPreview.close();previewSound.stop();loading=false;document.querySelector('.workspace').inert=false;document.querySelector('.lower').inert=false;$('playtest').disabled=false;refresh();save();refreshProjects()}
-async function openNamed(id){if(loading)return;save();await projectQueue;const record=await getProject(id);if(!record)throw Error('Saved project not found.');activateNamed(record)}
-async function newNamed(blank,name,preset){
- if(!project||loading)return;
- name=name||prompt('Name your new game',(project.title||GAME[game].name)+' remix');if(!name?.trim())return;
- save();try{let source=project;
-  if(blank){const get=async key=>{const r=await fetch('../'+GAME.depths.folder+'/'+key+'.json',{cache:'no-cache'});if(!r.ok)throw Error('Template unavailable');return r.json()};const [campaign,enemies]=await Promise.all([get('campaign'),get('enemies')]);source=normalizeProject({game:'depths',campaign,enemies})}
-  const p=blank?createGameProject(source,name,preset):makeProject(source,name,false);checkProject(p);activateNamed({id:crypto.randomUUID(),project:p,chapter:0,floorIndex:0});
-  if(blank){$('newGameDialog').close();$('gameSettingsButton').click()}
- }catch(e){message(e.message,true);$('newGameDialog').close()}
+async function refreshProjects(){try{await projectQueue;const records=await listProjects();options($('projectList'),[{value:'',label:'Select a saved game'},...records.sort((a,b)=>b.updated-a.updated).map(r=>({value:r.id,label:r.project.title||'Untitled game'}))],projectId||'');$('projectStatus').textContent=records.length+' independent game'+(records.length===1?'':'s')+' · stored in this browser'}catch(e){$('projectStatus').textContent='Project library unavailable: '+e.message}}
+function projectHeader(){
+ const named=!!projectId,title=named?(project.title||'Untitled game'):GAME[game].name;
+ $('gameSettingsButton').hidden=!named||project.game!=='depths';$('activeProjectName').textContent=title+(named?' · independent game':' · official draft');
+ $('activeProjectName').classList.toggle('independent-project',named);$('renameProject').disabled=!named;$('reset').disabled=named;
+ options($('game'),named?[{value:game,label:title}]:Object.entries(GAME).map(([value,g])=>({value,label:g.name})),game);$('game').disabled=named;
+ $('gameSelectorLabel').textContent=named?'Active independent game':'Official game';$('workspaceContext').textContent=named?'Editing only '+title+'. Chapters and levels below belong to this game.':'Editing an official game draft. To build a separate game, choose Create new game.';
 }
-$('newProject').onclick=()=>{$('newGameTitle').value='';$('newGameDialog').showModal()};$('cancelNewGame').onclick=()=>$('newGameDialog').close();
+function remember(destination){rememberStudioDestination(localStorage,destination);history.replaceState(null,'',studioDestinationURL(location.href,destination))}
+function activateNamed(record){
+ const next=normalizeProject(clone(record.project));if(!GAME[next.game]||!next.campaign.chapters.length||next.campaign.chapters.some(c=>!c.floors.length))throw Error('Invalid project structure. Import a backup.');
+ project=next;projectId=record.id;game=project.game;chapter=Math.min(Math.max(0,record.chapter||0),project.campaign.chapters.length-1);floorIndex=Math.min(Math.max(0,record.floorIndex||0),project.campaign.chapters[chapter].floors.length-1);
+ undo=[];redo=[];selection=null;multi=[];stamp=null;selectedCell=null;tool='select';publishedSnapshot=null;studio.signature='';studio.identity=null;assetPreview.close();previewSound.stop();
+ remember({type:'named',id:projectId});loading=false;document.querySelector('.workspace').inert=false;document.querySelector('.lower').inert=false;document.querySelector('.topbar').inert=false;$('playtest').disabled=false;
+ refresh();save();refreshProjects()
+}
+async function openNamed(id){if(loading)return;save();loading=true;try{await projectQueue;const record=await getProject(id);if(!record)throw Error('Saved game not found on this browser. Open another saved game or import a backup.');activateNamed(record)}finally{loading=false}}
+async function newNamed(blank,name,preset){
+ if(loading||(!blank&&!project))return;
+ name=blank?name:prompt('Name your independent copy',(project.title||GAME[game].name)+' remix');if(!name?.trim())return;
+ save();loading=true;$('createGameSubmit').disabled=true;$('newGameStatus').textContent='Creating and saving an independent game…';
+ try{await projectQueue;const p=blank?createIndependentProject(name,preset):makeProject(project,name,false);checkProject(p);const record={id:crypto.randomUUID(),project:p,chapter:0,floorIndex:0,updated:Date.now()};
+  // Save a distinct record first. Storage failure must leave the current
+  // workspace and official draft untouched, rather than open an unsaved game.
+  await saveProject(record);activateNamed(record);if(blank)$('newGameDialog').close();message('Created independent game: '+p.title+'. Use Game settings to customize its rules.');
+ }catch(e){$('newGameStatus').textContent=e.message;message('Could not create game: '+e.message,true)}
+ finally{loading=false;$('createGameSubmit').disabled=false}
+}
+$('newProject').onclick=()=>{if(loading)return;$('newGameTitle').value='';$('newGameStatus').textContent='';$('newGameDialog').showModal()};$('cancelNewGame').onclick=()=>{if(!loading)$('newGameDialog').close()};
+$('newGameDialog').addEventListener('cancel',e=>{if(loading)e.preventDefault()});
 $('newGameForm').onsubmit=e=>{e.preventDefault();newNamed(true,$('newGameTitle').value,$('projectTemplate').value)};
 $('forkProject').onclick=()=>newNamed(false);
 function gameSettingsFields(){
@@ -95,8 +111,8 @@ function gameSettingsFields(){
 }
 $('gameSettingsButton').onclick=()=>{if(!projectId||project.game!=='depths')return;if(!project.gameSettings){if(!confirm('Convert this independent project to configurable gameplay? The official game is not changed.'))return;change(()=>project.gameSettings=presetProfile('rpg'))}gameSettingsFields();$('gameSettingsDialog').showModal()};
 $('closeGameSettings').onclick=()=>$('gameSettingsDialog').close();
-$('openProject').onclick=()=>{const id=$('projectList').value;if(!id){$('officialProject').click();return}openNamed(id).catch(e=>message(e.message,true))};
-$('officialProject').onclick=()=>{if(loading)return;save();projectId=null;load(game)};
+$('openProject').onclick=()=>{const id=$('projectList').value;if(!id){message('Choose a saved game from the list or open an official draft.',true);return}openNamed(id).catch(e=>message(e.message,true))};
+$('officialProject').onclick=()=>{if(loading)return;save();load(game)};
 $('renameProject').onclick=()=>{if(!projectId)return;const name=prompt('Project name',project.title);if(name?.trim()){change(()=>project.title=name.trim().slice(0,80));refreshProjects()}};
 $('removeProject').onclick=async()=>{const id=$('projectList').value;if(!id||!confirm('Delete this saved browser project? Export a backup first.'))return;try{await projectQueue;await deleteProject(id);if(id===projectId){projectId=null;await load(game)}await refreshProjects()}catch(e){message(e.message,true)}};
 const localDemo=['127.0.0.1','localhost'].includes(location.hostname);if(localDemo){$('publishLive').textContent='Release to local demo';$('releaseConsent').parentElement.lastChild.textContent=' I understand this release is only for this local demo session.'}
@@ -109,7 +125,7 @@ async function refreshReleases(){
 }
 $('publishProject').onclick=()=>{if(!project||loading)return;try{publishedSnapshot=checkProject(clone(project));$('publishStatus').textContent=localDemo?'Local demo release only — not published online. Playtest first.':'Validated snapshot ready. Playtest before releasing.';$('testFullGame').hidden=!project.gameSettings;$('releaseTools').hidden=!projectId||(!project.gameSettings&&project.game!=='bell');$('releaseId').value=slug(project.title||'my-game');$('releaseConsent').checked=false;$('publishDialog').showModal();if(!$('releaseTools').hidden)refreshReleases()}catch(e){message(e.message,true)}};
 $('closePublish').onclick=()=>$('publishDialog').close();
-async function openPreview(p){save();await projectQueue;sessionStorage.setItem(playtestKey,JSON.stringify(p));const back=projectId?'&project='+encodeURIComponent(projectId):'';location.assign(p.gameSettings?'/play/?preview=1'+back:gamePath(p.game)+'?playtest=1'+back)}
+async function openPreview(p){save();await projectQueue;sessionStorage.setItem(playtestKey,JSON.stringify(p));const back=projectId?'&project='+encodeURIComponent(projectId):'';location.assign(projectId||p.gameSettings?'/play/?preview=1'+back:gamePath(p.game)+'?playtest=1'+back)}
 $('openShare').onclick=async()=>{try{if(publishedSnapshot)await openPreview(playableProject(publishedSnapshot,chapter,floorIndex))}catch(e){$('publishStatus').textContent=e.message}};
 $('testFullGame').onclick=async()=>{try{if(publishedSnapshot?.gameSettings)await openPreview(publishedSnapshot);else await openPreview(playableProject(publishedSnapshot,chapter,floorIndex))}catch(e){$('publishStatus').textContent=e.message}};
 $('refreshReleases').onclick=refreshReleases;
@@ -134,15 +150,15 @@ function beginEdit(){undo.push(clone(project));if(undo.length>(Object.keys(proje
 function change(fn){if(!project||loading)return;const old=clone(project),oldSelection=selection,oldMulti=multi,oldCell=selectedCell,oldTool=tool;try{fn();undo.push(old);if(undo.length>(Object.keys(project.campaign.assetLibrary||{}).length?15:50))undo.shift();redo=[];refresh();save()}catch(e){project=old;selection=oldSelection;multi=oldMulti;selectedCell=oldCell;tool=oldTool;refresh();message(e.message,true)}}
 function restore(from,to){if(!from.length)return;to.push(clone(project));project=from.pop();chapter=Math.min(chapter,project.campaign.chapters.length-1);floorIndex=Math.min(floorIndex,project.campaign.chapters[chapter].floors.length-1);selection=null;multi=[];stamp=null;selectedCell=null;refresh();save()}
 async function load(gameId,force=false){
- projectId=null;const url=new URL(location.href);url.searchParams.delete('project');url.searchParams.set('game',gameId);history.replaceState(null,'',url);
+ projectId=null;publishedSnapshot=null;
  assetPreview.close();previewSound.stop();studio.signature='';studio.identity=null;
- const token=++loadEpoch;loading=true;document.querySelector('.workspace').inert=true;document.querySelector('.lower').inert=true;game=gameId;$('game').value=game;$('saveStatus').textContent='Loading…';$('playtest').disabled=true;
+ const token=++loadEpoch;loading=true;document.querySelector('.workspace').inert=true;document.querySelector('.lower').inert=true;document.querySelector('.topbar').inert=true;game=gameId;$('game').value=game;$('saveStatus').textContent='Loading…';$('playtest').disabled=true;
  try{
   let draft;try{draft=!force&&JSON.parse(localStorage.getItem(storageKey(game))||'null')}catch{}
   if(draft?.project?.game===game){project=normalizeProject(draft.project);chapter=Math.min(draft.chapter||0,project.campaign.chapters.length-1);floorIndex=Math.min(draft.floorIndex||0,project.campaign.chapters[chapter].floors.length-1)}
   else{const get=async name=>{const r=await fetch('../'+GAME[gameId].folder+'/'+name+'.json',{cache:'no-cache'});if(!r.ok)throw Error(name+' HTTP '+r.status);return r.json()};const [campaign,enemies]=await Promise.all([get('campaign'),get('enemies')]);if(token!==loadEpoch)return;project=normalizeProject({game:gameId,campaign,enemies});compileProject(project);chapter=floorIndex=0}
   if(token!==loadEpoch)return;
-  selection=null;multi=[];stamp=null;selectedCell=null;tool='select';undo=[];redo=[];refresh();save();$('playtest').disabled=false;loading=false;document.querySelector('.workspace').inert=false;document.querySelector('.lower').inert=false;
+  selection=null;multi=[];stamp=null;selectedCell=null;tool='select';undo=[];redo=[];remember({type:'official',game:gameId});refresh();save();$('playtest').disabled=false;loading=false;document.querySelector('.workspace').inert=false;document.querySelector('.lower').inert=false;document.querySelector('.topbar').inert=false;await refreshProjects();
  }catch(e){if(token!==loadEpoch)return;loading=false;project=null;message('Could not load level: '+e.message,true);$('saveStatus').textContent='Load failed. Import a project or reload.'}
 }
 function button(label,fn,cls=''){const b=document.createElement('button');b.type='button';b.textContent=label;b.className=cls;b.onclick=fn;return b}
@@ -450,14 +466,14 @@ async function releaseZip(snapshot){
  files.set('README.txt',enc.encode('Private release package — not published. Review licenses and the target game campaign before copying dist/assets/studio-releases into the repository. The JSON paths point to published static assets only after that deliberate deployment. Do not overwrite an existing official campaign unless intended. Asset licenses must permit browser redistribution.\n'));
  saveBlob('studio-release.zip',makeZip([...files].map(([name,data])=>({name,data}))));
 }
-$('export').onclick=()=>{if(project&&!loading)download(game+'-project.json',project)};$('exportCampaign').onclick=()=>{if(project&&!loading)download('campaign.json',project.campaign)};$('exportEnemies').onclick=()=>{if(project&&!loading)download('enemies.json',project.enemies)};$('import').onclick=()=>$('file').click();
+$('export').onclick=()=>{if(project&&!loading)download((projectId?slug(project.title):game)+'-project.json',project)};$('exportCampaign').onclick=()=>{if(project&&!loading)download('campaign.json',project.campaign)};$('exportEnemies').onclick=()=>{if(project&&!loading)download('enemies.json',project.enemies)};$('import').onclick=()=>$('file').click();
 $('file').onchange=async()=>{try{if(loading)throw Error('Wait for the current game to load.');const file=$('file').files[0];if(!file)return;const data=JSON.parse(await file.text());let next;
  if(data.game&&data.campaign&&data.enemies){checkProject(data);if(confirm('Import this file as a new independent project?')){save();activateNamed({id:crypto.randomUUID(),project:{...data,title:data.title||file.name.replace(/\.json$/i,'')},chapter:0,floorIndex:0})}return}else if(!project)throw Error('Import a complete project when the published files cannot load.');else if(data.chapters){next={...clone(project),campaign:data}}else next={...clone(project),enemies:data};compileProject(next);normalizeProject(next);if(!confirm('Replace the current draft with the imported file?'))return;if(next.game!==game){save();game=next.game;$('game').value=game;undo=[];redo=[]}else if(project)beginEdit();project=next;chapter=floorIndex=0;selection=null;multi=[];stamp=null;selectedCell=null;tool='select';document.querySelector('.workspace').inert=false;document.querySelector('.lower').inert=false;$('playtest').disabled=false;refresh();save()}catch(e){message('Import failed: '+e.message,true)}finally{$('file').value=''}};
 $('playtest').onclick=async()=>{try{await openPreview(previewProject(project,chapter,floorIndex))}catch(e){message('Cannot playtest: '+e.message,true)}};
 window.addEventListener('keydown',e=>{if(!project||loading||document.querySelector('dialog[open]')||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='g'&&selectedMembers().length>1){e.preventDefault();makeGroup();return}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='d'&&selectedMembers().length>1){e.preventDefault();groupStamp();return}if(e.key==='Escape'){multi=[];$('multiSelect').checked=false;setTool('select');refresh();return}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?restore(redo,undo):restore(undo,redo)}});
 // ===== ASSET IMPORT AND INDIVIDUAL ASSIGNMENT =====
 function decorationOptions(){return [...models.map(m=>({value:m.pack+':'+m.id,label:m.name||m.id})),...Object.entries(project?.campaign.assetLibrary||{}).filter(([,a])=>a.kind==='character').map(([id,a])=>({value:'outdoor:'+id,label:a.name+' (imported)'}))]}
-function refreshStudio(){if(!project||viewMode==='map')return;studio.sync(project,f(),game+':'+chapter+':'+floorIndex,current()?.cell||selectedCell).catch(e=>{$('sceneStatus').textContent='3D design preview: '+e.message})}
+function refreshStudio(){if(!project||viewMode==='map')return;studio.sync(project,f(),(projectId||'official:'+game)+':'+chapter+':'+floorIndex,current()?.cell||selectedCell).catch(e=>{$('sceneStatus').textContent='3D design preview: '+e.message})}
 function setView(mode){viewMode=mode;$('studioViews').className='studio-views '+(mode==='3d'?'scene':mode);$('mapScroll').hidden=mode==='3d';$('sceneWrap').hidden=mode==='map';for(const [id,v] of [['viewMap','map'],['view3D','3d'],['viewSplit','split']])$(id).setAttribute('aria-pressed',String(mode===v));if(mode==='map')studio.hide();else{studio.active=true;refreshStudio()}}
 for(const [id,v] of [['viewMap','map'],['view3D','3d'],['viewSplit','split']])$(id).onclick=()=>setView(v);
 function cameraMode(mode){studio.setMode(mode);$('orbitView').setAttribute('aria-pressed',String(mode==='orbit'));$('panView').setAttribute('aria-pressed',String(mode==='pan'));$('walkView').setAttribute('aria-pressed',String(mode==='walk'));$('walkControls').hidden=mode!=='walk';if(viewMode==='map')setView('3d')}
@@ -624,4 +640,15 @@ $('addZone').onclick=()=>{if(!project||!activeCell()||!customOptions('sound').le
 refreshShelf();refreshCloud();
 $('addMaterial').onclick=()=>importForm('material');$('addCharacter').onclick=()=>importForm('character');$('addSound').onclick=()=>importForm('sound');
 getModelCatalog().then(c=>{models=c;if(project)refresh()}).catch(()=>{});
-$('orbitView').setAttribute('aria-pressed','true');$('panView').setAttribute('aria-pressed','false');$('walkView').setAttribute('aria-pressed','false');setView(viewMode);refreshProjects();refreshPrefabs();const initialProject=new URLSearchParams(location.search).get('project');if(initialProject){getProject(initialProject).then(r=>r?activateNamed(r):load(game)).catch(()=>load(game))}else load(game);
+$('orbitView').setAttribute('aria-pressed','true');$('panView').setAttribute('aria-pressed','false');$('walkView').setAttribute('aria-pressed','false');setView(viewMode);refreshPrefabs();
+async function startStudio(){
+ loading=true;document.querySelector('.workspace').inert=true;document.querySelector('.lower').inert=true;document.querySelector('.topbar').inert=true;$('playtest').disabled=true;
+ try{
+  const params=new URLSearchParams(location.search);let records=[];
+  if(params.get('official')!=='1'||params.has('project'))records=await listProjects();
+  const destination=chooseStudioDestination(params,readStudioDestination(localStorage),records);
+  if(destination.type==='named'){const r=records.find(record=>record.id===destination.id);if(!r)throw Error('Saved game is not available in this browser. Import a backup or choose another game.');activateNamed(r)}
+  else await load(destination.game);
+ }catch(e){loading=false;project=null;projectId=null;$('activeProjectName').textContent='No game open';$('workspaceContext').textContent='Choose a saved game, create a new game or open an official draft.';$('saveStatus').textContent='No game open';message(e.message,true);await refreshProjects();$('projectStatus').textContent=e.message}
+}
+startStudio();

@@ -12,6 +12,13 @@ Open **Game Studio** → **Create new game**. Enter a title, choose:
 - **Real-time action:** an attack button, configurable damage, reach, attack cooldown, enemy contact damage and health.
 - **Dice-based RPG:** initiative, dice, classes, equipment, turn movement and enemy turns.
 
+Each game has its own saved project ID and starts with Chapter 1 / Level 1.
+The project header shows your game title and **independent game**, not Dungeon
+Depths. Select an existing title under **Independent games** and click **Open**.
+Studio remembers the last open project in this browser. Use **Open official
+draft** to deliberately return to Dungeon Depths or After the Bell. Independent
+games share the 3D runtime, not the official campaigns.
+
 Every new project starts with an enclosed, empty map, a spawn and exit. Select
 **Game settings** to adjust the defaults. Walk/crouch and interaction settings
 on a floor can override the profile. These presets are first-person games;

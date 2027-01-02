@@ -32,11 +32,44 @@ export function newTemplate(source,name,template){
 }
 // New independent games use the common adventure runtime, without required
 // school-specific items, monsters, or dungeon quest flags.
-export function createGameProject(source,name,preset='exploration'){
- if(source.game!=='depths')throw Error('Choose a common 3D source');
- const p=newProject(source,name,true);p.gameSettings=presetProfile(preset);p.template=preset;
- p.campaign.chapters[0].floors[0]=newGameFloor(p);
+// A brand-new independent game no longer borrows any campaign, assets or
+// enemy definitions from the official Dungeon Depths JSON. 'depths' remains
+// the internal common-engine compatibility identifier, not the game's name.
+export function createIndependentProject(name,preset='exploration'){
+ const title=String(name).trim().slice(0,80)||'Untitled game';
+ const p={game:'depths',title,template:preset,gameSettings:presetProfile(preset),
+  campaign:{chapters:[]},enemies:{enemy:{name:'Enemy template',sprite:'shade',model:'hollow-shade',initiative:0,attack:1,hp:10,ac:10,damage:3,movement:3,speed:1,xp:0,score:0}}};
+ const floor=newGameFloor(p);floor.name='Level 1';
+ p.campaign.chapters=[{id:'chapter-1',title:'Chapter 1',opening:'Your adventure begins.',ending:'Adventure complete.',floors:[floor]}];
  return checkProject(p);
+}
+// Retain the previous public helper signature for external tools and tests.
+export function createGameProject(source,name,preset='exploration'){
+ if(source?.game!=='depths')throw Error('Choose the common 3D engine');
+ return createIndependentProject(name,preset);
+}
+// Last active workspace is independent of the official per-game local drafts.
+// Older installations with saved games but no pointer open their newest game.
+const ACTIVE_KEY='rpf-studio-active-project-v1';
+export function rememberStudioDestination(storage,destination){
+ try{storage.setItem(ACTIVE_KEY,JSON.stringify(destination))}catch{/* Draft persistence can be unavailable independently of IndexedDB. */}
+}
+export function readStudioDestination(storage){
+ try{return JSON.parse(storage.getItem(ACTIVE_KEY)||'null')}catch{return null}
+}
+export function chooseStudioDestination(params,remembered,records=[]){
+ const game=params.get('game')==='bell'?'bell':'depths',id=params.get('project');
+ if(id)return {type:'named',id};
+ if(params.get('official')==='1')return {type:'official',game};
+ if(remembered?.type==='named'&&records.some(r=>r.id===remembered.id))return {type:'named',id:remembered.id};
+ if(remembered?.type==='official'&&['depths','bell'].includes(remembered.game))return {type:'official',game:remembered.game};
+ const latest=[...records].sort((a,b)=>b.updated-a.updated)[0];return latest?{type:'named',id:latest.id}:{type:'official',game};
+}
+export function studioDestinationURL(current,destination){
+ const url=new URL(current);url.searchParams.delete('project');url.searchParams.delete('official');
+ if(destination.type==='named'){url.searchParams.set('project',destination.id);url.searchParams.delete('game')}
+ else {url.searchParams.set('game',destination.game);url.searchParams.set('official','1')}
+ return url;
 }
 export function newGameFloor(project){
  const f=blankFloor(project.game);if(project.game==='bell'&&!project.enemies['hall-monitor'])f.enemies[0].type=Object.keys(project.enemies)[0];
