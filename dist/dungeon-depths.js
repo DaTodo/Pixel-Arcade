@@ -1,3 +1,4 @@
+import {monsterFrame} from './assets/3d/monster-sprites.js';
 import {chapters} from './dungeon-chapters.js';
 import {FOV_PLANE,clamp,castRay,moveBody,lineOfSight,nextStep,cameraPoint,visibleCells,inSight,cellKey,doorHits,doorSegments,groundHeight,tileHeight,walkableTile,terrainCost,movementCost,surfaceHeight,coverBonus,pathBlockedByCover} from './raycast.js';
 import {lightProfiles,lightStrength,lightColor,lightFlicker,VOID} from './dungeon-lighting.js';
@@ -47,7 +48,24 @@ function drawSprite(g,s,player,depth,w,h,profile,flicker,t,masks=[],map){
  const recoil=s.hurt>0?Math.sin(s.hurt*28)*Math.min(8,p.scale*.035):0;
  const bottom=h*.5+p.scale*((player.eyeHeight??.5)-groundHeight(map,s.x,s.y))+bob,top=bottom-sh,left=p.x-sw*.5+recoil;
  const shade=clamp(strength*flicker,0,1);
- for(let x=Math.max(0,Math.floor(left/STEP)*STEP);x<Math.min(w,left+sw);x+=STEP){
+ // Draw the 3D-model-derived billboard in the existing depth/mask strips.
+ // This preserves walls, doors, pillars, cover, fog and target hitboxes.
+ const relativeAngle=Number.isFinite(s.angle)?signedAngle(Math.atan2(player.y-s.y,player.x-s.x)-s.angle):0;
+ const art=s.hp!=null?monsterFrame(s.sprite,relativeAngle,s.windup>0||s.lunge>0,shade,s.hurt):null;
+ if(art&&g.drawImage){
+  const artWidth=Math.min(sw,sh*art.width/art.height),artLeft=p.x-artWidth*.5+recoil;
+  for(let x=Math.max(0,Math.floor(artLeft/STEP)*STEP);x<Math.min(w,artLeft+artWidth);x+=STEP){
+   if(p.depth>depth[Math.floor(x/STEP)]+.03)continue;
+   const startX=Math.max(x,artLeft),endX=Math.min(x+STEP,artLeft+artWidth,w);
+   if(endX<=startX)continue;
+   let spans=[[Math.max(0,top),Math.min(h,bottom)]].filter(([a,b])=>b>a);
+   for(const m of masks[Math.floor(x/STEP)]||[])if(p.depth>m.d+.015)spans=spans.flatMap(([a,b])=>m.hi<=a||m.lo>=b?[[a,b]]:[[a,Math.min(b,m.lo)],[Math.max(a,m.hi),b]].filter(([l,r])=>r>l));
+   for(const [a,b] of spans){
+    const sx=(startX-artLeft)/artWidth*art.width,sy=(a-top)/sh*art.height,srcW=(endX-startX)/artWidth*art.width,srcH=(b-a)/sh*art.height;
+    if(srcW>0&&srcH>0)g.drawImage(art,sx,sy,srcW,srcH,startX,a,endX-startX,b-a);
+   }
+  }
+ }else for(let x=Math.max(0,Math.floor(left/STEP)*STEP);x<Math.min(w,left+sw);x+=STEP){
   if(p.depth>depth[Math.floor(x/STEP)]+.03)continue;
   const cx=clamp(Math.floor((x+STEP/2-left)/sw*cols),0,cols-1);
   for(let y=0;y<rows;y++){

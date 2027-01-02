@@ -4,7 +4,7 @@
 // This avoids a second Three.js dependency. For arbitrary external GLB files use
 // Three.js's full GLTFLoader instead.
 const BASE=new URL('./models/',import.meta.url);
-const PACKS=new Set(['dungeon','school','outdoor','characters']);
+const PACKS=new Set(['dungeon','school','outdoor','characters','monsters']);
 // WebKit's Window.fetch requires its Window receiver. Storing the native
 // function directly and calling it as this.fetcher(...) binds it to ModelLibrary.
 // Look it up and call it on globalThis instead; this works in Safari and Chrome.

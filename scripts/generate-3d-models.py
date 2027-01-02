@@ -255,6 +255,7 @@ def characters():
  from hall_monitor_models import build_monitors
  return build_monitors(Pack,PALETTE)
 if __name__=='__main__':
- packs=[make_dungeon(),make_school(),make_outdoor(),characters()]
+ from dungeon_monster_models import build_monsters
+ packs=[make_dungeon(),make_school(),make_outdoor(),characters(),build_monsters(Pack,PALETTE)]
  for p in packs:p.save()
  (OUT/'catalog.json').write_text(json.dumps([e for p in packs for e in p.entries],indent=2)+'\n')
