@@ -1,12 +1,13 @@
+import {attachStudioCollision,bodyBlocked} from './studio-collision.js';
 // Runtime for the Studio's shared, declarative level events.
 // State is per floor/run; the original campaign remains immutable.
 export const cellKeyAt=(x,y)=>Math.floor(x)+','+Math.floor(y);
-export function studioBlocked(map,x,y){return map.studioSolids?.has(cellKeyAt(x,y))||false}
-export function studioRouteBlocked(map,x,y){return studioBlocked(map,x,y)||map.studioLockedDoors?.has(cellKeyAt(x,y))||false}
+export function studioBlocked(map,x,y,r=0){return bodyBlocked(map,x,y,r)||(!map.studioBoxes&&map.studioSolids?.has(cellKeyAt(x,y)))||false}
+export function studioRouteBlocked(map,x,y){return studioBlocked(map,x+.5,y+.5,.2)||map.studioLockedDoors?.has(cellKeyAt(x,y))||false}
 export function studioPathBlocked(map,a,b,r=.2){
- if(!map.studioSolids?.size&&!map.studioLockedDoors?.size)return false;
+ if(!map.studioBoxes?.length&&!map.studioSolids?.size&&!map.studioLockedDoors?.size)return false;
  const dx=b.x-a.x,dy=b.y-a.y,n=Math.max(1,Math.ceil(Math.hypot(dx,dy)/.1));
- for(let i=1;i<=n;i++){const x=a.x+dx*i/n,y=a.y+dy*i/n;if([[-r,-r],[-r,r],[r,-r],[r,r]].some(([u,v])=>studioRouteBlocked(map,x+u,y+v)))return true}
+ for(let i=1;i<=n;i++){const x=a.x+dx*i/n,y=a.y+dy*i/n;if(studioBlocked(map,x,y,r)||[[-r,-r],[-r,r],[r,-r],[r,r]].some(([u,v])=>map.studioLockedDoors?.has(cellKeyAt(x+u,y+v))))return true}
  return false;
 }
 export const eventActions=e=>e.actions||[e];
@@ -14,7 +15,7 @@ export class StudioRuntime{
  constructor(floor,map,doors){
   this.map=map;this.doors=doors;this.goal=false;
   this.events=(floor.triggers||[]).map(event=>({event,fired:false,inside:false}));
-  map.studioSolids=new Set((floor.decorations||[]).filter(d=>d.solid).map(d=>d.cell.join(',')));
+  attachStudioCollision(map,floor.decorations);
   map.studioLockedDoors=new Set();map.studioLightStates=new Map();
   for(const {event:e} of this.events)for(const a of eventActions(e))if(a.action==='open-door'&&a.lockOnStart){
    const door=this.findDoor(a);if(door){door.studioLocked=true;map.studioLockedDoors.add(a.target.join(','))}

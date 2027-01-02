@@ -1,3 +1,4 @@
+import {studioSightBlocked} from './studio-collision.js';
 import {StudioRuntime,studioBlocked,studioRouteBlocked,studioPathBlocked} from './studio-runtime.js';
 // Original single-player school escape. Simulation has no browser dependency.
 import {chapters,enemyStats} from "./after-bell-chapters.js";
@@ -52,12 +53,12 @@ export function route(map,from,to){
  if(!openCell(map,sx,sy)||!openCell(map,tx,ty)||studioRouteBlocked(map,tx,ty))return [];
  const width=map[0].length,queue=[[sx,sy]],seen=new Map([[sy*width+sx,null]]);
  for(let i=0;i<queue.length;i++){const [x,y]=queue[i];if(x===tx&&y===ty){const p=[];let k=y*width+x;while(seen.get(k)!==null){p.push({x:k%width+.5,y:Math.floor(k/width)+.5});k=seen.get(k)}return p.reverse()}
-  for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+dx,ny=y+dy,k=ny*width+nx;if(openCell(map,nx,ny)&&!studioRouteBlocked(map,nx,ny)&&!seen.has(k)){seen.set(k,y*width+x);queue.push([nx,ny])}}}
+  for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+dx,ny=y+dy,k=ny*width+nx;if(openCell(map,nx,ny)&&!studioRouteBlocked(map,nx,ny)&&!seen.has(k)&&!studioPathBlocked(map,{x:x+.5,y:y+.5},{x:nx+.5,y:ny+.5})){seen.set(k,y*width+x);queue.push([nx,ny])}}}
  return [];
 }
 // Collision uses axis-separated movement so a character can slide along walls.
 export function move(map,p,dx,dy,r=.20,doors=[],fixtures){
- const free=(x,y)=>[[-r,-r],[-r,r],[r,-r],[r,r]].every(([a,b])=>openCell(map,x+a,y+b)&&!studioBlocked(map,x+a,y+b))&&!fixtureBlocked(x,y,r,true,fixtures)&&!doors.some(d=>doorBlocked(d,x,y,r));
+ const free=(x,y)=>[[-r,-r],[-r,r],[r,-r],[r,r]].every(([a,b])=>openCell(map,x+a,y+b))&&!studioBlocked(map,x,y,r)&&!fixtureBlocked(x,y,r,true,fixtures)&&!doors.some(d=>doorBlocked(d,x,y,r));
  if(free(p.x+dx,p.y))p.x+=dx;if(free(p.x,p.y+dy))p.y+=dy;
 }
 // ===== GAME SIMULATION =====
@@ -85,7 +86,7 @@ export class AfterBell{
  // ===== STEALTH AND LINE OF SIGHT =====
  // Sample along a ray; walls, door leaves and furniture can hide a player.
  sight(a,b,crouched=false,ignore=null){
-  if(!clearLine(this.map,a,b))return false;
+  if(!clearLine(this.map,a,b)||studioSightBlocked(this.map,a,b,crouched))return false;
   const n=Math.max(1,Math.ceil(dist(a,b)/.025));
   for(let i=1;i<n;i++){const f=i/n,x=a.x+(b.x-a.x)*f,y=a.y+(b.y-a.y)*f;
    if(this.doors.some(d=>d!==ignore&&doorBlocked(d,x,y,.005)))return false;

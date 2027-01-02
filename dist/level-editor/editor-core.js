@@ -1,3 +1,5 @@
+import {collisionWarnings,snappedPosition} from '../studio-collision.js';
+import {tiles} from '../level-schema.js';
 import {eventActions} from '../studio-runtime.js';
 import {MAX_DECOR,MAX_LIGHTS,MAX_TRIGGERS} from '../studio-data.js';
 // Pure level-editing operations. The games' own compilers validate the result.
@@ -63,8 +65,14 @@ export function resize(f,w,h){
  f.map=Array.from({length:h},(_,y)=>Array.from({length:w},(_,x)=>x===0||y===0||x===w-1||y===h-1?'#':original[y]?.[x]??'#').join(''));
  // Never silently delete placements. Validate and move any out-of-bounds objects.
 }
+export function moveDecoration(f,object,x,y,snap=0,lift){
+ const pos=snappedPosition(x,y,snap),[cx,cy]=pos.cell;
+ if(!'.123RW'.includes(f.map[cy]?.[cx]||'?')||f.doors.some(c=>equal(c,pos.cell)))throw Error('Choose walkable floor for the object origin.');
+ Object.assign(object,pos);if(lift!==undefined)object.lift=Math.max(-.25,Math.min(2,lift));
+ return pos.cell;
+}
 export function validate(p){
- try{compileProject(p);return {ok:true,message:'Format valid. Playtest to verify paths and objectives.'}}catch(e){return {ok:false,message:e.message}}
+ try{compileProject(p);const warnings=p.campaign.chapters.flatMap(c=>c.floors.flatMap(f=>collisionWarnings(f.decorations||[],f.map.map(row=>[...row].map(t=>tiles[t]??1))).map(w=>f.name+': '+w.message)));return {ok:true,warnings,message:warnings.length?'Format valid · '+warnings.length+' furniture overlap warning(s): '+warnings.slice(0,3).join('; ')+(warnings.length>3?' …':'')+'. Playtest before publishing.':'Format valid. Playtest to verify paths and objectives.'}}catch(e){return {ok:false,message:e.message}}
 }
 export function previewProject(p,c,f){
  const project=clone(p);const chapter=project.campaign.chapters[c];project.campaign.chapters=[{...chapter,floors:[chapter.floors[f]]}];compileProject(project);return project;
@@ -79,12 +87,13 @@ export function brush(f,game,cell,tile,radius=0,shape='square'){
   changed=paint(f,game,[cell[0]+dx,cell[1]+dy],tile)||changed;
  }return changed;
 }
-export function applyPrefab(project,f,prefab,cell){
+export function applyPrefab(project,f,prefab,cell,position){
  if(!['decorations','lights','chests'].includes(prefab.group)||prefab.group==='chests'&&project.game!=='depths')throw Error('Prefab is not compatible with this engine.');
  if(!'.123RW'.includes(f.map[cell[1]]?.[cell[0]]||'?')||f.doors.some(c=>equal(c,cell)))throw Error('Choose a clear cell.');
  const group=prefab.group,limit={decorations:MAX_DECOR,lights:MAX_LIGHTS,chests:100}[group];
  f[group]??=[];if(f[group].length>=limit)throw Error('Object limit reached.');
  for(const [id,asset] of Object.entries(prefab.assets||{})){project.campaign.assetLibrary??={};const current=project.campaign.assetLibrary[id];if(current&&JSON.stringify(current)!==JSON.stringify(asset))throw Error('Prefab asset ID conflict');project.campaign.assetLibrary[id]=clone(asset)}
  f[group].push({...clone(prefab.object),cell:[...cell]});
+ if(group==='decorations'&&position)moveDecoration(f,f[group].at(-1),position.x,position.y,position.snap);
  compileProject(project);return {group,index:f[group].length-1};
 }
