@@ -52,7 +52,7 @@ if(process.env.THREE_MODULE){
   const galleryModel=await browserLibrary.create('dungeon','stone-wall');
   assert.equal(galleryModel.name,'stone-wall');
   const fallback=new T.Group(),scene=new T.Scene();scene.add(fallback);fallback.position.set(3,0,7);
-  const context={models:browserLibrary,scene,enemy:fallback,disposed:false,renderer:{domElement:{dataset:{monitorModel:'fallback'}}}};
+  const context={model:{enemy:{stats:{model:'hall-monitor-night'}},floor:{}},models:browserLibrary,scene,enemy:fallback,disposed:false,renderer:{domElement:{dataset:{monitorModel:'fallback'}}}};
   await BellRenderer.prototype.loadMonitorModel.call(context);
   assert.equal(context.enemy.name,'hall-monitor-night');
   assert.equal(context.renderer.domElement.dataset.monitorModel,'hall-monitor-night');

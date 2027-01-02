@@ -84,7 +84,7 @@ export class DungeonWorld extends Scene3D{
  }
  useAsset(holder,pack,id,w,h,d,uniform=false,onReady=null){
   const epoch=this.epoch;
-  const job=this.models.create(pack,id,this.assetLibrary).then(root=>{
+  const job=(pack==='monsters'?this.models.createCharacter(pack,id,this.assetLibrary):this.models.create(pack,id,this.assetLibrary)).then(root=>{
    if(this.disposed||epoch!==this.epoch)return false;
    const fitted=this.fit(root,w,h,d,uniform);holder.clear();holder.add(fitted);if(onReady)onReady(root);return true;
   }).catch(()=>false);this.pending.push(job);
@@ -170,7 +170,7 @@ export class DungeonWorld extends Scene3D{
   // Physical torch or arcane orb in camera space; the original class-specific
   // weapon/dice overlays remain on the HUD in this engine pass.
   const g=this.held;g.position.set(-.39,-.31,-.85);
-  if(game.light===lightProfiles.orb){this.ball(g,this.orb,0,.14,0,.105,.105,.105)}
+  if(game.light===lightProfiles.orb||game.gameProfile?.light==='orb'){this.ball(g,this.orb,0,.14,0,.105,.105,.105)}
   else {this.rod(g,this.wood,0,-.04,0,.038,.49);this.rod(g,this.iron,0,.19,0,.064,.12);this.flame=this.ball(g,this.fire,0,.33,0,.063,.14,.06)}
  }
  update(game){
@@ -178,7 +178,7 @@ export class DungeonWorld extends Scene3D{
   const p=game.p,t=game.t,dt=clamp(t-(this.lastTime??t),0,.1);this.lastTime=t;this.updateExtras(game,t);
   this.cameraPose(p,U,((p.eyeHeight??.5)+(p.elevation??groundHeight(game.map,p.x,p.y)))*U);
   const profile=game.light,flicker=lightFlicker(t,profile),radius=profile.radius*U;
-  this.scene.fog.near=radius*.52;this.scene.fog.far=radius;this.light.distance=radius;this.light.color.set(profile.color);this.light.intensity=(profile===lightProfiles.orb?37:32)*flicker;
+  if(game.gameProfile&&this.camera.far<radius+2){this.camera.far=radius+2;configureDungeonCamera(this.camera)}this.scene.fog.near=radius*.52;this.scene.fog.far=radius;this.light.distance=radius;this.light.color.set(profile.color);this.light.intensity=(profile===lightProfiles.orb||game.gameProfile?.light==='orb'?37:32)*flicker;this.held.visible=game.gameProfile?.light!=='daylight';
   this.light.position.copy(this.camera.position);this.light.position.y-=.08;this.held.rotation.z=.05*Math.sin(t*3);if(this.flame)this.flame.scale.y=.14*(.88+.12*Math.sin(t*16));
   for(const {model,segments} of this.doors)for(const [index,s] of doorVisual(model).entries()){const m=segments[index];m.position.set(s.x,s.y,s.z);m.rotation.y=s.yaw}
   for(const [obj,entry] of this.objects){if(entry.item){entry.holder.visible=game.items.includes(obj)&&!obj.taken;entry.holder.rotation.y=t*.75+(obj.style?0:obj.visual?.yaw||0)*Math.PI/180}else if(!entry.customChest){entry.body.visible=!obj.opened;entry.opened.visible=!!obj.opened}}

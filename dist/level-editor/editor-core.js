@@ -1,3 +1,4 @@
+import {compileGameProfile} from '../engine/game-profile.js';
 import {collisionWarnings,snappedPosition} from '../studio-collision.js';
 import {tiles} from '../level-schema.js';
 import {eventActions,floorEvents} from '../studio-runtime.js';
@@ -10,7 +11,12 @@ export const TILE={'.':['Floor','#343c42'],'#':['Wall','#78838c'],D:['Door','#bb
 export const PROPS=['locker','desk','light','sign','breaker'];
 const equal=(a,b)=>a?.[0]===b?.[0]&&a?.[1]===b?.[1];
 export const floorAt=(p,c=0,f=0)=>p.campaign.chapters[c].floors[f];
-export const compileProject=p=>(p.game==='bell'?compileBellData:compileDungeonData)(p.campaign,p.enemies);
+export function compileProject(p){
+ if(!['depths','bell'].includes(p.game))throw Error('Unknown game engine');
+ if(p.game==='bell'&&p.gameSettings!==undefined)throw Error('Custom game settings require the common adventure profile');
+ const data=(p.game==='bell'?compileBellData:compileDungeonData)(p.campaign,p.enemies),gameSettings=compileGameProfile(p.gameSettings);
+ return {...data,...(gameSettings?{gameSettings}:{})};
+}
 export const clone=p=>structuredClone(p);
 export function normalizeFloor(f){
  // Preserve existing order; allow both door notations on import, render as D.

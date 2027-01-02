@@ -162,7 +162,7 @@ export class AfterBell extends Engine3D{
   // A close visible player triggers the brief capture animation, then game over.
   if(hostile(e)&&!this.hidden&&dist(e,p)<c.captureDistance&&this.sight(e,p,this.crouched)){fixedAttack(this,this.hp);this.caught=.01;this.api.bellEvent?.('caught',{x:e.x,y:e.y,audio:e.audio})}
  }
- studioCallbacks(){return {message:text=>{this.say(text);this.studioNotice=this.elapsed+2.7},openDoor:d=>this.swing(d,1,'trigger'),playSound:(a,e)=>this.api.studioSound?.(a,e),healPlayer:amount=>restoreHealth(this,amount)}}
+ studioCallbacks(){return {message:text=>{this.say(text);this.studioNotice=this.elapsed+2.7},openDoor:d=>this.swing(d,1,'trigger'),playSound:(a,e)=>this.api.studioSound?.(a,e),healPlayer:amount=>restoreHealth(this,amount),awardScore:amount=>{this.score+=amount}}}
  // ===== PER-FRAME PLAYER UPDATE =====
  // dt is elapsed seconds, capped at 0.05 so lag does not cause large physics jumps.
  stepFrame(dt){

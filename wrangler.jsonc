@@ -5,6 +5,6 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/studio", "/studio/*", "/studio-projects.js", "/level-editor", "/level-editor/*", "/asset-gallery", "/asset-gallery/*", "!/level-editor/editor-core.js"]
+    "run_worker_first": ["/api/studio-games", "/api/studio-games/*", "/studio", "/studio/*", "/studio-projects.js", "/level-editor", "/level-editor/*", "/asset-gallery", "/asset-gallery/*", "!/level-editor/editor-core.js"]
   }
 }

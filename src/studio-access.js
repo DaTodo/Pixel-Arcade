@@ -1,3 +1,4 @@
+import {ownerReleases,publicReleases} from './studio-releases.js';
 import {studioStorage} from './studio-storage.js';
 // Fail-closed, server-side access gate for the owner's Studio.
 // Supabase validates each token and the existing administrator/session RPC
@@ -26,6 +27,7 @@ function deny(request){const accept=request.headers.get('Accept')||'';const html
 function protect(response){const h=new Headers(response.headers);for(const [k,v] of Object.entries(headers))h.set(k,v);return new Response(response.body,{status:response.status,statusText:response.statusText,headers:h})}
 export async function studioRequest(request,env,config,fetcher=fetch){
  const url=new URL(request.url),path=url.pathname;
+ if(path==='/api/studio-games'||path.startsWith('/api/studio-games/'))return publicReleases(request,env.STUDIO_ASSETS);
  if(!studioPath(path))return env.ASSETS.fetch(request);
  if(path==='/studio/session'){
   // The cookie grants owner access only on this exact origin. Never accept
@@ -39,6 +41,7 @@ export async function studioRequest(request,env,config,fetcher=fetch){
  }
  if(path.startsWith('/studio/api/')){
   if(!await authorizeStudio(getToken(request),config,fetcher))return deny(request);
+  if(path==='/studio/api/releases')return protect(await ownerReleases(request,env.STUDIO_ASSETS));
   return protect(await studioStorage(request,env));
  }
  if(!['GET','HEAD'].includes(request.method))return new Response('Method not allowed',{status:405,headers});

@@ -131,3 +131,13 @@ Run `node tests/engine-gameplay.mjs` for the new shared mechanics. No database
 migration or access-control change is required. Remaining work includes
 generic combat sequencing, player/enemy component presets, game profile
 authoring, and browser playtesting.
+
+## Migration 3–6 — independent first-person games
+
+The [create a game guide](CREATE_A_GAME.md) covers the new wizard, validated
+game profiles, real-time/no-combat/dice rules, multi-chapter adventure runs,
+standalone player and authenticated R2 publishing. New projects use the common
+adventure profile with selectable behavior rather than requiring Dungeon
+Depths or After the Bell objectives. The shared scene, navigation, health,
+inventory, events and asset systems remain the foundation. The demo launcher
+supports a local, temporary release catalog without publishing online.

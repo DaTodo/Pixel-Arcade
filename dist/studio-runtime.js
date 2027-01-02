@@ -33,7 +33,7 @@ export class StudioRuntime{
   return mode==='any'?rules.some(match):rules.every(match);
  }
  objectiveReady(){return this.matches(this.floor.objectiveConditions,this.floor.objectiveMatch)}
- perform(e,{message,openDoor,playSound,spawnEnemy,healPlayer}){
+ perform(e,{message,openDoor,playSound,spawnEnemy,healPlayer,damagePlayer,awardScore}){
   const actions=eventActions(e),quest=actions.filter(a=>['grant-item','spend-item'].includes(a.action));
   if(quest.length&&!this.inventory?.applyQuestActions(quest)){message?.('Inventory requirement not met.');return false}
   for(const a of actions){
@@ -46,6 +46,8 @@ export class StudioRuntime{
    else if(a.action==='set-flag')this.flags.set(a.key,a.value);
    else if(a.action==='add-counter')this.counters.set(a.key,Math.max(0,Math.min(1000000,(this.counters.get(a.key)||0)+a.amount)));
    else if(a.action==='heal-player')healPlayer?.(a.amount);
+   else if(a.action==='damage-player'){if(damagePlayer?.(a.amount)===false)return true}
+   else if(a.action==='award-score')awardScore?.(a.amount);
    if(a.message)message?.(a.message);else if(a.action==='grant-item')message?.('Collected '+a.itemName);
   }
   return true;

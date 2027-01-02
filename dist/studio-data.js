@@ -2,7 +2,7 @@ import {decorationBox,hitsBox,collisionMode,groundAt} from './studio-collision.j
 // Optional Studio scene objects travel in campaign.json and use the same schema in both games.
 export const DECOR_PACKS=['dungeon','school','outdoor','characters','monsters'];
 export const MAX_DECOR=100,MAX_LIGHTS=8,MAX_TRIGGERS=64;
-export const ACTION_TYPES=['message','open-door','play-sound','set-light','complete-objective','spawn-enemy','set-flag','add-counter','heal-player','grant-item','spend-item'];
+export const ACTION_TYPES=['message','open-door','play-sound','set-light','complete-objective','spawn-enemy','set-flag','add-counter','heal-player','damage-player','award-score','grant-item','spend-item'];
 export const TRIGGER_CONDITIONS={depths:["sigil","relic","wardenDefeated"],bell:["key","fuse","power"]};
 const check=(ok,msg)=>{if(!ok)throw Error('Studio: '+msg)};
 const finite=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
@@ -49,7 +49,7 @@ export function compileStudio(f,map,assets,game){
    if(action==='spawn-enemy'){check(game!=='bell','enemy spawning uses the dungeon engine');const key=targetKey(a.target,'Spawn action');check((f.enemies||[]).filter(e=>e.dormant===true&&e.cell.join(',')===key).length===1,'spawn action needs a unique dormant enemy');Object.assign(out,{target:[...a.target]})}
    if(action==='set-flag'){check(validKey(a.key)&&typeof a.value==='boolean','flag action needs a name and true/false');Object.assign(out,{key:a.key,value:a.value})}
    if(action==='add-counter'){check(validKey(a.key)&&Number.isInteger(a.amount)&&finite(a.amount,-10000,10000),'counter action needs a name and integer amount');Object.assign(out,{key:a.key,amount:a.amount})}
-   if(action==='heal-player'){check(finite(a.amount,1,1000),'healing amount must be 1–1000');out.amount=a.amount}
+   if(['heal-player','damage-player','award-score'].includes(action)){check((action!=='damage-player'||game!=='bell')&&finite(a.amount,1,1000),'invalid action amount or game');out.amount=a.amount}
    if(['grant-item','spend-item'].includes(action)){
     check(questKey(a.key)&&Number.isInteger(a.amount)&&finite(a.amount,1,1000),'quest item action needs custom- ID and amount 1–1000');
     Object.assign(out,{key:a.key,amount:a.amount});
