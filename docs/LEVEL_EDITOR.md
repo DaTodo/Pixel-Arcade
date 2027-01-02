@@ -137,7 +137,11 @@ uses the same campaign/enemies JSON, browser drafts and unranked playtest mode.
 - **2D map / 3D scene / Split** switches the workspace view. Drag to orbit,
   scroll to zoom, click a tile in either view to select or apply the current
   editing tool. Use Walk and WASD/arrows (or the on-screen arrow buttons)
-  to inspect the level from near player eye height. Home view resets the
+  to inspect the level from near player eye height. In Orbit, hold Shift and
+  drag (or drag with the middle mouse button) to translate the camera without
+  rotating it. Pan 3D enables the same movement with a plain drag on mouse
+  or touch, without painting or selecting tiles. Scroll to zoom; panning is
+  finer when zoomed in. Return to Orbit to click and edit cells. Home view resets the
   camera to the level's spawn and overview. The Walk camera is for editing,
   not gameplay; it does not run enemies, objectives or dynamic door collision.
 - **Decoration** places a GLB model from any built-in asset pack, or a
