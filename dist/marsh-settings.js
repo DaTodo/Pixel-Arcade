@@ -7,6 +7,8 @@ export const MARSH = Object.freeze({
     flightSpeed:[39,54],swimSpeed:[4,7],
     swimHeight:[185,212],scatterAngles:[-74,-38,0,38,74],
     flightAngleJitter:5,pondDrift:18,
+    zigzagAngle:[25,38],zigzagPeriod:[2.1,3.1],
+    returnDelay:[.65,1.15],returnSpeedMultiplier:1.45,returnHeight:[75,145],
     riseRate:5.8,aimSpeed:220,aimMargin:18,
     windSpeed:1.4,waterSpeed:.8,maxRenderWidth:1600,
     roundPause:1.35,escapeMargin:35,
