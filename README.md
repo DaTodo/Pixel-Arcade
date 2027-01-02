@@ -1,5 +1,5 @@
 # RetroPlayForge
-An original retro browser arcade featuring seven original browser games (including a first-person RPG and a 3D horror adventure), guest play, optional accounts, cloud scores, levels and achievements.
+An original retro browser arcade featuring eight original browser games (including a first-person RPG and a 3D horror adventure), guest play, optional accounts, cloud scores, levels and achievements.
 
 ## Run locally
 For safe local experiments, use the demo branch (see above). To serve the committed production files without changing them:
@@ -29,3 +29,6 @@ See SUPABASE_SETUP.md and the ordered migrations under supabase/migrations. Neve
 
 ## Dungeon Depths
 See [chapter and engine documentation](docs/DUNGEON_DEPTHS.md). Chapter I is an unranked local adventure. Run `node tests/dungeon-depths.mjs` for campaign checks.
+
+## Marsh Hunter
+See the [Marsh Hunter code guide](docs/MARSH_HUNTER.md) for the five-round arcade game, controls, tuning, and tests. Scores are local-only.

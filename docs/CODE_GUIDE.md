@@ -44,6 +44,10 @@ Common names: `p` = player, `e` = enemy, `ctx` / `g` = canvas drawing context,
 `dt` = seconds elapsed, `hp` = health, `rng` = random number function, `t` = game time.
 A JavaScript `class` holds a model's state in `this` and exposes methods like `update()`.
 
+## Marsh Hunter
+
+See [Marsh Hunter game guide](MARSH_HUNTER.md) for settings, simulation, renderer, audio and testing.
+
 ## First changes to try
 
 ### After the Bell
