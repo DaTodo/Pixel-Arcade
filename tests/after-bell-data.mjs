@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {compileBellData} from '../dist/after-bell-schema.js';
+import {loadBellData} from '../dist/after-bell-data.js';
+import {chapters,enemyStats} from '../dist/after-bell-chapters.js';
+import {AfterBell,route,fixtureBlocked,UNIT} from '../dist/after-bell.js';
+import {BellRenderer} from '../dist/after-bell-renderer.js';
+const read=name=>JSON.parse(readFileSync(new URL('../dist/after-bell-data/'+name+'.json',import.meta.url)));
+const campaign=read('campaign'),enemies=read('enemies'),data=compileBellData(campaign,enemies);
+assert.deepEqual(data.chapters,chapters);assert.deepEqual({...data.enemyStats},enemyStats);
+const mockFetch=async url=>({ok:true,json:async()=>url.pathname.endsWith('campaign.json')?campaign:enemies});
+assert.equal((await loadBellData(mockFetch)).source,'json');
+assert.equal((await loadBellData(async()=>({ok:false,status:404}))).source,'fallback');
+const bad=structuredClone(campaign);bad.chapters[0].floors[0].map[1]='short';assert.throws(()=>compileBellData(bad,enemies),/width mismatch/);
+assert.equal((await loadBellData(async url=>({ok:true,json:async()=>url.pathname.endsWith('campaign.json')?bad:enemies}))).source,'fallback');
+const edited=structuredClone(campaign),f=edited.chapters[0].floors[0];
+// Expand width to expose pathfinding bugs from a hardcoded grid size.
+f.map=f.map.map((row,y)=>y===0||y===f.map.length-1?row+'##':row.slice(0,-1)+'..#');
+f.map[3]=f.map[3].slice(0,6)+'D'+f.map[3].slice(7);f.doors=f.doors.filter(([x,y])=>x!==6||y!==3);
+f.spawn.cell=[8,11];f.enemies[0].patrol=[[8,4],[8,5]];f.items[0].cell=[4,2];f.items[0].alternates=[];f.required=[];
+const locker=f.props.find(p=>p.type==='locker');locker.cell=[8,6];locker.offset=[0,0];
+const light=f.props.find(p=>p.type==='light');light.cell=[8,1];
+const sign=f.props.find(p=>p.type==='sign');sign.text='EDITED SIGN';
+const changed=structuredClone(enemies);changed['hall-monitor'].chaseSpeed=2.5;changed['hall-monitor'].model='hall-monitor-janitor';
+let won=false;const g=new AfterBell({keys:new Set(),finish:(score,r)=>{won=r.won}},()=>0,{data:compileBellData(edited,changed)});
+assert.equal(g.map[0].length,19);assert.equal(g.p.y,11.5);assert.equal(g.enemy.stats.chaseSpeed,2.5);assert.equal(g.enemy.stats.model,'hall-monitor-janitor');assert.equal(g.patrol.length,3);
+assert.equal(g.items[0].x,4.5);assert(g.doors.some(d=>d.x===6.5&&d.y===3.5&&d.axis==='x'));
+assert(fixtureBlocked(8.5,6.5,.2,true,g.fixtures));assert(!fixtureBlocked(8.5,6.5,.2,true));
+assert(route(g.map,g.p,{x:17.5,y:3.5}).length>0);
+g.p={...g.exit,angle:0,pitch:0};assert(g.interact());assert(won);
+// Exercise renderer placement without a GPU: build reads edited model data.
+const lights=[],labels=[],boxes=[];
+const fake={model:g,assets:{material:()=>({})},texture:()=>({}),mat:()=>({}),put:(...p)=>boxes.push(p),sign:(...p)=>labels.push(p),flush(){},lights,T:{PointLight:class{constructor(){this.position={set:(...p)=>{this.pos=p}}}}},scene:{add(){}}};
+BellRenderer.prototype.build.call(fake,g.map);
+assert(lights.some(l=>l.pos[0]===8.5*UNIT&&l.pos[2]===1.5*UNIT));assert(labels.some(l=>l[0]==='EDITED SIGN'));
+assert(boxes.some(b=>b[1]===8.5*UNIT&&b[3]===6.5*UNIT));
+console.log('Shared JSON validation, fetch/fallback, larger maps, editable patrols/stats/props, pickups, exit rules and renderer placement verified.');
