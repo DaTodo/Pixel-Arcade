@@ -1,3 +1,5 @@
+import {AssetPreview} from './asset-preview.js';
+import {shelfList,shelfSave,shelfRemove} from './shared-assets.js';
 import {MATERIALS} from '../assets/3d/material-library.js';
 import {SURFACES,EVENTS,MAX_EMBEDDED,MAX_ASSET_BYTES,validateAssetLibrary,materialId,dataBytes} from '../level-assets.js';
 import {LevelSound} from '../level-sound.js';
@@ -18,6 +20,7 @@ function beginEdit(){undo.push(clone(project));if(undo.length>(Object.keys(proje
 function change(fn){if(!project||loading)return;const old=clone(project);try{fn();undo.push(old);if(undo.length>(Object.keys(project.campaign.assetLibrary||{}).length?15:50))undo.shift();redo=[];refresh();save()}catch(e){project=old;refresh();message(e.message,true)}}
 function restore(from,to){if(!from.length)return;to.push(clone(project));project=from.pop();chapter=Math.min(chapter,project.campaign.chapters.length-1);floorIndex=Math.min(floorIndex,project.campaign.chapters[chapter].floors.length-1);selection=null;selectedCell=null;refresh();save()}
 async function load(gameId,force=false){
+ assetPreview.close();previewSound.stop();
  const token=++loadEpoch;loading=true;document.querySelector('.workspace').inert=true;document.querySelector('.lower').inert=true;game=gameId;$('game').value=game;$('saveStatus').textContent='Loading…';$('playtest').disabled=true;
  try{
   let draft;try{draft=!force&&JSON.parse(localStorage.getItem(storageKey(game))||'null')}catch{}
@@ -47,6 +50,13 @@ function selectedPanel(){
  const update=(key,v)=>change(()=>{if(selection.group==='exit'){if(key==='cell')f().exit=v;else if(key==='offset')f().exitOffset=v}else if(selection.group==='doors'){f().doors[selection.index]=v}else current()[key]=v});
  for(let i=0;i<2;i++)field(fields,i===0?'X':'Y',obj.cell[i],v=>{const c=[...obj.cell];c[i]=v;update('cell',c)},{type:'number',min:0,max:79,step:1});
  if(selection.group==='enemies'){field(fields,'Character model',obj.model||'',v=>change(()=>{if(v)current().model=v;else delete current().model}),{values:[{value:'',label:'Inherit enemy type'},...modelOptions()]});field(fields,'Enemy type',obj.type,v=>update('type',v),{values:Object.keys(project.enemies)});field(fields,'Angle (degrees)',Math.round((obj.angle||0)*180/Math.PI),v=>update('angle',v*Math.PI/180),{type:'number',step:1})}
+ if(['enemies','items','chests'].includes(selection.group)){
+  const adjust=(key,value)=>{change(()=>{current().visual={scale:1,yaw:0,lift:0,...current().visual,[key]:value}});if(selection?.group==='enemies')assetPreview.setVisual(current().model||project.enemies[current().type]?.model,current().visual)};
+  field(fields,'Visual scale',obj.visual?.scale??1,v=>adjust('scale',Math.max(.4,Math.min(2.5,v))),{type:'number',min:.4,max:2.5,step:.1});
+  field(fields,'Model yaw °',obj.visual?.yaw??0,v=>adjust('yaw',Math.max(-180,Math.min(180,v))),{type:'number',min:-180,max:180,step:5});
+  field(fields,'Height offset',obj.visual?.lift??0,v=>adjust('lift',Math.max(-.25,Math.min(.5,v))),{type:'number',min:-.25,max:.5,step:.05});
+  if(selection.group==='enemies')root.append(button('Preview selected model',()=>{const id=obj.model||project.enemies[obj.type]?.model;$('previewAsset').value='model:'+id;showPreview(id,obj.visual);$('assetStage').scrollIntoView({block:'nearest'})}));
+ }
  if(selection.group==='spawn')field(fields,'Angle (degrees)',Math.round((obj.angle||0)*180/Math.PI),v=>update('angle',v*Math.PI/180),{type:'number',step:1});
  if(selection.group==='items')field(fields,'Item type',obj.type,v=>update('type',v),{values:GAME[game].items});
  if(selection.group==='props'){
@@ -54,7 +64,7 @@ function selectedPanel(){
   field(fields,'Rotation (degrees)',Math.round((obj.rotation||0)*180/Math.PI),v=>update('rotation',v*Math.PI/180),{type:'number',step:1});
   if(obj.type==='sign')field(fields,'Sign text',obj.text||'ROOM',v=>update('text',v));
  }
- if(selection.group==='props'||(selection.group==='exit'&&game==='bell'))for(let i=0;i<2;i++)field(fields,i?'Offset Y':'Offset X',obj.offset?.[i]||0,v=>{const a=[...(obj.offset||[0,0])];a[i]=v;update('offset',a)},{type:'number',step:.05,min:-.5,max:.49});
+ if(['props','enemies','items','chests'].includes(selection.group)||(selection.group==='exit'&&game==='bell'))for(let i=0;i<2;i++)field(fields,i?'Offset Y':'Offset X',obj.offset?.[i]||0,v=>{const a=[...(obj.offset||[0,0])];a[i]=v;update('offset',a)},{type:'number',step:.05,min:-.5,max:.49});
  if(selection.group==='chests'){for(const k of ['gold','heal'])field(fields,k,obj[k],v=>update(k,v),{type:'number',min:0,step:1});field(fields,'Loot ID',obj.loot||'',v=>update('loot',v||null))}
  const actions=document.createElement('div');actions.className='subactions';root.append(actions);actions.append(button('Move on map',()=>setTool('move')));
  if(!['spawn','exit'].includes(selection.group))actions.append(button('Delete',()=>change(()=>{remove(f(),selection);selection=null;selectedCell=null;tool='select'}),'danger'));
@@ -87,6 +97,7 @@ function draw(){
  const groups=new Map();for(const p of placements(floor)){if(p.group==='doors')continue;const key=p.cell.join(',');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(p)}
  for(const p of groups.values()){const shown=p.find(v=>same(v,selection))||p[0];const [x,y]=shown.cell;const [label,color]=marker[shown.group];ctx.beginPath();ctx.arc((x+.5)*zoom,(y+.5)*zoom,zoom*.35,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.fillStyle='#11161a';ctx.font='bold '+Math.max(9,Math.round(zoom*.44))+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(p.length>1?label+'+':label,(x+.5)*zoom,(y+.5)*zoom)}
  for(const i of floor.items)for(const c of i.alternates||[]){ctx.strokeStyle='#70b9f5';ctx.lineWidth=2;ctx.strokeRect((c[0]+.2)*zoom,(c[1]+.2)*zoom,.6*zoom,.6*zoom)}
+ for(const z of floor.soundZones||[]){ctx.strokeStyle='#75d9ed88';ctx.lineWidth=1.5;ctx.setLineDash([4,4]);ctx.beginPath();ctx.arc((z.cell[0]+.5)*zoom,(z.cell[1]+.5)*zoom,z.range*zoom,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#75d9ed';ctx.beginPath();ctx.arc((z.cell[0]+.5)*zoom,(z.cell[1]+.5)*zoom,4,0,Math.PI*2);ctx.fill()}
  const obj=current()||(selectedCell?{cell:selectedCell}:null);if(obj){ctx.strokeStyle='#e8ffab';ctx.lineWidth=3;ctx.strokeRect(obj.cell[0]*zoom+1,obj.cell[1]*zoom+1,zoom-3,zoom-3)}
 }
 function coords(e){const r=canvas.getBoundingClientRect();return [Math.floor((e.clientX-r.left)/zoom),Math.floor((e.clientY-r.top)/zoom)]}
@@ -116,6 +127,8 @@ $('playtest').onclick=()=>{try{const p=previewProject(project,chapter,floorIndex
 window.addEventListener('keydown',e=>{if(!project||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?restore(redo,undo):restore(undo,redo)}});
 // ===== ASSET IMPORT AND INDIVIDUAL ASSIGNMENT =====
 const previewSound=new LevelSound();
+const assetPreview=new AssetPreview($('assetStage'),$('previewStatus'));
+let shelf=[];
 const imported=()=>project?.campaign.assetLibrary||{};
 const labelId=id=>id.replaceAll('-',' ');
 const customOptions=kind=>Object.entries(imported()).filter(([,a])=>a.kind===kind).map(([value,a])=>({value,label:a.name+' (imported)'}));
@@ -136,31 +149,31 @@ function assetPanel(){
   for(const key of keys)field(root,labelId(key),settingAtCell()?.materials?.[key]||'',v=>setSurface('cell',key,v),{values:surfaceOptions()});
  }else{root.textContent='Select a map cell to customize its material.'}
  const assets=$('assetList');assets.replaceChildren();const list=Object.entries(imported());$('assetUsage').textContent=Math.round(JSON.stringify(imported()).length/1024)+' KB / '+Math.round(MAX_EMBEDDED/1024)+' KB embedded · '+list.length+' imported assets';
- for(const [id,a] of list){const row=document.createElement('div');row.className='asset-row';if(a.kind==='material'){const img=document.createElement('img');img.src=a.color;img.alt='';row.append(img)}const label=document.createElement('div');label.textContent=a.name;const detail=document.createElement('small');detail.textContent=' · '+a.kind;label.append(detail);row.append(label);if(a.kind==='sound')row.append(button('▶',()=>{previewSound.stop();previewSound.play({asset:id,volume:1,pitch:1},imported())}));row.append(button('Remove',()=>{if(!confirm('Remove '+a.name+'? Assigned references must be changed first.'))return;change(()=>{const old=imported()[id];delete imported()[id];try{compileProject(project)}catch(e){imported()[id]=old;throw Error('Cannot remove: '+e.message)}})},'danger'));assets.append(row)}
- options($('soundEvent'),Object.entries(EVENTS[game]).map(([value,label])=>({value,label})),$('soundEvent').value);if(!cell)$('soundScope').value='level';$('soundScope').options[1].disabled=!cell;const enemy=game==='bell'&&selection?.group==='enemies';$('soundScope').options[2].disabled=!enemy;if(!enemy&&$('soundScope').value==='enemy')$('soundScope').value='level';soundFields();
+ for(const [id,a] of list){const row=document.createElement('div');row.className='asset-row';if(a.kind==='material'){const img=document.createElement('img');img.src=a.color;img.alt='';row.append(img)}const label=document.createElement('div');label.textContent=a.name;const detail=document.createElement('small');detail.textContent=' · '+a.kind;label.append(detail);row.append(label);if(a.kind==='sound')row.append(button('▶',()=>{previewSound.stop();previewSound.play({asset:id,volume:1,pitch:1},imported())}));row.append(button('Save to shelf',async()=>{try{await shelfSave(id,a);await refreshShelf();message('Saved '+a.name+' to the shared browser shelf.')}catch(e){message('Shelf save failed: '+e.message,true)}}));row.append(button('Remove',()=>{if(!confirm('Remove '+a.name+'? Assigned references must be changed first.'))return;change(()=>{const old=imported()[id];delete imported()[id];try{compileProject(project)}catch(e){imported()[id]=old;throw Error('Cannot remove: '+e.message)}})},'danger'));assets.append(row)}
+ options($('soundEvent'),Object.entries(EVENTS[game]).map(([value,label])=>({value,label})),$('soundEvent').value);if(!cell)$('soundScope').value='level';$('soundScope').options[1].disabled=!cell;const enemy=game==='bell'&&selection?.group==='enemies';$('soundScope').options[2].disabled=!enemy;if(!enemy&&$('soundScope').value==='enemy')$('soundScope').value='level';soundFields();zonePanel();previewOptions();renderShelf();
 }
 function soundFields(){
  if(!project)return;const root=$('soundFields'),scope=$('soundScope').value;const events=Object.entries(EVENTS[game]).filter(([id])=>scope!=='enemy'||['enemyStep','spotted','caught'].includes(id));options($('soundEvent'),events.map(([value,label])=>({value,label})),$('soundEvent').value);const event=$('soundEvent').value;root.replaceChildren();if(!event)return;
  const existing=(scope==='enemy'?current()?.audio:scope==='cell'?settingAtCell()?.audio:f().audio)?.[event];const config=existing||{asset:'',volume:1,pitch:1};
  const update=(key,value)=>change(()=>{const dest=scope==='enemy'?(current().audio??={}):scope==='cell'?(settingAtCell(true).audio??={}):(f().audio??={});const next={asset:'default',volume:1,pitch:1,...existing,[key]:value};if(!next.asset)delete dest[event];else dest[event]=next});
  field(root,'Sound effect',config.asset,v=>update('asset',v),{values:[{value:'',label:scope!=='level'?'Inherit level / cell sound':'Game default'},{value:'default',label:'Original game sound'},{value:'mute',label:'Mute event'},...customOptions('sound')]});
- if(imported()[config.asset]?.kind==='sound'){field(root,'Volume (0–100%)',Math.round(config.volume*100),v=>update('volume',Math.max(0,Math.min(100,v))/100),{type:'number',min:0,max:100,step:5});field(root,'Pitch / playback speed',config.pitch,v=>update('pitch',Math.max(.5,Math.min(2,v))),{type:'number',min:.5,max:2,step:.05});root.append(button('▶ Preview sound',()=>{previewSound.stop();previewSound.play(config,imported())}))}
+ if(imported()[config.asset]?.kind==='sound'){field(root,'Volume (0–100%)',Math.round(config.volume*100),v=>update('volume',Math.max(0,Math.min(100,v))/100),{type:'number',min:0,max:100,step:5});field(root,'Pitch / playback speed',config.pitch,v=>update('pitch',Math.max(.5,Math.min(2,v))),{type:'number',min:.5,max:2,step:.05});field(root,'Hearing radius (cells; 0 = anywhere)',config.range??0,v=>update('range',Math.max(0,Math.min(40,v))),{type:'number',min:0,max:40,step:1});field(root,'Random pitch variation (%)',Math.round((config.variation??0)*100),v=>update('variation',Math.max(0,Math.min(25,v))/100),{type:'number',min:0,max:25,step:5});field(root,'Alternate sound (random)',config.alternate||'',v=>update('alternate',v||undefined),{values:[{value:'',label:'None'},...customOptions('sound')]});root.append(button('▶ Preview sound',()=>{previewSound.stop();previewSound.play(config,imported())}))}
  else{const p=document.createElement('p');p.className='help';p.textContent='Import a sound to adjust volume and pitch, or mute this event. Game sounds use their existing settings.';root.append(p)}
 }
 $('soundEvent').onchange=soundFields;$('soundScope').onchange=soundFields;
 const asData=(file,mime)=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve('data:'+mime+';base64,'+String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file)});
-function importForm(kind){
+function importForm(kind,prefilled={}){
  if(!project||loading)return;const root=$('importForm');root.hidden=false;root.replaceChildren();const owner=project;
- const name=field(root,'Asset name','',()=>{}),files={};
- const addFile=(key,label,accept)=>{const wrapper=document.createElement('label');wrapper.textContent=label;const input=document.createElement('input');input.type='file';input.accept=accept;wrapper.append(input);root.append(wrapper);files[key]=input};
+ const initial=prefilled[kind==='material'?'color':'data'];const name=field(root,'Asset name',initial?.name.replace(/\.[^.]+$/,'')||'',()=>{}),files={};
+ const addFile=(key,label,accept)=>{const wrapper=document.createElement('label');wrapper.textContent=label;const input=document.createElement('input');input.type='file';input.accept=accept;wrapper.append(input);if(prefilled[key]){const note=document.createElement('small');note.textContent='Selected: '+prefilled[key].name;wrapper.append(note)}root.append(wrapper);files[key]=input};
  if(kind==='material'){addFile('color','Color / albedo (required)','image/png,image/jpeg,image/webp');addFile('normal','Normal map (optional)','image/png,image/jpeg,image/webp');addFile('roughness','Roughness map (optional)','image/png,image/jpeg,image/webp')}
  else if(kind==='character')addFile('data','Static GLB character (.glb) — simple mesh, Y up','.glb,model/gltf-binary');
  else addFile('data','Sound clip (WAV, MP3, OGG)','audio/wav,audio/mpeg,audio/ogg,.wav,.mp3,.ogg');
  const note=document.createElement('p');note.className='help';note.textContent='Max '+Math.round(MAX_ASSET_BYTES[kind]/1024)+' KB per file. '+(kind==='character'?'Simple, static GLB only; custom animations are not imported.':'Use files you own or are licensed to use.');root.append(note);
  const b=button('Import asset',async()=>{b.disabled=true;try{
-  const required=files[kind==='material'?'color':'data'].files[0];if(!required)throw Error('Choose a file first.');
+  const required=(files[kind==='material'?'color':'data'].files[0]||prefilled[kind==='material'?'color':'data']);if(!required)throw Error('Choose a file first.');
   const asset={kind,name:(name.value.trim()||required.name.replace(/\.[^.]+$/,'')).slice(0,100)};
-  for(const [key,input] of Object.entries(files)){const file=input.files[0];if(!file)continue;if(file.size>MAX_ASSET_BYTES[kind])throw Error(file.name+' is too large.');
+  for(const [key,input] of Object.entries(files)){const file=input.files[0]||prefilled[key];if(!file)continue;if(file.size>MAX_ASSET_BYTES[kind])throw Error(file.name+' is too large.');
    const ext=file.name.split('.').pop().toLowerCase();const mime=kind==='character'?'model/gltf-binary':kind==='material'?({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp'}[ext]):({wav:'audio/wav',mp3:'audio/mpeg',ogg:'audio/ogg'}[ext]);if(!mime)throw Error('Unsupported file type: '+file.name);
    asset[key]=await asData(file,mime);
   }
@@ -170,6 +183,33 @@ function importForm(kind){
   validateAssetLibrary({...imported(),[id]:asset});change(()=>{project.campaign.assetLibrary??={};project.campaign.assetLibrary[id]=asset});root.hidden=true;message('Imported '+asset.name+'. Assign it in a material, character or sound dropdown.');
  }catch(e){message('Asset import failed: '+e.message,true);note.textContent=e.message}finally{b.disabled=false}});root.append(b,button('Cancel',()=>{root.hidden=true}));
 }
+// ===== REUSABLE SHELF, PREVIEWS, DROP IMPORT AND AMBIENT ZONES =====
+function previewOptions(){
+ const list=[...Object.keys(MATERIALS).map(id=>({value:'material:'+id,label:labelId(id)})),...models.map(m=>({value:'model:'+m.id,label:m.name||labelId(m.id)})),...Object.entries(imported()).filter(([,a])=>a.kind!=='sound').map(([id,a])=>({value:(a.kind==='material'?'material:':'model:')+id,label:a.name+' (imported)'}))];options($('previewAsset'),list,$('previewAsset').value);
+}
+function showPreview(id,visual){const [kind,selected]=$('previewAsset').value.split(':');const target=id||selected;if(!target)return;const a=imported()[target],built=models.find(m=>m.id===target);assetPreview.show({kind:a?.kind==='material'||(!a&&kind==='material'&&!id)?'material':'model',id:target,pack:built?.pack||(game==='bell'?'characters':'monsters'),assets:imported(),visual})}
+$('showPreview').onclick=()=>showPreview();$('closePreview').onclick=()=>assetPreview.close();
+async function refreshShelf(){try{shelf=await shelfList();if(project)renderShelf()}catch{$('sharedAssets').textContent='Browser storage unavailable.'}}
+function renderShelf(){
+ const root=$('sharedAssets');root.replaceChildren();if(!shelf.length){root.textContent='No saved assets yet.';return}
+ for(const {id,asset} of shelf){const row=document.createElement('div');row.className='asset-row';const name=document.createElement('span');name.textContent=asset.name+' · '+asset.kind;row.append(name);
+ const add=button(Object.hasOwn(imported(),id)?'In project':'Use in project',()=>{try{validateAssetLibrary({...imported(),[id]:asset});change(()=>{project.campaign.assetLibrary??={};project.campaign.assetLibrary[id]=clone(asset)})}catch(e){message(e.message,true)}});add.disabled=Object.hasOwn(imported(),id);row.append(add,button('Remove',async()=>{if(!confirm('Remove from shelf? Existing project copies are unaffected.'))return;try{await shelfRemove(id);await refreshShelf()}catch(e){message(e.message,true)}},'danger'));root.append(row)}
+}
+function dropFiles(list){
+ const files=[...list];if(!files.length)return;
+ const kind=file=>/\.glb$/i.test(file.name)?'character':/\.(png|jpe?g|webp)$/i.test(file.name)?'material':/\.(wav|mp3|ogg)$/i.test(file.name)?'sound':null;
+ const k=kind(files[0]);if(!k||files.some(f=>kind(f)!==k)||(k!=='material'&&files.length!==1)){message('Drop one GLB or sound, or a matching set of material maps.',true);return}
+ const pre={};if(k==='material'){for(const f of files){const n=f.name.toLowerCase(),slot=/normal|nrm/.test(n)?'normal':/rough/.test(n)?'roughness':'color';if(pre[slot]){message('Choose only one '+slot+' map per import.',true);return}pre[slot]=f}if(!pre.color){message('A color/albedo image is required.',true);return}}else pre.data=files[0];importForm(k,pre);
+}
+const drop=$('assetDrop');drop.onclick=()=>$('assetFiles').click();drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('assetFiles').click()}};drop.ondragover=e=>{e.preventDefault();drop.classList.add('dragging')};drop.ondragleave=()=>drop.classList.remove('dragging');drop.ondrop=e=>{e.preventDefault();drop.classList.remove('dragging');dropFiles(e.dataTransfer.files)};$('assetFiles').onchange=()=>{dropFiles($('assetFiles').files);$('assetFiles').value=''};
+function zonePanel(){
+ const root=$('soundZones');root.replaceChildren();const cell=activeCell(),sound=customOptions('sound');$('addZone').disabled=!cell||!sound.length||(f().soundZones?.length||0)>=24;
+ for(const [i,z] of (f().soundZones||[]).entries()){const d=document.createElement('details');d.open=cellEq(z.cell,cell);const summary=document.createElement('summary');summary.textContent='Zone '+(i+1)+' · ['+z.cell.join(', ')+'] · '+z.range+' cells';d.append(summary);const fields=document.createElement('div');fields.className='fields';d.append(fields);
+ const upd=(key,value)=>change(()=>f().soundZones[i][key]=value);field(fields,'Loop sound',z.asset,v=>upd('asset',v),{values:sound});field(fields,'Radius (cells)',z.range,v=>upd('range',Math.max(1,Math.min(40,v))),{type:'number',min:1,max:40,step:1});field(fields,'Volume (%)',Math.round(z.volume*100),v=>upd('volume',Math.max(0,Math.min(100,v))/100),{type:'number',min:0,max:100,step:5});field(fields,'Pitch',z.pitch,v=>upd('pitch',Math.max(.5,Math.min(2,v))),{type:'number',min:.5,max:2,step:.05});
+ d.append(button('Move to selected cell',()=>{if(activeCell())upd('cell',[...activeCell()])}),button('Remove zone',()=>change(()=>f().soundZones.splice(i,1)),'danger'));root.append(d)}
+}
+$('addZone').onclick=()=>{if(!project||!activeCell()||!customOptions('sound').length)return;change(()=>{f().soundZones??=[];f().soundZones.push({cell:[...activeCell()],asset:customOptions('sound')[0].value,range:5,volume:.5,pitch:1})})};
+refreshShelf();
 $('addMaterial').onclick=()=>importForm('material');$('addCharacter').onclick=()=>importForm('character');$('addSound').onclick=()=>importForm('sound');
 getModelCatalog().then(c=>{models=c;if(project)refresh()}).catch(()=>{});
 load(game);

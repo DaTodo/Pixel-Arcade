@@ -19,13 +19,37 @@ export function validateAssetLibrary(assets={}){
 }
 export function materialId(id,assets){return Object.hasOwn(MATERIALS,id)||assets[id]?.kind==='material'}
 export function modelId(id,assets){assert(typeof id==='string'&&/^[a-z0-9-]+$/.test(id)&&(!id.startsWith('custom-')||assets[id]?.kind==='character'),'invalid character '+id);return id}
-export function compileAudio(v,assets,game){assert(object(v),'audio must be an object');for(const [k,a] of Object.entries(v)){assert(Object.hasOwn(EVENTS[game],k)&&object(a),'unknown sound event '+k);assert(a.asset==='mute'||a.asset==='default'||assets[a.asset]?.kind==='sound','unknown sound '+a.asset);assert(Number.isFinite(a.volume)&&a.volume>=0&&a.volume<=1&&Number.isFinite(a.pitch)&&a.pitch>=.5&&a.pitch<=2,'sound volume/pitch out of range')}return v}
+export function compileAudio(v,assets,game){assert(object(v),'audio must be an object');for(const [k,a] of Object.entries(v)){assert(Object.hasOwn(EVENTS[game],k)&&object(a),'unknown sound event '+k);assert(a.asset==='mute'||a.asset==='default'||assets[a.asset]?.kind==='sound','unknown sound '+a.asset);validateSound(a,assets,true)}return v}
+// Optional controls preserve the previous game defaults.
+function validateSound(a,assets,allowDefault=false){
+ assert(object(a)&&((allowDefault&&['mute','default'].includes(a.asset))||assets[a.asset]?.kind==='sound'),'unknown audio asset');
+ assert(Number.isFinite(a.volume)&&a.volume>=0&&a.volume<=1&&Number.isFinite(a.pitch)&&a.pitch>=.5&&a.pitch<=2,'sound volume/pitch out of range');
+ if(a.range!==undefined)assert(Number.isFinite(a.range)&&a.range>=0&&a.range<=40,'sound range must be 0–40 cells');
+ if(a.variation!==undefined)assert(Number.isFinite(a.variation)&&a.variation>=0&&a.variation<=.25,'pitch variation must be 0–25%');
+ if(a.alternate!==undefined)assert(assets[a.alternate]?.kind==='sound','unknown alternate sound');
+}
+export function compileVisual(v){
+ if(v===undefined)return {};
+ assert(object(v),'visual must be an object');
+ const scale=v.scale??1,yaw=v.yaw??0,lift=v.lift??0;
+ assert(Number.isFinite(scale)&&scale>=.4&&scale<=2.5&&Number.isFinite(yaw)&&Math.abs(yaw)<=180&&Number.isFinite(lift)&&lift>=-.25&&lift<=.5,'character visual transform out of range');
+ return {visual:{scale,yaw,lift}};
+}
+export function zoneSettings(zones,map,assets){
+ assert(Array.isArray(zones)&&zones.length<=24,'maximum 24 sound zones');
+ return zones.map(z=>{
+  assert(object(z)&&Array.isArray(z.cell)&&z.cell.length===2&&z.cell.every(Number.isInteger)&&map[z.cell[1]]?.[z.cell[0]]!==undefined,'sound zone outside map');
+  assert(Number.isFinite(z.range)&&z.range>=1&&z.range<=40,'zone radius must be 1–40 cells');
+  validateSound(z,assets);return {...z,x:z.cell[0]+.5,y:z.cell[1]+.5};
+ });
+}
 export function compileAppearance(f,map,assets,game){
  const result={};const materials=v=>{assert(object(v),'materials must be an object');for(const [k,id] of Object.entries(v))assert(SURFACES.includes(k)&&materialId(id,assets),'unknown surface/material '+k+': '+id);return {...v}};
  const audio=v=>compileAudio(v,assets,game);
  if(f.appearance)result.appearance=materials(f.appearance);
  if(f.audio)result.audio=audio(f.audio);
  if(f.surfaces){assert(object(f.surfaces),'surface overrides must be an object');result.surfaces={};for(const [key,v] of Object.entries(f.surfaces)){assert(/^\d+,\d+$/.test(key)&&object(v),'invalid cell override');const [x,y]=key.split(',').map(Number);assert(map[y]?.[x]!==undefined,'override outside map '+key);result.surfaces[key]={...(v.materials?{materials:materials(v.materials)}:{}),...(v.audio?{audio:audio(v.audio)}:{})}}}
+ if(f.soundZones)result.soundZones=zoneSettings(f.soundZones,map,assets);
  if(Object.keys(assets).length)result.assetLibrary=assets;return result;
 }
 export function surfaceId(f,key,x,y){return f?.surfaces?.[Math.floor(x)+','+Math.floor(y)]?.materials?.[key]||f?.appearance?.[key]}

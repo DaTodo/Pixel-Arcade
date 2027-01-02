@@ -26,7 +26,7 @@ export class BellRenderer{
   this.scene.add(new T.HemisphereLight(0x7999ac,0x453c32,.46));
   this.flashlight=new T.SpotLight(0xffefd3,125,20,.50,.72,2);this.flashlight.castShadow=true;this.flashlight.shadow.mapSize.set(512,512);this.flashlight.shadow.bias=-.00045;this.flashlight.shadow.normalBias=.025;this.scene.add(this.flashlight,this.flashlight.target);
   this.ambient=new T.PointLight(0x9bb7cd,2.8,4,2);this.scene.add(this.ambient);
-  this.lights=[];this.build(model.map);this.makeDoors(model);this.makeEnemy();this.monitorRig=monitorRig(this.enemy,{head:this.head,arms:this.arms,legs:this.legs});this.lastMonitorTime=0;this.loadMonitorModel();this.makeItems(model);this.makeFlashlight();this.scene.add(this.camera);this.quality='medium';this.size='';
+  this.lights=[];this.build(model.map);this.makeDoors(model);this.makeEnemy();if(model.enemy.visual)this.enemy.scale.setScalar(model.enemy.visual.scale);this.monitorRig=monitorRig(this.enemy,{head:this.head,arms:this.arms,legs:this.legs});this.lastMonitorTime=0;this.loadMonitorModel();this.makeItems(model);this.makeFlashlight();this.scene.add(this.camera);this.quality='medium';this.size='';
  }
  // ===== FALLBACK PROCEDURAL TEXTURES =====
  // Keep the original generated texture available until the shared PBR maps load.
@@ -115,10 +115,10 @@ export class BellRenderer{
     const box=new this.T.Box3().setFromObject(root),size=box.getSize(new this.T.Vector3()),center=box.getCenter(new this.T.Vector3());
     if(!Number.isFinite(size.y)||size.y<=0)throw Error('Empty character');
     const scale=2.35/size.y;root.scale.setScalar(scale);root.position.set(-center.x*scale,-box.min.y*scale,-center.z*scale);const holder=new this.T.Group();holder.add(root);root.name=this.model.enemy.stats.model;
-    holder.position.copy(this.enemy.position);holder.rotation.copy(this.enemy.rotation);this.scene.remove(this.enemy);this.scene.add(holder);this.enemy=holder;this.monitorRig=null;this.renderer.domElement.dataset.monitorModel=root.name;return;
+    holder.position.copy(this.enemy.position);holder.rotation.copy(this.enemy.rotation);holder.scale.copy(this.enemy.scale);this.scene.remove(this.enemy);this.scene.add(holder);this.enemy=holder;this.monitorRig=null;this.renderer.domElement.dataset.monitorModel=root.name;return;
    }
    if(!rig)throw new Error('Hall monitor is missing animation pivots');
-   root.position.copy(this.enemy.position);root.rotation.copy(this.enemy.rotation);root.rotation.x=0;
+   root.position.copy(this.enemy.position);root.rotation.copy(this.enemy.rotation);root.scale.copy(this.enemy.scale);root.rotation.x=0;
    this.scene.remove(this.enemy);this.scene.add(root);this.enemy=root;this.monitorRig=rig;this.head=rig.head;this.arms=rig.arms;this.legs=rig.legs;this.renderer.domElement.dataset.monitorModel=root.name;
   }catch(error){
    // Preserve gameplay, but expose restoration failures to browser diagnostics.
@@ -128,7 +128,7 @@ export class BellRenderer{
  // ===== PICKUPS =====
  // Each collectible has its own 3D mesh group keyed by item ID.
  makeItems(model){
-  const T=this.T;this.items=new Map();for(const i of model.items){const g=new T.Group();g.position.set(i.x*UNIT,.64,i.y*UNIT);this.scene.add(g);this.items.set(i.id,g);const color=i.id==='key'?0xffc777:i.id==='fuse'?0x81dce0:0xa8e8a3,mat=this.mat(color,{metalness:.35,emissive:color,emissiveIntensity:.25});
+  const T=this.T;this.items=new Map();for(const i of model.items){const g=new T.Group();g.position.set(i.x*UNIT,.64,i.y*UNIT);if(i.visual)g.scale.setScalar(i.visual.scale);this.scene.add(g);this.items.set(i.id,g);const color=i.id==='key'?0xffc777:i.id==='fuse'?0x81dce0:0xa8e8a3,mat=this.mat(color,{metalness:.35,emissive:color,emissiveIntensity:.25});
    if(i.id==='key'){this.mesh(new T.TorusGeometry(.15,.045,8,20),mat,g,0,.1,0);this.mesh(new T.BoxGeometry(.065,.36,.065),mat,g,0,-.2,0);this.mesh(new T.BoxGeometry(.14,.06,.07),mat,g,.05,-.31,0)}
    else if(i.id==='fuse'){this.mesh(new T.CylinderGeometry(.095,.095,.40,16),mat,g,0,0,0);for(const y of [-.21,.21])this.mesh(new T.CylinderGeometry(.115,.115,.10,16),this.mat(0x777e81,{metalness:.6}),g,0,y,0)}
    else this.mesh(new T.BoxGeometry(.22,.39,.16),mat,g,0,0,0);
@@ -159,10 +159,11 @@ export class BellRenderer{
   // Distance-driven stride plus eased articulated poses. Navigation, collisions
   // and enemy state are still calculated entirely by AfterBell.enemyStep().
   const e=model.enemy,dt=Math.max(0,Math.min(.1,t-this.lastMonitorTime));this.lastMonitorTime=t;
-  if(!this.monitorRig)this.enemy.rotation.y=Math.PI/2-e.angle;
-  const height=poseMonitor(this.monitorRig,{time:t,distance:e.walk,moving:e.moving,state:e.state,look:e.look,caught:!!model.caught,heading:Math.PI/2-e.angle},dt);
-  this.enemy.position.set(e.x*U,height,e.y*U);
-  for(const i of model.items){const g=this.items.get(i.id);g.visible=!i.taken;g.rotation.y=t*.8;g.position.y=.62+Math.sin(t*1.6)*.05}
+  const heading=Math.PI/2-e.angle+(e.visual?.yaw||0)*Math.PI/180;
+  if(!this.monitorRig)this.enemy.rotation.y=heading;
+  const height=poseMonitor(this.monitorRig,{time:t,distance:e.walk,moving:e.moving,state:e.state,look:e.look,caught:!!model.caught,heading},dt);
+  this.enemy.position.set(e.x*U,height+(e.visual?.lift||0)*U,e.y*U);
+  for(const i of model.items){const g=this.items.get(i.id);g.visible=!i.taken;g.rotation.y=t*.8+(i.visual?.yaw||0)*Math.PI/180;g.position.y=.62+Math.sin(t*1.6)*.05+(i.visual?.lift||0)*UNIT}
   this.renderer.render(this.scene,this.camera);
  }
  // ===== GPU CLEANUP =====

@@ -94,3 +94,37 @@ Export your work regularly. Publishing requires committing campaign.json
 (and enemies.json when changed), not uploading from the public editor.
 For bigger textures, models and sound banks, use repository assets instead
 of the embedded format; a separate asset-folder workflow is future work.
+
+## Editor workflow improvements
+
+Drop a single GLB, WAV, MP3, OGG, or a set of material images on the asset
+import area. For a material set, name normal and roughness files with
+"normal" / "rough" in their filenames. Confirm the name and import. File
+selection and the original limits remain available.
+
+Click **Save to shelf** next to an imported asset to keep an IndexedDB copy
+shared between the two games on this browser. In another game open Shared
+asset shelf and choose Use in project. This is not online/cloud storage.
+Each project copies imported data into its campaign export, so publishing
+and playtesting still work without access to the shelf.
+
+The 3D asset preview lets you browse original gallery assets and imported
+materials/models. Drag to orbit; close the preview to release GPU resources.
+Select an enemy and edit Visual scale, Model yaw, and Height offset; use
+Preview selected model. These settings change visual appearance in WebGL,
+not collision or AI. The dungeon compatibility renderer retains its sprites.
+Cell, patrol, and starting heading remain independent gameplay settings.
+
+The sound FX mixer supports hearing radius (0 = previous non-spatial
+behavior), random pitch variation and an optional alternate sound. Stereo
+panning and distance attenuation use the player position and heading;
+custom sounds do not yet include wall occlusion/reverb. Select a map cell
+and add an ambient sound zone to loop an imported effect within its radius.
+The map displays the zone outline. Up to four nearby zones play together;
+loops stop on exit, pause, mute, or level transition. Original game audio
+remains unchanged. Only import audio that you have rights to use.
+
+Visual scale/yaw/height also apply to collectible items and dungeon chests.
+Position offsets for enemies, pickups and chests are constrained to their
+selected map cell. The school furniture continues to use its existing position
+and rotation controls; its physical dimensions are unchanged.
