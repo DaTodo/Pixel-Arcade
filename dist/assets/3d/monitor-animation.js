@@ -8,9 +8,14 @@ export function monitorRig(root,legacy=null){
  const by=n=>root.getObjectByName(n);
  const head=legacy?.head||by('head'),arms=legacy?.arms||['leftArm','rightArm'].map(by),legs=legacy?.legs||['leftLeg','rightLeg'].map(by);
  if(!head||arms.some(n=>!n)||legs.some(n=>!n))return null;
- return {root,head,arms,legs,spine:by('spine'),elbows:['leftElbow','rightElbow'].map(by),knees:['leftKnee','rightKnee'].map(by),ankles:['leftAnkle','rightAnkle'].map(by),motion:0,run:0,search:0,caught:0,bob:0};
+ const additive=!!by('rpf-posture-v2'),jaw=additive?by('jawJoint'):null;
+ if(additive)root.traverse(n=>{if(n.isBone&&!n.userData.rpfRestRotation)n.userData.rpfRestRotation=[n.rotation.x,n.rotation.y,n.rotation.z]});
+ return {root,head,arms,legs,jaw,additive,spine:by('spine'),elbows:['leftElbow','rightElbow'].map(by),knees:['leftKnee','rightKnee'].map(by),ankles:['leftAnkle','rightAnkle'].map(by),motion:0,run:0,search:0,caught:0,bob:0};
 }
-function rot(node,axis,target,rate,dt){if(node)node.rotation[axis]=damp(node.rotation[axis],target,rate,dt)}
+// Creator-authored postures are the rest pose. Motion offsets layer on top;
+// legacy rigid models and imported animation clips retain their original behavior.
+function rot(node,axis,target,rate,dt){if(node){const rest=node.userData?.rpfRestRotation?.['xyz'.indexOf(axis)]??0;node.rotation[axis]=damp(node.rotation[axis],rest+target,rate,dt)}}
+export function resetMonitorPose(rig){if(!rig||rig.clipRig)return;if(rig.additive){rig.root.traverse(n=>{const rest=n.userData?.rpfRestRotation;if(rest)n.rotation.set(...rest)})}else for(const n of [rig.head,rig.spine,...rig.arms,...rig.legs,...rig.elbows,...rig.knees,...rig.ankles])if(n)n.rotation.set(0,0,0);rig.motion=rig.run=rig.search=rig.caught=rig.bob=0}
 export function poseMonitor(rig,{time=0,distance=0,moving=false,state='PATROL',look=0,caught=false,heading=null,motionScale=1},delta=1/60){
  if(!rig)return 0;
  const dt=clamp(delta,0,.1);
@@ -32,6 +37,7 @@ export function poseMonitor(rig,{time=0,distance=0,moving=false,state='PATROL',l
  rot(rig.head,'y',clamp(-look,-1.1,1.1),9,dt);
  rot(rig.head,'x',rig.search*.13*Math.sin(time*2)+.035*r-.13*c,8,dt);
  rot(rig.head,'z',rig.search*.05*Math.sin(time*1.4),6,dt);
+ if(rig.jaw)rot(rig.jaw,'x',c*.055+m*.008*Math.sin(time*6),8,dt);
  for(let i=0;i<2;i++){
   const s=Math.sin(phase+i*Math.PI),side=i===0?-1:1;
   // Negative shoulder rotation brings hands forward; knee flex bends heel back.

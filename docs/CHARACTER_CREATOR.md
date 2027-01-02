@@ -61,8 +61,7 @@ the resulting file. Preset JSON retains those parameters.
   published models need no separate textures.
 - Use Face view or Horror lighting to inspect the result. Gear options remain
   in Classic mode pending equipment support for skinned meshes.
-- Export or save to the private R2 library as before. Typical advanced models
-  are about 530–575 KiB, within the existing 768 KiB embedded-model limit.
+- Export or save to the private R2 library as before. Advanced models remain within the existing 768 KiB embedded-model limit.
   Multiple embedded models may hit the project-wide limit; use R2 to reuse them.
 
 Custom self-contained GLBs can now use the pinned Three.js GLTFLoader for
@@ -77,3 +76,38 @@ Supabase credentials or R2 bindings are modified.
 For full Node regression checks, supply the pinned Three module and the
 matching GLTFLoader module (with its imports resolved locally):
 `THREE_MODULE=/path/to/three.module.mjs GLTF_LOADER_MODULE=/path/to/GLTFLoader.mjs node tests/anatomical-creator.mjs`.
+
+
+## Face, expression and posture upgrade
+
+Open an anatomical character, expand **Facial anatomy** and use **Face view**
+to inspect the continuous head surface, eye sockets, eyes and eyelids, brow,
+nose, cheeks, lips, teeth, jaw, chin and ears. Adjust the individual sliders;
+**Expression** applies neutral, blank stare, angry, sinister smile, scream,
+fearful or snarl settings. Expression presets are editable, baked facial
+sculpts, not full facial morph animations. A weighted jaw bone adds a small
+attack motion in both game runtimes.
+
+**Skeleton & posture** offers upright, hunched, low/crawler-like, shambler,
+aggressive and distorted presets. Adjust spine, neck, head, shoulder,
+arm, elbow, wrist, pelvis, leg, knee, foot and asymmetry controls independently.
+New GLBs store their authored skeletal rest pose as standard node rotations;
+the shared runtime adds walking, search and attack motion relative to that
+pose. The low pose still uses biped locomotion. A ground correction is baked
+to keep the authored feet on the floor. The editor's **Authored rest pose**
+preview stops animation without discarding your posture. Runtime fitting and
+gameplay collision remain controlled by the level editor.
+
+**Facial skin details** provides pores, wrinkles, eye shadows, scars,
+blemishes and lip tint. The head has its own compressed embedded color,
+normal and roughness maps, normally 512² color and at most 256² supporting
+maps. Export retries with smaller face maps to stay within 768 KiB; no extra
+R2 texture objects are required. The texture cache is bounded and reuses maps
+when only geometry changes. Editable version-1 presets are compatible;
+existing saved GLBs remain immutable and old/Classic rigs still work. Newly
+exported anatomical presets use the new facial mesh, so re-exported legacy
+presets may look different.
+
+Regression: `THREE_MODULE=/path/to/three.module.mjs node tests/face-posture.mjs`
+checks PNG compression, saved controls, geometry, all postures, weighted jaw
+motion, ground alignment, independent rig cloning and the asset limit.
