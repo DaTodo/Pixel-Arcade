@@ -45,7 +45,56 @@ Material objects are shared: changing one affects every object using that ID.
 
 ## Where to go next
 
-The first props are code-defined assemblies, not imported GLB models. Next add
-a shared glTF/GLB model loader with original artist-created meshes (chairs,
-lockers, doors, carts, characters) and modular dungeon stone/wood assets.
-Test mobile performance before increasing texture dimensions or polygon counts.
+The initial code-defined locker and desk remain in use; the new GLB packs below expand the choices for future games. Test mobile performance before increasing texture dimensions or polygon counts.
+
+## Model packs: original GLB assets
+
+Version 2 includes 39 models in four standard glTF 2.0 binary (GLB) packs:
+12 dungeon, 12 school, 12 outdoor and three hall monitor variants. Models are
+original, stylized, low-poly geometry using shared opaque PBR materials.
+The packs can be imported into Blender individually; each named root is one
+reusable asset. They use Y-up coordinates and metres, with floor-level origins
+and +Z forward for characters. Parts may overlap intentionally as assemblies.
+They are not rigged/skinned; character limbs use separate joint groups.
+
+- `dist/assets/3d/models/dungeon.glb`: stone wall, arch, pillar, stairs, iron gate, door, treasure chest, barrel, torch, crate, altar and rubble.
+- `dist/assets/3d/models/school.glb`: locker, student desk, chair, teacher desk, chalkboard, bookshelf, file cabinet, water fountain, clock, bench, bin and janitor cart.
+- `dist/assets/3d/models/outdoor.glb`: pine, oak, birch, boulder, bush, grass, reeds, fallen log, fence, campfire, trail sign and footbridge.
+- `dist/assets/3d/models/characters.glb`: Night Monitor, Custodian and Prefect.
+- `dist/assets/3d/models/catalog.json`: names, IDs, descriptions and pack keys.
+- `dist/assets/3d/model-library.js`: compact runtime loader for these packs, with shared materials and mesh buffers.
+- `dist/asset-gallery/index.html`: interactive catalog (served at /asset-gallery/).
+- `scripts/generate-3d-models.py`: editable original model generator; run with Python 3 and NumPy from any directory.
+- `tests/model-library.mjs`: structure, plus optional actual Three.js runtime tests.
+
+### Use a model
+
+```js
+import {ModelLibrary} from './assets/3d/model-library.js';
+const models = new ModelLibrary(THREE);
+const arch = await models.create('dungeon', 'stone-arch');
+arch.position.set(3, 0, 6);
+scene.add(arch);
+const tree = await models.create('outdoor', 'oak-tree');
+scene.add(tree);
+// On scene exit, remove meshes and dispose this library.
+models.dispose();
+```
+
+The library loads each pack once, and creates independent model transforms
+while sharing geometry and materials. Do not dispose shared mesh geometry
+individually while other model instances are still in the scene. This loader
+supports the deliberately simple RetroPlayForge pack format (non-indexed
+triangle geometry, opaque PBR materials, TRS nodes); use Three.js's official
+GLTFLoader for arbitrary externally authored glTF files. These new GLB
+models have solid PBR colors, not UV texture maps; the existing school
+surface textures remain separate and continue to be used by After the Bell.
+
+### Hall monitor integration
+
+After the Bell starts with the previous procedural enemy as a fallback.
+It asynchronously swaps in `hall-monitor-night` when its GLB pack is loaded.
+Five local pivots named head, leftArm, rightArm, leftLeg and rightLeg receive
+the existing head-look and walk/chase animations. The position, AI, line
+of sight, difficulty and collision behavior remain unchanged. The two
+alternate models are available to preview and are not randomized in gameplay.

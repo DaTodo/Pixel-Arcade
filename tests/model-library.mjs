@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+import {ModelLibrary,decodePack,getModelCatalog} from '../dist/assets/3d/model-library.js';
+const url=new URL('../dist/assets/3d/models/',import.meta.url);
+const catalog=JSON.parse(await readFile(new URL('catalog.json',url),'utf8'));
+assert.equal(catalog.length,39);assert.equal(new Set(catalog.map(a=>a.id)).size,39);
+for(const [pack,count] of [['dungeon',12],['school',12],['outdoor',12],['characters',3]]){
+ const b=await readFile(new URL(pack+'.glb',url));assert.equal(b.toString('ascii',0,4),'glTF');assert.equal(b.readUInt32LE(4),2);assert.equal(b.readUInt32LE(8),b.length);const n=b.readUInt32LE(12),doc=JSON.parse(b.toString('utf8',20,20+n));const roots=doc.scenes[0].nodes.map(i=>doc.nodes[i].name);
+ assert.equal(roots.length,count);assert.deepEqual(roots,catalog.filter(a=>a.pack===pack).map(a=>a.id));assert.equal(b.toString('ascii',24+n,28+n),'BIN\0');
+ for(const node of doc.nodes){if(node.mesh!==undefined)assert.ok(doc.meshes[node.mesh]);for(const child of node.children||[])assert.ok(doc.nodes[child])}
+ for(const a of doc.accessors){assert.equal(a.componentType,5126);assert.equal(a.type,'VEC3');assert.ok(doc.bufferViews[a.bufferView].byteLength>=a.count*12)}
+}
+console.log('39 unique GLB assets and all 4 pack structures verified.');
+// For a deeper runtime check, point THREE_MODULE at the pinned Three.js 0.160.1 module.
+if(process.env.THREE_MODULE){
+ const T=await import(pathToFileURL(process.env.THREE_MODULE).href);const counts={};
+ const fetcher=async u=>{const file=u.pathname.split('/').at(-1);counts[file]=(counts[file]||0)+1;const data=await readFile(new URL(file,url));return {ok:true,json:async()=>JSON.parse(data.toString()),arrayBuffer:async()=>data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength)}};
+ const lib=new ModelLibrary(T,fetcher);assert.equal((await getModelCatalog(fetcher)).length,39);
+ for(const entry of catalog){const model=await lib.create(entry.pack,entry.id);assert.equal(model.name,entry.id);const bounds=new T.Box3().setFromObject(model);assert.ok(!bounds.isEmpty());assert.ok(bounds.min.y>-.11&&bounds.min.y<.28,entry.id+' floor origin '+bounds.min.y);
+  model.traverse(n=>{if(n.isMesh){assert.ok(n.geometry.attributes.position.count>=3);assert.ok(n.geometry.boundingSphere.radius>0);assert.ok(n.material.isMeshStandardMaterial)}});
+  if(entry.pack==='characters')for(const pivot of ['head','leftArm','rightArm','leftLeg','rightLeg'])assert.ok(model.getObjectByName(pivot),pivot);
+ }
+ for(const pack of ['dungeon','school','outdoor','characters'])assert.equal(counts[pack+'.glb'],1);
+ const a=await lib.create('characters','hall-monitor-night'),b=await lib.create('characters','hall-monitor-night');assert.notEqual(a,b);assert.notEqual(a.getObjectByName('head'),b.getObjectByName('head'));
+ let geometry,material; a.traverse(n=>{if(n.isMesh){geometry=n.geometry;material=n.material}});let disposed=false,disposedMaterial=false;geometry.addEventListener('dispose',()=>disposed=true);material.addEventListener('dispose',()=>disposedMaterial=true);
+ lib.dispose();assert.ok(disposed&&disposedMaterial);await assert.rejects(lib.create('school','school-desk'));
+ console.log('Real Three.js: all 39 models decoded, bounds, pivots, pack cache, cloning and disposal passed.');
+}

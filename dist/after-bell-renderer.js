@@ -1,6 +1,7 @@
 // Three.js is loaded only when this optional 3D game is started.
 // Pinned MIT-licensed release; no other arcade game requires this CDN.
 import {UNIT,BELL_LOCKERS,BELL_DESKS,doorLeaf,BELL_EXIT,BELL_BREAKER} from './after-bell.js';
+import {ModelLibrary} from './assets/3d/model-library.js';
 import {MaterialLibrary} from './assets/3d/material-library.js';
 import {placeSchoolProp} from './assets/3d/prefabs/school-props.js';
 // Pinned dependency; loaded only when someone starts After the Bell.
@@ -18,10 +19,11 @@ export class BellRenderer{
   this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFSoftShadowMap;
   host.prepend(this.renderer.domElement);this.materials=[];this.textures=[];this.geometries=[];this.batches=new Map();this.unitGeometry=new T.BoxGeometry(1,1,1);this.geometries.push(this.unitGeometry);
   this.assets=new MaterialLibrary(T,this.renderer.capabilities.getMaxAnisotropy());
+  this.models=new ModelLibrary(T);this.disposed=false;
   this.scene.add(new T.HemisphereLight(0x7999ac,0x453c32,.46));
   this.flashlight=new T.SpotLight(0xffefd3,125,20,.50,.72,2);this.flashlight.castShadow=true;this.flashlight.shadow.mapSize.set(512,512);this.flashlight.shadow.bias=-.00045;this.flashlight.shadow.normalBias=.025;this.scene.add(this.flashlight,this.flashlight.target);
   this.ambient=new T.PointLight(0x9bb7cd,2.8,4,2);this.scene.add(this.ambient);
-  this.lights=[];this.build(model.map);this.makeDoors(model);this.makeEnemy();this.makeItems(model);this.makeFlashlight();this.scene.add(this.camera);this.quality='medium';this.size='';
+  this.lights=[];this.build(model.map);this.makeDoors(model);this.makeEnemy();this.loadMonitorModel();this.makeItems(model);this.makeFlashlight();this.scene.add(this.camera);this.quality='medium';this.size='';
  }
  // ===== FALLBACK PROCEDURAL TEXTURES =====
  // Keep the original generated texture available until the shared PBR maps load.
@@ -104,6 +106,18 @@ export class BellRenderer{
   const eye=this.mat(0x1b1519,{emissive:0x381722,emissiveIntensity:.25});for(const x of [-.075,.075])this.mesh(new T.SphereGeometry(.036,8,6),eye,face,x,.12,.177);
   this.arms=[];this.legs=[];for(const side of [-1,1]){const arm=new T.Group();arm.position.set(side*.34,1.77,0);root.add(arm);this.mesh(new T.CapsuleGeometry(.105,.58,4,10),coat,arm,0,-.34,0);this.mesh(new T.SphereGeometry(.105,10,8),skin,arm,0,-.72,0);this.arms.push(arm);const leg=new T.Group();leg.position.set(side*.16,.94,0);root.add(leg);this.mesh(new T.CapsuleGeometry(.13,.66,4,10),pants,leg,0,-.43,0);this.mesh(new T.BoxGeometry(.24,.14,.37),shoe,leg,0,-.88,.065);this.legs.push(leg)}
  }
+ // Load the original GLB character after scene startup. Keep the old model
+ // visible until all five animation pivots are available; no gameplay changes.
+ async loadMonitorModel(){
+  try{
+   const root=await this.models.create('characters','hall-monitor-night');
+   if(this.disposed)return;
+   const head=root.getObjectByName('head'),arms=['leftArm','rightArm'].map(n=>root.getObjectByName(n)),legs=['leftLeg','rightLeg'].map(n=>root.getObjectByName(n));
+   if(!head||arms.some(a=>!a)||legs.some(a=>!a))return;
+   root.position.copy(this.enemy.position);root.rotation.copy(this.enemy.rotation);
+   this.scene.remove(this.enemy);this.scene.add(root);this.enemy=root;this.head=head;this.arms=arms;this.legs=legs;
+  }catch{/* The original procedural hall monitor remains active if loading fails. */}
+ }
  // ===== PICKUPS =====
  // Each collectible has its own 3D mesh group keyed by item ID.
  makeItems(model){
@@ -144,5 +158,5 @@ export class BellRenderer{
  }
  // ===== GPU CLEANUP =====
  // Dispose materials, textures, geometry and DOM canvas, preventing leaks on restart.
- dispose(){this.assets.dispose();for(const m of this.materials)m.dispose();for(const t of this.textures)t.dispose();for(const g of this.geometries)g.dispose();this.renderer.dispose();this.renderer.domElement.remove()}
+ dispose(){this.disposed=true;this.models.dispose();this.assets.dispose();for(const m of this.materials)m.dispose();for(const t of this.textures)t.dispose();for(const g of this.geometries)g.dispose();this.renderer.dispose();this.renderer.domElement.remove()}
 }
