@@ -116,7 +116,10 @@ export class BellRenderer extends Scene3D{
     const box=new this.T.Box3().setFromObject(root),size=box.getSize(new this.T.Vector3()),center=box.getCenter(new this.T.Vector3());
     if(!Number.isFinite(size.y)||size.y<=0)throw Error('Empty character');
     const scale=2.35/size.y;root.scale.setScalar(scale);root.position.set(-center.x*scale,-box.min.y*scale,-center.z*scale);const holder=new this.T.Group();holder.add(root);root.name=this.model.enemy.stats.model;
-    holder.position.copy(this.enemy.position);holder.rotation.copy(this.enemy.rotation);holder.scale.copy(this.enemy.scale);this.scene.remove(this.enemy);this.scene.add(holder);this.enemy=holder;this.monitorRig=null;this.renderer.domElement.dataset.monitorModel=root.name;return;
+    holder.position.copy(this.enemy.position);holder.rotation.copy(this.enemy.rotation);holder.scale.copy(this.enemy.scale);this.scene.remove(this.enemy);this.scene.add(holder);this.enemy=holder;
+    // Procedural imports with named joints use the same animation as built-in actors.
+    // Truly static imported props retain their original behavior. Turn the fitted holder.
+    this.monitorRig=rig?{...rig,root:holder}:null;this.renderer.domElement.dataset.monitorModel=root.name;return;
    }
    if(!rig)throw new Error('Hall monitor is missing animation pivots');
    root.position.copy(this.enemy.position);root.rotation.copy(this.enemy.rotation);root.scale.copy(this.enemy.scale);root.rotation.x=0;
