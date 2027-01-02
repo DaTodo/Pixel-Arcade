@@ -1,0 +1,249 @@
+{
+  "chapters": [
+    {
+      "id": "ember-seal",
+      "title": "Chapter I: The Ember Seal",
+      "opening": "A fire beneath the old watchtower has gone silent. The village needs the Ember Seal before the darkness spreads.",
+      "ending": "The Ember Seal warms in your hand. Far below, a sealed passage answers its light. Your story is only beginning.",
+      "floors": [
+        {
+          "name": "Lost Watchtower",
+          "story": "Find the bronze sigil to open the stairwell. The old watchmen no longer answer to the living.",
+          "theme": "slate",
+          "goal": "Find the bronze sigil",
+          "required": [
+            "sigil"
+          ],
+          "lockedMessage": "The gate needs the bronze sigil.",
+          "map": [
+            "###############",
+            "#.....#.RR.111#",
+            "#..........121#",
+            "#.....#...P111#",
+            "#.....#.W....B#",
+            "##.####...#.###",
+            "##.####...#.###",
+            "##.####.......#",
+            "#.....##.#....#",
+            "#.............#",
+            "#..C..####....#",
+            "#.....####....#",
+            "###############"
+          ],
+          "spawn": {
+            "cell": [2, 2],
+            "angle": 0
+          },
+          "doors": [
+            [6, 2],
+            [2, 6],
+            [11, 5]
+          ],
+          "enemies": [
+            {
+              "type": "shade",
+              "cell": [4, 3],
+              "angle": 0,
+              "patrol": [
+                [5, 3],
+                [5, 1],
+                [3, 1]
+              ]
+            },
+            {
+              "type": "shade",
+              "cell": [9, 2],
+              "angle": 3.141592653589793,
+              "patrol": [
+                [12, 2],
+                [12, 3],
+                [8, 3]
+              ]
+            },
+            {
+              "type": "sentinel",
+              "cell": [4, 10],
+              "angle": 1.5707963267948966,
+              "patrol": [
+                [4, 11],
+                [2, 11],
+                [2, 9]
+              ]
+            },
+            {
+              "type": "shade",
+              "cell": [11, 9],
+              "angle": -1.5707963267948966,
+              "patrol": [
+                [13, 9],
+                [13, 11],
+                [11, 11]
+              ]
+            }
+          ],
+          "items": [
+            {
+              "type": "potion",
+              "cell": [2, 3]
+            },
+            {
+              "type": "coins",
+              "cell": [7, 2]
+            },
+            {
+              "type": "sigil",
+              "cell": [2, 10]
+            },
+            {
+              "type": "potion",
+              "cell": [8, 6]
+            },
+            {
+              "type": "coins",
+              "cell": [12, 2]
+            }
+          ],
+          "chests": [
+            {
+              "cell": [8, 3],
+              "gold": 25,
+              "heal": 12,
+              "loot": "tempered-weapon"
+            },
+            {
+              "cell": [4, 11],
+              "gold": 18,
+              "heal": 10,
+              "loot": "field-armor"
+            }
+          ],
+          "exit": [12, 10]
+        },
+        {
+          "name": "Ember Vault",
+          "story": "Recover the Ember Seal and defeat the Hollow Warden. The escape arch lies beyond the vault.",
+          "theme": "ember",
+          "goal": "Recover the Seal and defeat the Warden",
+          "required": [
+            "relic",
+            "wardenDefeated"
+          ],
+          "lockedMessage": "Escape requires the Ember Seal and the Warden defeated.",
+          "map": [
+            "###############",
+            "#.............#",
+            "#.......R.....#",
+            "#........W....#",
+            "#........P...B#",
+            "#..#######..###",
+            "#..#..........#",
+            "#.....#..1111.#",
+            "#..#..#..1221C#",
+            "#.....#..P111.#",
+            "#.............#",
+            "#.....#.......#",
+            "###############"
+          ],
+          "spawn": {
+            "cell": [2, 2],
+            "angle": 0
+          },
+          "doors": [
+            [3, 7],
+            [6, 6],
+            [6, 10]
+          ],
+          "enemies": [
+            {
+              "type": "sentinel",
+              "cell": [4, 2],
+              "angle": 3.141592653589793,
+              "patrol": [
+                [4, 4],
+                [2, 4],
+                [2, 1]
+              ]
+            },
+            {
+              "type": "shade",
+              "cell": [9, 2],
+              "angle": 0,
+              "patrol": [
+                [12, 2],
+                [12, 4],
+                [8, 4]
+              ]
+            },
+            {
+              "type": "sentinel",
+              "cell": [2, 10],
+              "angle": 1.5707963267948966,
+              "patrol": [
+                [4, 10],
+                [4, 11],
+                [1, 11]
+              ]
+            },
+            {
+              "type": "warden",
+              "cell": [10, 8],
+              "angle": 1.5707963267948966,
+              "patrol": [
+                [10, 10],
+                [8, 10],
+                [8, 8]
+              ]
+            },
+            {
+              "type": "shade",
+              "cell": [11, 8],
+              "angle": -1.5707963267948966,
+              "patrol": [
+                [12, 8],
+                [12, 9],
+                [11, 9]
+              ]
+            }
+          ],
+          "items": [
+            {
+              "type": "potion",
+              "cell": [3, 3]
+            },
+            {
+              "type": "coins",
+              "cell": [7, 2]
+            },
+            {
+              "type": "potion",
+              "cell": [2, 9]
+            },
+            {
+              "type": "potion",
+              "cell": [8, 7]
+            },
+            {
+              "type": "relic",
+              "cell": [12, 8]
+            }
+          ],
+          "chests": [
+            {
+              "cell": [8, 3],
+              "gold": 30,
+              "heal": 12,
+              "loot": "swift-charm"
+            },
+            {
+              "cell": [8, 9],
+              "gold": 35,
+              "heal": 16,
+              "loot": "iron-armor"
+            }
+          ],
+          "exit": [12, 11]
+        }
+      ]
+    }
+  ]
+}

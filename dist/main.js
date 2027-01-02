@@ -4,6 +4,7 @@ import {MarshAudio} from './marsh-audio.js';
 import {BellAudio} from './after-bell-audio.js';
 import {loadThree,BellRenderer} from './after-bell-renderer.js';
 import {DungeonRenderer} from './dungeon-renderer.js';
+import {loadDungeonData} from './dungeon-data.js';
 import {W,H,games,drawArt} from './games.js';
 import {characterClasses,getClass,describeCharacter,attributes,attributeNames} from './dungeon-characters.js';
 import {GameInput,joystickAt,landscapeAction} from './game-input.js';
@@ -344,11 +345,12 @@ async function start(confirmed=false){
  // The dungeon uses the same simulation in WebGL and raycast mode.
  if(game.id==='depths'){
   mode='starting';overlay('DUNGEON DEPTHS','Entering the dungeon…','Loading the real-time 3D environment.',null);
-  let T;try{T=await loadThree()}catch(error){console.warn('Dungeon Depths: Three.js unavailable',error)}
+  const [T,data]=await Promise.all([loadThree().catch(error=>{console.warn('Dungeon Depths: Three.js unavailable',error);return null}),loadDungeonData()]);
+  if(data.source==='fallback')console.warn('Dungeon Depths: using validated backup map',data.error);
   if(runEpoch!==epoch||active!==game||mode!=='starting')return;
-  model=new game.Game(api(),Math.random,{classId:selectedClass});model.quality=bellQuality;
+  model=new game.Game(api(),Math.random,{classId:selectedClass,data});model.quality=bellQuality;
   if(T){try{model.mount(new DungeonRenderer(T,$('screen'),model))}catch(error){console.warn('Dungeon Depths: WebGL unavailable',error)}}
-  localRunNotice=model.renderer?'Local adventure · 3D':'Local adventure · compatibility mode';mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncDepthControls();syncLandscape();return;
+  localRunNotice=(model.renderer?'Local adventure · 3D':'Local adventure · compatibility mode')+(data.source==='fallback'?' · Backup map':'');mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncDepthControls();syncLandscape();return;
  }
  // Local adventures never start a ranked server run.
  if(game.ranked===false){playRun(null,'Local adventure · no ranked score');return}

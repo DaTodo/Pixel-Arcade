@@ -1,0 +1,44 @@
+{
+  "shade": {
+    "initiative": 1,
+    "movement": 3.25,
+    "name": "Hollow shade",
+    "hp": 11,
+    "ac": 10,
+    "attack": 1,
+    "damage": 4,
+    "speed": 1.02,
+    "xp": 20,
+    "score": 120,
+    "sprite": "shade",
+    "model": "hollow-shade"
+  },
+  "sentinel": {
+    "initiative": 0,
+    "movement": 2.5,
+    "name": "Stone sentinel",
+    "hp": 16,
+    "ac": 12,
+    "attack": 2,
+    "damage": 5,
+    "speed": 0.83,
+    "xp": 30,
+    "score": 200,
+    "sprite": "sentinel",
+    "model": "stone-sentinel"
+  },
+  "warden": {
+    "initiative": 2,
+    "movement": 2.75,
+    "name": "Hollow Warden",
+    "hp": 35,
+    "ac": 13,
+    "attack": 3,
+    "damage": 7,
+    "speed": 0.76,
+    "xp": 70,
+    "score": 900,
+    "sprite": "warden",
+    "model": "hollow-warden"
+  }
+}

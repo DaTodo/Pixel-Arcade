@@ -10,7 +10,9 @@ view over that model, not a second game implementation.
 | dist/dungeon-depths.js | Game simulation, classes, inventory, enemy AI, initiative, dice results, map exploration and HUD. |
 | dist/dungeon-renderer.js | Reusable Three.js scene, camera, textures, GPU instancing, imported props and monsters, lights and doors. |
 | dist/raycast.js | Grid geometry and collision, door segments, line of sight and world-to-screen projection. |
-| dist/dungeon-chapters.js | Campaign maps and enemy/chest/item placement. |
+| dist/dungeon-data/campaign.json | Editable ASCII maps and enemy/chest/item placement. |
+| dist/dungeon-data/enemies.json | Editable enemy stats and model IDs. |
+| dist/dungeon-chapters.js | Generated compatibility backup; do not edit manually. |
 | dist/dungeon-lighting.js | Torch/orb radius, falloff and flicker. |
 | dist/assets/3d/model-library.js | Shared GLB loading and cloning. |
 | dist/assets/3d/monster-animation.js | Reusable monster motion. |
@@ -58,3 +60,5 @@ node tests/smoke.mjs
 The full test uses actual Three.js math, geometry and model decoding and mocks
 the browser GPU renderer; actual device rendering/performance should also be
 tested. No simulation rules or campaign content have been changed.
+
+See [Dungeon map editing](DUNGEON_MAPS.md) for the JSON layout and map legend.
