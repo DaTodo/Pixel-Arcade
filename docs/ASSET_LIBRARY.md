@@ -104,3 +104,29 @@ alternate models are available to preview and are not randomized in gameplay.
 - `tests/monitor-animation.mjs`: stride, joint articulation, easing, search, capture and turning tests.
 
 Night Monitor remains the default in the game. Custodian and Prefect are gallery assets for future levels. Movement, AI, hit/collision sizes, scoring and audio are unchanged. These are stylized articulated meshes, not a weighted skeleton or motion-capture rig. The embedded textures multiply uniform/skin material tints and are shared across the three designs.
+
+## Dungeon monster collection
+
+Six original reusable GLB models in `dist/assets/3d/models/monsters.glb`.
+Hollow Shade, Stone Sentinel and Hollow Warden correspond to the existing
+Dungeon Depths enemy types. Ashbone Guard, Mirefang Crawler and Rift Golem are
+ready for future chapters; they do not change current enemy placement or stats.
+Humanoids have joint groups compatible with the shared pose system; the six-legged
+crawler has its own leg pivots and preview animation.
+
+The current Dungeon Depths renderer is a 2.5D raycaster, not Three.js. To use the
+new art now without rewriting the game, `monster-sprites.webp` contains 24
+transparent model-rendered frames (four directions, idle/attack, three enemies).
+`dist/assets/3d/monster-sprites.js` selects and shades those frames. The raycaster
+draws them in its existing wall/cover depth strips, preserving fog, orientation,
+targeting, combat, and the original pixel-art fallback. These are pre-rendered
+sprites in the present game, not real-time skeletal 3D meshes.
+
+Regenerate the models and atlas:
+1. `python scripts/generate-3d-models.py` (NumPy/Pillow)
+2. `blender -b -t 2 --python scripts/render-monster-sprites.py`
+3. `python scripts/prepare-monster-sprites.py`
+
+Gallery: /asset-gallery/?collection=monsters. Editable model designs:
+`scripts/dungeon_monster_models.py`. Animation preview adapter:
+`dist/assets/3d/monster-animation.js`. Tests: `tests/monster-sprites.mjs`.

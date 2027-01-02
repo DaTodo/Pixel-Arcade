@@ -232,5 +232,41 @@
     "name": "The Prefect",
     "description": "Tall, narrow silhouette, long maroon coat, glasses and ID card",
     "pack": "characters"
+  },
+  {
+    "id": "hollow-shade",
+    "name": "Hollow Shade",
+    "description": "Hooded specter in torn teal robes; original Dungeon Depths enemy",
+    "pack": "monsters"
+  },
+  {
+    "id": "stone-sentinel",
+    "name": "Stone Sentinel",
+    "description": "Armored animated masonry guardian with amber rune core",
+    "pack": "monsters"
+  },
+  {
+    "id": "hollow-warden",
+    "name": "Hollow Warden",
+    "description": "Horned bronze-armored chapter boss with ember eyes and broad sword",
+    "pack": "monsters"
+  },
+  {
+    "id": "ashbone-guard",
+    "name": "Ashbone Guard",
+    "description": "Undead skeletal guard with battered helmet and ribcage",
+    "pack": "monsters"
+  },
+  {
+    "id": "mirefang-crawler",
+    "name": "Mirefang Crawler",
+    "description": "Six-legged cave creature with mossy carapace and ivory mandibles",
+    "pack": "monsters"
+  },
+  {
+    "id": "rift-golem",
+    "name": "Rift Golem",
+    "description": "Ancient heavy quartz-stone construct with violet crystal core",
+    "pack": "monsters"
   }
 ]
