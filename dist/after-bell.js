@@ -69,7 +69,7 @@ export class AfterBell{
   this.props=this.floor.props;this.lockers=propsOf(this.floor,'locker');this.desks=propsOf(this.floor,'desk').map(({x,y})=>[x,y]);this.fixtures={lockers:this.lockers,desks:this.desks};
   this.exit=this.floor.exit;this.breaker=propsOf(this.floor,'breaker')[0];this.patrol=this.floor.enemies[0].patrol;
   this.doors=makeDoors(this.floor);this.doorNoise=null;this.exertion=0;this.tension=0;this.running=false;this.caught=0;
-  const e=this.floor.enemies[0];this.enemy={type:e.type,x:e.x,y:e.y,angle:e.angle,stats:(options.data?.enemyStats||enemyStats)[e.type],state:'PATROL',patrol:0,goal:null,path:[],repath:0,memory:0,walk:0,step:0,look:0,scan:0,pause:0,previousState:'PATROL'};
+  const e=this.floor.enemies[0];this.enemy={type:e.type,...(e.audio?{audio:e.audio}:{}),x:e.x,y:e.y,angle:e.angle,stats:{...(options.data?.enemyStats||enemyStats)[e.type],...(e.model?{model:e.model}:{})},state:'PATROL',patrol:0,goal:null,path:[],repath:0,memory:0,walk:0,step:0,look:0,scan:0,pause:0,previousState:'PATROL'};
   // Choose from the primary cell and optional alternates on every restart.
   this.items=this.floor.items.map(i=>({id:i.type,...choose(rng,[{x:i.x,y:i.y},...i.alternates]),taken:false}));
   // Initial stamina, battery and quest state; score is local, not ranked.
@@ -139,7 +139,7 @@ export class AfterBell{
   else if((heard||noise)&&e.state!=='CHASE'){e.state='INVESTIGATE';e.goal=heard?{x:p.x,y:p.y}:{x:this.doorNoise.x,y:this.doorNoise.y};e.memory=c.memory;e.repath=0}
   else if(e.state==='CHASE'){e.memory-=dt;if(e.memory<=0){e.state='SEARCH';e.memory=c.searchMemory;e.scan=0;e.repath=0}}
   else if(e.state==='INVESTIGATE'||e.state==='SEARCH'){e.memory-=dt;if(e.memory<=0){e.state='PATROL';e.goal=null;e.repath=0}}
-  if(e.state!==e.previousState){if(e.state==='CHASE')this.api.bellEvent?.('spotted',{x:e.x,y:e.y});e.previousState=e.state}
+  if(e.state!==e.previousState){if(e.state==='CHASE')this.api.bellEvent?.('spotted',{x:e.x,y:e.y,audio:e.audio});e.previousState=e.state}
   // Progress through the patrol waypoints, occasionally pausing at each one.
   if(e.state==='PATROL'){e.goal=this.patrol[e.patrol];if(dist(e,e.goal)<.35){e.patrol=(e.patrol+1)%this.patrol.length;e.pause=c.patrolPause+this.rng()*c.patrolPauseRandom;e.goal=this.patrol[e.patrol];e.repath=0}}
   // Replan periodically instead of running a grid search every frame.
@@ -157,7 +157,7 @@ export class AfterBell{
     // Enemy movement speeds in cells per second. Increase CHASE speed for difficulty.
     else {const speed=e.state==='CHASE'?c.chaseSpeed:e.state==='SEARCH'||e.state==='INVESTIGATE'?c.searchSpeed:c.speed,step=Math.min(speed*dt,dist(e,target)),before={x:e.x,y:e.y};
      move(this.map,e,Math.cos(a)*step,Math.sin(a)*step,.18,this.doors,this.fixtures);moved=dist(before,e);e.walk+=moved;e.step+=moved;
-     if(e.step>(e.state==='CHASE'?.42:.55)){e.step=0;this.api.bellEvent?.('enemyStep',{x:e.x,y:e.y,running:e.state==='CHASE'});}
+     if(e.step>(e.state==='CHASE'?.42:.55)){e.step=0;this.api.bellEvent?.('enemyStep',{x:e.x,y:e.y,audio:e.audio,running:e.state==='CHASE'});}
     }
    }else if(e.state==='INVESTIGATE'){e.state='SEARCH';e.memory=c.investigateSearchMemory;e.scan=0}
   }
@@ -168,7 +168,7 @@ export class AfterBell{
   const proximity=clamp(1-d/8,0,1);const threat=e.state==='CHASE'?Math.max(.67,proximity):Math.max(proximity*.78,e.state==='SEARCH'?.35:0);
   this.tension+=(threat-this.tension)*Math.min(1,dt*(threat>this.tension?3:0.75));
   // A close visible player triggers the brief capture animation, then game over.
-  if(!this.hidden&&dist(e,p)<c.captureDistance&&this.sight(e,p,this.crouched)){this.hp=0;this.caught=.01;this.api.bellEvent?.('caught',{x:e.x,y:e.y})}
+  if(!this.hidden&&dist(e,p)<c.captureDistance&&this.sight(e,p,this.crouched)){this.hp=0;this.caught=.01;this.api.bellEvent?.('caught',{x:e.x,y:e.y,audio:e.audio})}
  }
  // ===== PER-FRAME PLAYER UPDATE =====
  // dt is elapsed seconds, capped at 0.05 so lag does not cause large physics jumps.

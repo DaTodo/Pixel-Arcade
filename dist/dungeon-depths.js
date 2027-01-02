@@ -306,7 +306,7 @@ export class DungeonDepths {
   this.doors=f.doors.map(d=>{const x=Math.floor(d.x),y=Math.floor(d.y);return {...d,axis:!f.map[y][x-1]&&!f.map[y][x+1]?'x':'y',swing:1,progress:0,opening:false,open:false}});for(const d of this.doors)this.map[Math.floor(d.y)][Math.floor(d.x)]=2;
   this.chests=f.chests.map(o=>({...o,sprite:'chest',opened:false}));
   this.encounter=null;this.swing=0;this.guard=false;this.combatEffects=[];
-  this.enemies=f.enemies.map((e,index)=>({...e,...this.enemyStats[e.type],suspicion:0,investigate:null,searchSweep:0,patrolIndex:e.patrol.length>1?1:0,patrolWait:.8+index*.18,maxHp:this.enemyStats[e.type].hp,cool:0,pathTime:0,target:null,lastSeen:null,alertTime:0,awake:false,windup:0,lunge:0,hurt:0,walkPhase:0,moving:false}));
+  this.enemies=f.enemies.map((e,index)=>({...e,...this.enemyStats[e.type],model:e.model||this.enemyStats[e.type].model,suspicion:0,investigate:null,searchSweep:0,patrolIndex:e.patrol.length>1?1:0,patrolWait:.8+index*.18,maxHp:this.enemyStats[e.type].hp,cool:0,pathTime:0,target:null,lastSeen:null,alertTime:0,awake:false,windup:0,lunge:0,hurt:0,walkPhase:0,moving:false}));
   this.items=f.items.map(i=>({...i,sprite:i.type}));this.exit={...f.exit};
   this.sigil=false;this.relic=false;this.wardenDefeated=false;
   this.lastExplored=null;this.explored=new Set();this.visible=new Set();this.seenMarkers=new Set();this.playerRoll=null;this.enemyRoll=null;
@@ -356,7 +356,7 @@ export class DungeonDepths {
   if(this.over||this.encounter)return false;
   const target=this.interactionTarget();if(!target){this.message='No door or chest in reach';return false}
   const o=target.object;
-  if(target.kind==='door'){o.swing=(o.axis==='x'?this.p.x<o.x:this.p.y<o.y)?1:-1;o.opening=true;this.message='The iron-bound door swings open';this.emitNoise(o,this.p.crouched?stealthRules.crouchDoorNoise:stealthRules.doorNoise);this.api.fx('pop');return true}
+  if(target.kind==='door'){o.swing=(o.axis==='x'?this.p.x<o.x:this.p.y<o.y)?1:-1;o.opening=true;this.message='The iron-bound door swings open';this.emitNoise(o,this.p.crouched?stealthRules.crouchDoorNoise:stealthRules.doorNoise);if(!this.api.levelFx?.('door',o))this.api.fx('pop');return true}
   this.emitNoise(o,this.p.crouched?stealthRules.crouchChestNoise:stealthRules.chestNoise);o.opened=true;o.sprite='openChest';this.gold+=o.gold;this.score+=o.gold*3;
   const heal=Math.min(o.heal+this.derived.healingBonus,this.maxHp-this.hp);this.hp+=heal;
   this.inventory.add('potion');const loot=o.loot&&this.inventory.add(o.loot)?itemInfo(o.loot,this.template).name:null;this.message='Chest · '+(loot||'Healing draught')+' · +'+o.gold+' gold'+(heal?' · +'+heal+' HP':'');this.notifyCharacter();this.api.fx('pop');this.addEffect(o,'+'+o.gold+' GOLD','#f3c776');return true;
@@ -516,7 +516,7 @@ export class DungeonDepths {
   const cos=Math.cos(this.p.angle),sin=Math.sin(this.p.angle),speed=Math.min(c.moveLeft,stealthRules.walkSpeed*dt)/(Math.hypot(forward,strafe)||1);
   const old={...this.p};const moved=this.combatMove(this.p,(cos*forward-sin*strafe)*speed,(sin*forward+cos*strafe)*speed,this.enemies.filter(e=>e.hp>0),c.moveLeft);
   c.moveLeft=Math.max(0,c.moveLeft-movementCost(this.map,old,this.p));if(moved<=1e-8)return;
-  this.opportunityAgainstPlayer(old);if(this.over)return;this.stepTravel+=moved;if(this.stepTravel>=stealthRules.walkStep){this.stepTravel-=stealthRules.walkStep;this.emitNoise(this.p,stealthRules.walkNoise)}
+  this.opportunityAgainstPlayer(old);if(this.over)return;this.stepTravel+=moved;if(this.stepTravel>=stealthRules.walkStep){this.stepTravel-=stealthRules.walkStep;this.emitNoise(this.p,stealthRules.walkNoise);this.api.levelFx?.('footstep',this.p)}
   this.explore();for(const e of this.livingFoes(c))if(lineOfSight(this.map,e,this.p,this.doors))e.lastSeen={x:this.p.x,y:this.p.y};
  }
  get bonusName(){return {warrior:'Brace',rogue:'Slip away',mage:'Channel',ranger:'Quickstep',cleric:'Minor mend',bard:'Inspire'}[this.template.id]||'Focus'}
@@ -688,7 +688,7 @@ export class DungeonDepths {
   moveBody(this.map,this.p,(cos*forward-sin*strafe)*speed,(sin*forward+cos*strafe)*speed,.19,this.doors);
   const moved=distance(old,this.p);this.stepTravel+=moved;
   const stepSize=this.p.crouched?stealthRules.crouchStep:stealthRules.walkStep;
-  if(this.stepTravel>=stepSize){this.stepTravel-=stepSize;this.emitNoise(this.p,this.p.crouched?stealthRules.crouchNoise:stealthRules.walkNoise)}
+  if(this.stepTravel>=stepSize){this.stepTravel-=stepSize;this.emitNoise(this.p,this.p.crouched?stealthRules.crouchNoise:stealthRules.walkNoise);this.api.levelFx?.('footstep',this.p)}
   this.explore();this.enemies=this.enemies.filter(e=>e.hp>0);
   // Evaluate noise and vision before resolving any player attack.
   for(const e of this.enemies){

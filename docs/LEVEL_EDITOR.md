@@ -60,3 +60,37 @@ not yet assigned to Dungeon Depths geometry. The editor can assign compatible
 enemy model IDs; arbitrary new prop/material assignment is a future engine
 and schema feature. School furniture and dungeon tiles currently use the
 existing engine-supported asset types.
+
+## Materials, characters and sound FX
+
+Use **Asset library** to import files from your computer. Select a built-in
+or imported material under Level materials; select a map cell for a local
+override. Walls use the solid wall cell, floors and ceilings the open cell,
+and door panels the door cell. Decorations and furniture keep their original
+materials. Material imports accept a color image and optional normal and
+roughness maps (PNG, JPEG or WebP; 256 KiB per map).
+
+For a character, choose a model in Enemy definitions to change all enemies
+of that type, or choose an individual enemy in the inspector to override it.
+Imported GLB files (768 KiB max) must contain simple static meshes with
+TRS transforms and no skins, animations, compression or external images.
+The game fits the model to the enemy; imported static models do not have
+the original articulated animation.
+
+In the Sound FX mixer, select an event and choose a scope: entire floor,
+selected cell, or selected monitor (After the Bell only). Choose the original
+sound, mute, or an imported WAV, MP3 or OGG effect (512 KiB max). For custom
+effects set volume and playback speed/pitch, then preview. Player footsteps
+and door sounds use their actual map cells; the monitor can carry its own
+footstep, spotted and caught overrides as it moves. Custom one-shots play
+without spatial attenuation; the original soundtrack and procedural sound
+remain unchanged when no replacement is configured. Use the game's Sound
+toggle during playtesting.
+
+Imported files are embedded in campaign.json, with a conservative shared
+1.8 million-character payload limit per project to fit browser storage.
+Both the project export and campaign export contain the imported files.
+Export your work regularly. Publishing requires committing campaign.json
+(and enemies.json when changed), not uploading from the public editor.
+For bigger textures, models and sound banks, use repository assets instead
+of the embedded format; a separate asset-folder workflow is future work.

@@ -12,7 +12,8 @@ export const MATERIALS=Object.freeze({
 });
 
 export class MaterialLibrary{
- constructor(Three,maxAnisotropy=1){
+ constructor(Three,maxAnisotropy=1,custom={}){
+  this.custom=custom;
   this.T=Three;this.anisotropy=Math.max(1,Math.min(8,maxAnisotropy));this.loader=new Three.TextureLoader();this.materials=new Map();this.textures=new Set();this.disposed=false;
  }
  // Reuse one material (and its three maps) across all objects with this ID.
@@ -20,11 +21,11 @@ export class MaterialLibrary{
  material(id,{fallbackMap=null}={}){
   if(this.disposed)throw new Error('Material library is disposed');
   if(this.materials.has(id))return this.materials.get(id);
-  const T=this.T,d=MATERIALS[id];if(!Object.hasOwn(MATERIALS,id))throw new Error('Unknown material: '+id);
+  const T=this.T,c=this.custom[id],d=MATERIALS[id]||(c?.kind==='material'?{color:0xffffff,roughness:.85,metalness:0,normalStrength:1}:null);if(!d)throw new Error('Unknown material: '+id);
   const m=new T.MeshStandardMaterial({color:fallbackMap?0xffffff:d.color,map:fallbackMap,roughness:d.roughness,metalness:d.metalness,normalScale:new T.Vector2(d.normalStrength,d.normalStrength)});
   this.materials.set(id,m);
   for(const [file,slot] of [['color','map'],['normal','normalMap'],['roughness','roughnessMap']]){
-   const url=new URL('./materials/'+id+'/'+file+'.webp',import.meta.url).href;
+   const url=c?.kind==='material'?c[file]:new URL('./materials/'+id+'/'+file+'.webp',import.meta.url).href;if(!url)continue;
    const tex=this.loader.load(url,loaded=>{
     if(this.disposed)return;
     loaded.colorSpace=file==='color'?T.SRGBColorSpace:T.NoColorSpace;
