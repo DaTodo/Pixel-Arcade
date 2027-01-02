@@ -11,6 +11,13 @@ export async function connectCloud(){
 }
 // ===== BACKEND ADAPTER =====
 // The game models never call Supabase directly. This adapter wraps authorized database RPC functions.
+// Usernames are public display names, never authorization claims.
+export function signupMetadata(username,ageTicket){
+ const name=typeof username==='string'?username.trim():'';
+ if(!/^[A-Za-z0-9_]{3,20}$/.test(name))throw Error('Use 3–20 letters, numbers or underscores for your username.');
+ if(!ageTicket)throw Error('Complete the account eligibility check first.');
+ return {arcade_age_ticket:ageTicket,arcade_username:name};
+}
 export class ArcadeCloud{
  constructor(client,onChange=()=>{}){this.client=client;this.onChange=onChange;this.user=null;this.isAdmin=false;this.username=null;this.bests={};this.progress=null;this.progressError='';this.generation=0;this.lastError=''}
  // Shared error handling for database function calls.
