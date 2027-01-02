@@ -1,3 +1,4 @@
+import {buildStudioExtras} from './studio-extras.js';
 import {surfaceId} from './level-assets.js';
 // Three.js is loaded only when this optional 3D game is started.
 // Pinned MIT-licensed release; no other arcade game requires this CDN.
@@ -26,7 +27,7 @@ export class BellRenderer{
   this.scene.add(new T.HemisphereLight(0x7999ac,0x453c32,.46));
   this.flashlight=new T.SpotLight(0xffefd3,125,20,.50,.72,2);this.flashlight.castShadow=true;this.flashlight.shadow.mapSize.set(512,512);this.flashlight.shadow.bias=-.00045;this.flashlight.shadow.normalBias=.025;this.scene.add(this.flashlight,this.flashlight.target);
   this.ambient=new T.PointLight(0x9bb7cd,2.8,4,2);this.scene.add(this.ambient);
-  this.lights=[];this.build(model.map);this.makeDoors(model);this.makeEnemy();if(model.enemy.visual)this.enemy.scale.setScalar(model.enemy.visual.scale);this.monitorRig=monitorRig(this.enemy,{head:this.head,arms:this.arms,legs:this.legs});this.lastMonitorTime=0;this.loadMonitorModel();this.makeItems(model);this.makeFlashlight();this.scene.add(this.camera);this.quality='medium';this.size='';
+  this.lights=[];this.build(model.map);this.makeDoors(model);this.makeEnemy();if(model.enemy.visual)this.enemy.scale.setScalar(model.enemy.visual.scale);this.monitorRig=monitorRig(this.enemy,{head:this.head,arms:this.arms,legs:this.legs});this.lastMonitorTime=0;this.loadMonitorModel();this.makeItems(model);this.makeFlashlight();this.scene.add(this.camera);this.quality='medium';this.size='';if(model.floor?.decorations?.length||model.floor?.lights?.length)this.studioExtras=buildStudioExtras(T,this.scene,model.floor,this.models,UNIT);
  }
  // ===== FALLBACK PROCEDURAL TEXTURES =====
  // Keep the original generated texture available until the shared PBR maps load.
@@ -158,7 +159,7 @@ export class BellRenderer{
   for(const d of model.doors){const [a,b]=doorLeaf(d);this.doorMeshes[d.index].rotation.y=-Math.atan2(b.y-a.y,b.x-a.x);}
   // Distance-driven stride plus eased articulated poses. Navigation, collisions
   // and enemy state are still calculated entirely by AfterBell.enemyStep().
-  const e=model.enemy,dt=Math.max(0,Math.min(.1,t-this.lastMonitorTime));this.lastMonitorTime=t;
+  const e=model.enemy,dt=Math.max(0,Math.min(.1,t-this.lastMonitorTime));this.lastMonitorTime=t;this.studioExtras?.update(t);
   const heading=Math.PI/2-e.angle+(e.visual?.yaw||0)*Math.PI/180;
   if(!this.monitorRig)this.enemy.rotation.y=heading;
   const height=poseMonitor(this.monitorRig,{time:t,distance:e.walk,moving:e.moving,state:e.state,look:e.look,caught:!!model.caught,heading},dt);
@@ -168,5 +169,5 @@ export class BellRenderer{
  }
  // ===== GPU CLEANUP =====
  // Dispose materials, textures, geometry and DOM canvas, preventing leaks on restart.
- dispose(){this.disposed=true;this.models.dispose();this.assets.dispose();for(const m of this.materials)m.dispose();for(const t of this.textures)t.dispose();for(const g of this.geometries)g.dispose();this.renderer.dispose();this.renderer.domElement.remove()}
+ dispose(){this.disposed=true;this.studioExtras?.dispose();this.models.dispose();this.assets.dispose();for(const m of this.materials)m.dispose();for(const t of this.textures)t.dispose();for(const g of this.geometries)g.dispose();this.renderer.dispose();this.renderer.domElement.remove()}
 }
