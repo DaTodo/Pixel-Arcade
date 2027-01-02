@@ -1,5 +1,6 @@
 // Common simulation lifecycle. Subclasses are game rules, not separate engines.
 import {EngineWorld} from './world.js';
+import {healthComponent} from './combat.js';
 import {clamp,localDisplacement} from './grid.js';
 export class Engine3D{
  constructor(api,rng=Math.random){
@@ -14,7 +15,8 @@ export class Engine3D{
   // Health and inventory are owned by the rule module, but systems query
   // the same live state regardless of the current game or player transform.
   const run=this;
-  this.entities.attach(this.p,'health',{get current(){return run.hp},set current(value){run.hp=value},get max(){return run.maxHp??1}});
+  this.entities.attach(this.p,'health',healthComponent(run));
+  this.studio.inventory=this.inventory;
   if(this.inventory)this.entities.attach(this.p,'inventory',this.inventory);
  }
  get floor(){return this.world.floor}

@@ -1,6 +1,7 @@
 // Runtime entities share live component records rather than copying transforms.
 // The existing level JSON remains immutable; every run/floor owns its state.
 import {StudioRuntime} from '../studio-runtime.js';
+import {healthComponent} from './combat.js';
 import {copyGrid} from './grid.js';
 export class EntityStore{
  constructor(){this.groups=new Map();this.ids=new WeakMap();this.attached=new WeakMap();this.next=0}
@@ -17,7 +18,7 @@ export class EntityStore{
    if(record.solid||record.collision||role==='player'||role==='enemy'||role==='door')components.collider=record;
    if(role==='enemy')components.ai=record;
    if(role==='light')components.light=record;
-   if(record.hp!==undefined)components.health=record;
+   if(record.hp!==undefined)components.health=healthComponent(record);
    if(record.components?.interaction)components.interaction=record.components.interaction;
    if(record.components?.animation)components.animation=record.components.animation;
    for(const [name,component] of this.attached.get(record)||[])components[name]=component;

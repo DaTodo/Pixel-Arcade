@@ -1,3 +1,4 @@
+import {InventoryStore} from './engine/inventory.js';
 // Run-local equipment. Item IDs are stable so a later save format can serialize them.
 export const slots=Object.freeze(['weapon','armor','trinket']);
 // ===== ITEM DEFINITIONS =====
@@ -17,15 +18,9 @@ export function itemInfo(id,template){
  return gear[id]||null;
 }
 // Run-local item quantities, equipment slots and consumable handling.
-export class Inventory{
- constructor(template){this.template=template;this.items=new Map([['starter-weapon',1],['starter-armor',1],['potion',1]]);this.equipped={weapon:'starter-weapon',armor:'starter-armor',trinket:null}}
- count(id){return this.items.get(id)||0}
- add(id){if(!itemInfo(id,this.template))return false;if(id!=='potion'&&this.count(id))return false;this.items.set(id,this.count(id)+1);return true}
- consume(id){if(id!=='potion'||!this.count(id))return false;const n=this.count(id)-1;if(n)this.items.set(id,n);else this.items.delete(id);return true}
- equip(id){const item=itemInfo(id,this.template);if(!item||!slots.includes(item.slot)||!this.count(id))return false;this.equipped[item.slot]=id;return true}
- unequip(slot){if(slot!=='trinket')return false;this.equipped.trinket=null;return true}
+export class Inventory extends InventoryStore{
+ constructor(template){super({resolve:id=>itemInfo(id,template),slots,removableSlots:['trinket'],initial:[['starter-weapon',1],['starter-armor',1],['potion',1]],equipped:{weapon:'starter-weapon',armor:'starter-armor',trinket:null}});this.template=template}
  bonuses(){const b={attack:0,damage:0,defense:0,initiative:0,healing:0,movement:0,noise:1};for(const id of Object.values(this.equipped)){const item=itemInfo(id,this.template);if(!item)continue;for(const k of ['attack','damage','defense','initiative','healing','movement'])b[k]+=item[k]||0;b.noise*=item.noise||1}return b}
- sheet(){return {equipped:{...this.equipped},items:[...this.items].map(([id,count])=>({id,count,...itemInfo(id,this.template)}))}}
 }
 // Merge equipment modifiers with the character’s derived stats.
 export function withEquipment(derived,inventory){const b=inventory.bonuses();return {...derived,movement:Math.max(1,derived.movement+b.movement),attack:derived.attack+b.attack,damage:derived.damage+b.damage,defense:derived.defense+b.defense,initiative:derived.initiative+b.initiative,healingBonus:derived.healingBonus+b.healing,noise:derived.noise*b.noise}}

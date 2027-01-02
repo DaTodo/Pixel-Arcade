@@ -1,3 +1,6 @@
+import {hostile,advancePatrol,turnToward,toward,movementSpeed,noticeTarget} from './engine/ai.js';
+import {die,attackRoll,damage,heal as restoreHealth} from './engine/combat.js';
+export {attackRoll} from './engine/combat.js';
 import {Engine3D} from './engine/session.js';
 import {distance,signedAngle,approach} from './engine/grid.js';
 import {monsterFrame} from './assets/3d/monster-sprites.js';
@@ -239,15 +242,6 @@ function attackMotion(g,template,swing){
  const alpha=clamp(swing/.3,0,1),color=template.id==='mage'?'#aadaff':template.id==='bard'?'#d3b3fb':'#f3d59a';
  g.save();g.globalAlpha=alpha;g.strokeStyle=color;g.lineWidth=template.id==='ranger'?2:6;g.beginPath();g.moveTo(470,VH-64);g.lineTo(W/2,VH/2);g.stroke();rect(g,W/2-5,VH/2-5,10,10,color);g.restore();
 }
-const die=(sides,rng)=>1+Math.floor(rng()*sides);
-// ===== DICE MECHANICS =====
-// Resolve d20 hit checks, criticals and damage; rng can be seeded for tests.
-export function attackRoll(rng,bonus,armor,sides,damageBonus=0,advantage=false){
- const attackDice=[die(20,rng),...(advantage?[die(20,rng)]:[])],roll=Math.max(...attackDice),hit=roll===20||(roll!==1&&roll+bonus>=armor);
- const damageDice=hit?[die(sides,rng),...(roll===20?[die(sides,rng)]:[])]:[];
- const extraDice=hit&&advantage?[die(6,rng),...(roll===20?[die(6,rng)]:[])]:[];
- return {roll,attackDice,advantage,hit,critical:roll===20,damage:hit?[...damageDice,...extraDice].reduce((a,b)=>a+b,0)+damageBonus:0,bonus,armor,sides,damageDice,extraDice,damageBonus};
-}
 // The die faces and damage lines report the actual combat RNG results.
 // Player and foe rolls have separate slots so a counterattack cannot erase yours.
 function diceFace(g,x,y,n,color,age,scale=1){
@@ -326,7 +320,7 @@ export class DungeonDepths extends Engine3D {
  // Consume healing item and apply its effect under the encounter action rules.
  usePotion(){
   if(this.over||(this.encounter&&!this.canAct())||this.hp>=this.maxHp||!this.inventory.consume("potion"))return false;
-  const heal=Math.min(20+this.derived.healingBonus,this.maxHp-this.hp);this.hp+=heal;this.playerRoll={kind:"potion",roll:{healed:heal},at:this.t};this.message="Healing draught · +"+heal+" HP";this.api.fx("pop");this.notifyCharacter();
+  const heal=restoreHealth(this,20+this.derived.healingBonus);this.playerRoll={kind:"potion",roll:{healed:heal},at:this.t};this.message="Healing draught · +"+heal+" HP";this.api.fx("pop");this.notifyCharacter();
   if(this.encounter){this.encounter.actionAvailable=false;this.guard=false;this.encounter.phase="playerResult";this.encounter.timer=combatTiming.result;}return true;
  }
  attackTarget(){
@@ -365,7 +359,7 @@ export class DungeonDepths extends Engine3D {
   const o=target.object;
   if(target.kind==='door'){if(o.studioLocked){this.message='Locked · find the trigger';return false}o.swing=(o.axis==='x'?this.p.x<o.x:this.p.y<o.y)?1:-1;o.opening=true;this.message='The iron-bound door swings open';this.emitNoise(o,this.p.crouched?stealthRules.crouchDoorNoise:stealthRules.doorNoise);if(!this.api.levelFx?.('door',o))this.api.fx('pop');return true}
   this.emitNoise(o,this.p.crouched?stealthRules.crouchChestNoise:stealthRules.chestNoise);o.opened=true;o.sprite='openChest';this.gold+=o.gold;this.score+=o.gold*3;
-  const heal=Math.min(o.heal+this.derived.healingBonus,this.maxHp-this.hp);this.hp+=heal;
+  const heal=restoreHealth(this,o.heal+this.derived.healingBonus);
   this.inventory.add('potion');const loot=o.loot&&this.inventory.add(o.loot)?itemInfo(o.loot,this.template).name:null;this.message='Chest · '+(loot||'Healing draught')+' · +'+o.gold+' gold'+(heal?' · +'+heal+' HP':'');this.notifyCharacter();this.api.fx('pop');this.addEffect(o,'+'+o.gold+' GOLD','#f3c776');return true;
  }
  // Record a noise event so enemies can investigate it.
@@ -400,10 +394,9 @@ export class DungeonDepths extends Engine3D {
   if(direct)e.target=goal;else if(e.pathTime<=0||!e.target){e.target=nextStep(this.map,e,goal);e.pathTime=.28}
   if(!e.target)return;
   const dx=e.target.x-e.x,dy=e.target.y-e.y,len=Math.hypot(dx,dy);if(len<.09)return;
-  const heading=Math.atan2(dy,dx),delta=signedAngle(heading-e.angle);
-  e.angle=signedAngle(e.angle+clamp(delta,-2.9*dt,2.9*dt));
+  const delta=turnToward(e,e.target,2.9*dt);
   if(Math.abs(delta)>.65)return;
-  speed/=terrainCost(this.map,e.x,e.y);let vx=dx/len*Math.min(len,speed*dt),vy=dy/len*Math.min(len,speed*dt);
+  speed=movementSpeed(e,speed)/terrainCost(this.map,e.x,e.y);const step=toward(e,e.target,speed*dt);let vx=step.dx,vy=step.dy;
   for(const other of this.enemies)if(other!==e&&other.hp>0&&distance(other,e)<.45){vx+=(e.x-other.x)*dt*.5;vy+=(e.y-other.y)*dt*.5}
   const oldX=e.x,oldY=e.y;
   if(Number.isFinite(budget)){if(budget<=1e-8)return 0;const scale=Math.min(1,budget/(Math.hypot(vx,vy)||1));const blockers=[this.p,...this.enemies.filter(o=>o!==e&&o.hp>0)],mx=vx*scale,my=vy*scale,n=Math.hypot(mx,my);if(n<=1e-8)return 0;const ux=mx/n,uy=my/n;
@@ -441,9 +434,9 @@ export class DungeonDepths extends Engine3D {
   }
   e.patrolWait=Math.max(0,e.patrolWait-dt);
   if(e.patrolWait>0)return;
-  const route=e.patrol||[],goal=route[e.patrolIndex];if(!goal)return;
-  if(distance(e,goal)<.16){e.patrolIndex=(e.patrolIndex+1)%route.length;e.patrolWait=.8;e.target=null;e.pathTime=0;return}
-  this.moveEnemy(e,goal,dt,e.speed*.60);
+  const patrol=advancePatrol(e,e.patrol,e.patrolIndex,.16);if(!patrol.goal)return;
+  if(patrol.arrived){e.patrolIndex=patrol.index;e.patrolWait=.8;e.target=null;e.pathTime=0;return}
+  this.moveEnemy(e,patrol.goal,dt,e.speed*.60);
  }
  addEffect(target,text,color){this.combatEffects.push({x:target.x,y:target.y,text,color,at:this.t});if(this.combatEffects.length>12)this.combatEffects.shift()}
  // Unengaged foes continue patrol and awareness; each reinforcement rolls once.
@@ -458,12 +451,12 @@ export class DungeonDepths extends Engine3D {
  faceEnemy(e){if(!e)return;this.p.angle=Math.atan2(e.y-this.p.y,e.x-this.p.x);this.lastExplored=null;this.explore()}
  selectTarget(e){const c=this.encounter;if(!c||c.phase!=='player'||!this.livingFoes(c).includes(e))return false;c.target=e;c.enemy=e;this.faceEnemy(e);this.message=e.name+' · '+(this.canStrike(e)?'In reach':'Out of reach · Guard or heal');return true}
  cycleTarget(){const c=this.encounter;if(!c||c.phase!=='player')return false;const foes=this.livingFoes(c);return this.selectTarget(foes[(foes.indexOf(c.target)+1)%foes.length])}
- alertEnemy(e){e.awake=true;e.suspicion=1;e.lastSeen={x:this.p.x,y:this.p.y};e.alertTime=stealthRules.search;e.angle=Math.atan2(this.p.y-e.y,this.p.x-e.x)}
+ alertEnemy(e){noticeTarget(e,this.p,stealthRules.search);e.angle=Math.atan2(this.p.y-e.y,this.p.x-e.x)}
  // ===== INITIATIVE AND TURN-BASED COMBAT =====
  // Create the encounter and roll initiative; surprise uses the same encounter system.
  beginEncounter(enemy,surprise=false){
   this.p.crouched=false;this.api.stance?.(false);this.stepTravel=0;this.noises=[];this.faceEnemy(enemy);
-  const foes=[enemy,...this.enemies.filter(e=>e!==enemy&&e.hp>0&&e.cool<=0&&distance(e,this.p)<=3.2&&lineOfSight(this.map,e,this.p,this.doors)&&(e.awake||distance(e,enemy)<=1.8))];
+  const foes=[enemy,...this.enemies.filter(e=>e!==enemy&&hostile(e)&&e.hp>0&&e.cool<=0&&distance(e,this.p)<=3.2&&lineOfSight(this.map,e,this.p,this.doors)&&(e.awake||distance(e,enemy)<=1.8))];
   foes.forEach(e=>e.reactionReady=true);foes.slice(1).forEach(e=>this.alertEnemy(e));if(!surprise)this.alertEnemy(enemy);
   this.encounter={enemy,target:enemy,foes,order:[],turnIndex:0,phase:surprise?'sneakRoll':'initiative',timer:surprise?combatTiming.attack:combatTiming.initiative,round:1,first:null,initiative:null,focus:false,noiseTimer:0,reinforcement:null,moveLeft:0,moveMax:0,actionAvailable:false};
   this.guard=false;this.playerRoll=null;this.enemyRoll=null;this.message=surprise?'Sneak attack · Advantage + d6':foes.length+' foe'+(foes.length===1?'':'s')+' · Roll initiative';this.api.fx(surprise?'shoot':'pop');
@@ -497,7 +490,7 @@ export class DungeonDepths extends Engine3D {
    e.cool-=dt;e.pathTime-=dt;if(e.cool>0)continue;
    updateAwareness(this.map,e,this.p,this.doors,this.light,this.torches,this.noises,dt);
    this.updateEnemyMovement(e,dt);
-   if(distance(e,this.p)<=3.15&&lineOfSight(this.map,e,this.p,this.doors)&&(e.awake||e.suspicion>=stealthRules.investigate))this.joinEncounter(e);
+   if(hostile(e)&&distance(e,this.p)<=3.15&&lineOfSight(this.map,e,this.p,this.doors)&&(e.awake||e.suspicion>=stealthRules.investigate))this.joinEncounter(e);
   }
   this.noises=[];
  }
@@ -536,7 +529,7 @@ export class DungeonDepths extends Engine3D {
   const id=this.template.id;if(id==='cleric'&&this.hp>=this.maxHp){this.message='Already at full health';return false}c.bonusAvailable=false;
   if(id==='warrior'){c.braced=true;this.message='Brace · +2 AC until next turn'}
   else if(id==='rogue'||id==='ranger'){c.withdrawn=true;c.moveLeft+=1;c.moveMax+=1;this.message=this.bonusName+' · +1 movement, safe retreat'}
-  else if(id==='cleric'){const healed=Math.min(4,this.maxHp-this.hp);this.hp+=healed;this.message='Minor mend · +'+healed+' HP'}
+  else if(id==='cleric'){const healed=restoreHealth(this,4);this.message='Minor mend · +'+healed+' HP'}
   else{c.focus=true;this.message=this.bonusName+' · Next attack +2'}this.api.fx('pop');return true;
  }
  startGuard(){if(!this.canAct())return false;const c=this.encounter;c.actionAvailable=false;this.guard=true;c.focus=true;c.phase='guardResult';c.timer=combatTiming.guard;this.message='Guard · +4 defense, next strike +2';return true}
@@ -545,7 +538,7 @@ export class DungeonDepths extends Engine3D {
  opportunityAgainstPlayer(old){const c=this.encounter;if(c.withdrawn)return;
   for(const e of this.livingFoes(c)){if(!e.reactionReady||distance(e,old)>1.4||distance(e,this.p)<=1.4||!lineOfSight(this.map,e,old,this.doors))continue;e.reactionReady=false;
    const roll=attackRoll(this.rng,e.attack,this.derived.defense+(this.guard?4:0)+(c.braced?2:0)+coverBonus(this.map,e,old),e.damage,1);this.enemyRoll={roll,at:this.t,enemy:e.name};
-   this.message=e.name+' reaction · '+(roll.hit?'−'+roll.damage+' HP':'Miss');this.addEffect(e,'REACTION','#f3b66e');if(roll.hit){this.hp-=roll.damage;this.hitFlash=.32;this.api.fx('hit');if(this.hp<=0){this.finish(false);return}}else this.api.fx('pop');
+   this.message=e.name+' reaction · '+(roll.hit?'−'+roll.damage+' HP':'Miss');this.addEffect(e,'REACTION','#f3b66e');if(roll.hit){damage(this,roll.damage);this.hitFlash=.32;this.api.fx('hit');if(this.hp<=0){this.finish(false);return}}else this.api.fx('pop');
   }
  }
  opportunityAgainstEnemy(e,old){const c=this.encounter;if(!c.playerReactionReady||this.template.reach>1.6||distance(this.p,old)>1.6||distance(this.p,e)<=1.6||!lineOfSight(this.map,this.p,old,this.doors))return;c.playerReactionReady=false;this.strike(e);this.message='Your reaction · '+this.message}
@@ -572,7 +565,7 @@ export class DungeonDepths extends Engine3D {
  resolveSkill(){
   const c=this.encounter,skill=this.template.skill;
   if(skill.heal){
-   const face=die(skill.heal,this.rng),bonus=this.derived.skillHealing,healed=Math.min(face+bonus,this.maxHp-this.hp);this.hp+=healed;
+   const face=die(skill.heal,this.rng),bonus=this.derived.skillHealing,healed=restoreHealth(this,face+bonus);
    this.playerRoll={kind:'heal',roll:{roll:face,sides:skill.heal,bonus,healed},at:this.t};this.message=skill.name+' · +'+healed+' HP';
    if(skill.rally){this.guard=true;c.focus=true;this.message+=' · Guard + focus'}
    this.api.fx('pop');return;
@@ -645,7 +638,7 @@ export class DungeonDepths extends Engine3D {
    case 'enemyRoll':{
     e.windup=0;e.lunge=.3;
     const roll=attackRoll(this.rng,e.attack,this.derived.defense+(this.guard?4:0)+(c.braced?2:0)+coverBonus(this.map,e,this.p),e.damage,1);this.enemyRoll={roll,at:this.t,enemy:e.name};
-    if(roll.hit){this.hp-=roll.damage;this.hitFlash=.32;this.message=e.name+' hits · −'+roll.damage+' HP';this.api.fx('hit')}
+    if(roll.hit){damage(this,roll.damage);this.hitFlash=.32;this.message=e.name+' hits · −'+roll.damage+' HP';this.api.fx('hit')}
     else{this.message=this.guard?'Guard deflects the attack':'Enemy misses · d20 '+roll.roll;this.addEffect(e,this.guard?'GUARDED':'MISS','#b4d4c7');this.api.fx('pop')}
     c.phase='enemyResult';c.timer=combatTiming.result;break;
    }
@@ -657,7 +650,7 @@ export class DungeonDepths extends Engine3D {
  // Award experience and calculate level progression.
  awardXP(n){
   this.xp+=n;
-  while(this.xp>=this.level*55&&this.level<6){this.level++;this.stats[this.template.primary]=Math.min(20,this.stats[this.template.primary]+1);if(this.level%2===0)this.stats.CON=Math.min(20,this.stats.CON+1);this.recalculate();this.maxHp+=this.derived.hpGrowth;this.hp=Math.min(this.maxHp,this.hp+this.derived.hpGrowth+4);this.notifyCharacter();this.message+=' · Level '+this.level+'!';this.api.fx('pop')}
+  while(this.xp>=this.level*55&&this.level<6){this.level++;this.stats[this.template.primary]=Math.min(20,this.stats[this.template.primary]+1);if(this.level%2===0)this.stats.CON=Math.min(20,this.stats.CON+1);this.recalculate();this.maxHp+=this.derived.hpGrowth;restoreHealth(this,this.derived.hpGrowth+4);this.notifyCharacter();this.message+=' · Level '+this.level+'!';this.api.fx('pop')}
  }
  // Apply attack roll outcome and damage to the selected enemy.
  strike(target=null,bonus=0,advantage=false,skill=null){
@@ -666,7 +659,7 @@ export class DungeonDepths extends Engine3D {
   if(!target||target.hp<=0){this.message='Swing · No enemy in reach';return}
   const roll=attackRoll(this.rng,this.derived.attack+bonus,target.ac+coverBonus(this.map,this.p,target),skill?.sides||this.template.sides,this.derived.damage+(skill?.damage||0),advantage);this.playerRoll={roll,at:this.t};
   if(!roll.hit){this.message=(skill?skill.name+' missed · d20 ':advantage?'Sneak missed · d20 ':'d20 ')+roll.roll+(advantage||skill?'':' · Missed '+target.name);this.addEffect(target,'MISS','#bac1d2');return}
-  target.hp-=roll.damage;target.hurt=.24;if(target.windup>0)target.windup=Math.min(.8,target.windup+.12);this.addEffect(target,(roll.critical?'CRIT ':'−')+roll.damage,roll.critical?'#ffda80':'#f4a69a');this.api.fx('hit');this.message=(skill?skill.name+' · d20 ':advantage?'Sneak · d20 ':'d20 ')+roll.roll+(roll.critical?' CRITICAL':' HIT')+' · '+roll.damage+' damage';
+  damage(target,roll.damage);target.hurt=.24;if(target.windup>0)target.windup=Math.min(.8,target.windup+.12);this.addEffect(target,(roll.critical?'CRIT ':'−')+roll.damage,roll.critical?'#ffda80':'#f4a69a');this.api.fx('hit');this.message=(skill?skill.name+' · d20 ':advantage?'Sneak · d20 ':'d20 ')+roll.roll+(roll.critical?' CRITICAL':' HIT')+' · '+roll.damage+' damage';
   if(target.hp<=0){this.score+=target.score;this.gold+=target.type==='warden'?40:8;this.message=target.name+' defeated · +'+target.xp+' XP';if(target.type==='warden'){this.wardenDefeated=true;this.inventory.add('ember-charm');}this.awardXP(target.xp);this.api.fx('pop')}
  }
  finish(won){
@@ -675,7 +668,7 @@ export class DungeonDepths extends Engine3D {
   else this.api.finish(this.score,{title:'The depths claimed you',description:this.template.name+' · Your expedition ended in '+this.floor.name+'. Level '+this.level+' · Gold '+this.gold+' · Score '+this.score});
  }
  // Studio events activate on entry (and may require an objective item).
- studioCallbacks(){return {message:text=>{this.message=text},openDoor:d=>{if(!d.open&&!d.opening){d.swing=1;d.opening=true;this.api.levelFx?.('door',d)}},playSound:(a,e)=>this.api.studioSound?.(a,e),spawnEnemy:cell=>this.spawnStudioEnemy(cell),healPlayer:amount=>{this.hp=Math.min(this.maxHp,this.hp+amount);this.notifyCharacter()}}}
+ studioCallbacks(){return {message:text=>{this.message=text},openDoor:d=>{if(!d.open&&!d.opening){d.swing=1;d.opening=true;this.api.levelFx?.('door',d)}},playSound:(a,e)=>this.api.studioSound?.(a,e),spawnEnemy:cell=>this.spawnStudioEnemy(cell),healPlayer:amount=>{restoreHealth(this,amount);this.notifyCharacter()}}}
  // ===== GAMEPLAY TICK =====
  // Update timing, input, stealth, interactions, exploration or combat as appropriate.
  stepFrame(dt){
@@ -702,7 +695,7 @@ export class DungeonDepths extends Engine3D {
    updateAwareness(this.map,e,this.p,this.doors,this.light,this.torches,this.noises,dt);
   }
   this.noises=[];
-  const threat=this.enemies.filter(e=>e.awake&&e.cool<=0&&distance(e,this.p)<=1.4&&lineOfSight(this.map,e,this.p,this.doors)).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0];
+  const threat=this.enemies.filter(e=>hostile(e)&&e.awake&&e.cool<=0&&distance(e,this.p)<=1.4&&lineOfSight(this.map,e,this.p,this.doors)).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0];
   if(threat){this.beginEncounter(threat);return}
   if(pressed.strike){
    const sneak=this.sneakTarget();if(sneak){this.beginEncounter(sneak,true);return}
@@ -722,7 +715,7 @@ export class DungeonDepths extends Engine3D {
   if(distance(this.exit,this.p)<.55){
    if(this.unlocked()){
     const next=this.floor.exitTarget??this.floorIndex+1;if(next==='finish'||next>=this.chapter.floors.length){this.finish(true);return}
-    this.score+=450;this.hp=Math.min(this.maxHp,this.hp+8);this.enterFloor(next);
+    this.score+=450;restoreHealth(this,8);this.enterFloor(next);
     this.api.chapter?.(this.chapter.title,this.floor.name,this.floor.story+' You recover up to 8 HP at the stairwell.');
    }else this.message=this.floor.lockedMessage;
   }

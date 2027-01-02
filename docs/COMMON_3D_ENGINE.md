@@ -79,3 +79,55 @@ of the two original rule sets. The next migration should extract these
 rules into composable systems and expose the compatible component/system
 profiles through a validated game configuration. No full general-purpose
 physics, scripting, editor or 3D browser test is claimed in this migration.
+
+## Migration 2 — common gameplay systems
+
+Both original game profiles now reuse these additional engine modules:
+
+| Module | Responsibility |
+| --- | --- |
+| `dist/engine/combat.js` | Dice, attack resolution, live health components, damage and healing |
+| `dist/engine/ai.js` | Patrol progression, movement, configurable detection multipliers, chase/search state and suspicion |
+| `dist/engine/inventory.js` | Stack counts, equipment slots, quest items and atomic inventory transactions |
+
+Dungeon retains initiative and turn sequencing, character classes, equipment
+bonuses, and XP. Bell retains its real-time chase, capture cinematic, battery,
+and hide mechanics. Their shared systems don't select one game's rules for
+the other. Existing levels default to the same enemy behavior as before.
+
+### Studio: configure an enemy
+
+Select an enemy on the map or in the scene hierarchy. In its Inspector,
+choose an AI behavior: Default patrol/chase, Sentry (guard a position until
+alerted), Passive (no autonomous pursuit; Dungeon can still retaliate when
+attacked), or Alert (all-direction vision, still constrained by distance and
+occlusion). Set movement, vision and hearing multipliers independently.
+Hearing zero disables hearing; 1 preserves the original value. Reset AI
+behavior removes the overrides. Patrol points remain independently editable.
+
+### Studio: create a quest item and a locked door
+
+1. Place a decoration, enable interaction, and set it to be a non-solid,
+   single-use collectible that hides after use.
+2. Add **Give quest item** and set its ID to `custom-lab-key`, display name to
+   Lab key, and amount to 1.
+3. Place another interactable object near the door and add **Player has
+   quest item** condition with the same ID and count 1.
+4. Add **Consume quest item**, then **Unlock and open door** targeting the
+   correct door. Enable Door starts locked.
+5. Playtest: the door will stay locked until the player has the key. The
+   entire inventory transaction must succeed before any other event actions
+   execute. A failed interaction does not consume the object or mark it used.
+6. Optionally put an item condition on the exit instead of consuming it.
+   Dungeon shows quest items in its character inventory; Bell displays up
+   to three custom inventory entries in the HUD.
+
+Use a unique lowercase ID beginning with `custom-` for every item type.
+Keep the same display name for that ID throughout the campaign; item
+quantities persist across Dungeon floors and reset at the next run. Add an
+item condition to automatic start/timer events if they must wait for an item.
+
+Run `node tests/engine-gameplay.mjs` for the new shared mechanics. No database
+migration or access-control change is required. Remaining work includes
+generic combat sequencing, player/enemy component presets, game profile
+authoring, and browser playtesting.

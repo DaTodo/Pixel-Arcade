@@ -29,12 +29,14 @@ export class StudioRuntime{
  // State lives in the run, never in level JSON.
  matches(rules,mode='all'){
   if(!rules?.length)return true;
-  const match=c=>c.type==='flag'?(this.flags.get(c.key)??false)===c.value:c.type==='counter'?(this.counters.get(c.key)??0)>=c.value:this.elapsed>=c.value;
+  const match=c=>c.type==='flag'?(this.flags.get(c.key)??false)===c.value:c.type==='counter'?(this.counters.get(c.key)??0)>=c.value:c.type==='item'?(this.inventory?.count(c.key)??0)>=c.value:this.elapsed>=c.value;
   return mode==='any'?rules.some(match):rules.every(match);
  }
  objectiveReady(){return this.matches(this.floor.objectiveConditions,this.floor.objectiveMatch)}
  perform(e,{message,openDoor,playSound,spawnEnemy,healPlayer}){
-  for(const a of eventActions(e)){
+  const actions=eventActions(e),quest=actions.filter(a=>['grant-item','spend-item'].includes(a.action));
+  if(quest.length&&!this.inventory?.applyQuestActions(quest)){message?.('Inventory requirement not met.');return false}
+  for(const a of actions){
    if(a.action==='open-door'){
     const door=this.findDoor(a);if(door){door.studioLocked=false;this.map.studioLockedDoors.delete(a.target.join(','));openDoor?.(door)}
    }else if(a.action==='play-sound')playSound?.(a,e);
@@ -44,8 +46,9 @@ export class StudioRuntime{
    else if(a.action==='set-flag')this.flags.set(a.key,a.value);
    else if(a.action==='add-counter')this.counters.set(a.key,Math.max(0,Math.min(1000000,(this.counters.get(a.key)||0)+a.amount)));
    else if(a.action==='heal-player')healPlayer?.(a.amount);
-   if(a.message)message?.(a.message);
+   if(a.message)message?.(a.message);else if(a.action==='grant-item')message?.('Collected '+a.itemName);
   }
+  return true;
  }
  target(player,canReach,range=3){
   return this.entities.filter(s=>{const e=s.d.components.interaction;return (!s.used||!e.once)&&Math.hypot(player.x-s.d.x,player.y-s.d.y)<=Math.min(e.range,range)&&canReach(s.d)}).sort((a,b)=>Math.hypot(player.x-a.d.x,player.y-a.d.y)-Math.hypot(player.x-b.d.x,player.y-b.d.y))[0];
@@ -54,7 +57,7 @@ export class StudioRuntime{
   if(!state)return false;const e=state.d.components.interaction;
   if(state.used&&e.once)return false;
   if(!this.matches(e.conditions,e.match)){callbacks.message?.('Requirements not met.');return true}
-  this.perform({...e,x:state.d.x,y:state.d.y,cell:state.d.cell},callbacks);state.used=true;
+  if(!this.perform({...e,x:state.d.x,y:state.d.y,cell:state.d.cell},callbacks))return true;state.used=true;
   if(e.consume)this.map.studioConsumed.add(state.index);return true;
  }
  update(player,flags,callbacks,dt=0){
@@ -64,7 +67,7 @@ export class StudioRuntime{
    if(!inside){state.inside=false;continue}
    const condition=e.condition==='studioGoal'?this.goal:flags[e.condition];
    if(state.inside||(state.fired&&e.once)||e.condition&&condition!==true||!this.matches(e.conditions,e.match))continue;
-   state.inside=true;state.fired=true;this.perform(e,callbacks);
+   state.inside=true;if(this.perform(e,callbacks))state.fired=true;
   }
  }
 }

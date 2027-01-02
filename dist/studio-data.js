@@ -2,7 +2,7 @@ import {decorationBox,hitsBox,collisionMode,groundAt} from './studio-collision.j
 // Optional Studio scene objects travel in campaign.json and use the same schema in both games.
 export const DECOR_PACKS=['dungeon','school','outdoor','characters','monsters'];
 export const MAX_DECOR=100,MAX_LIGHTS=8,MAX_TRIGGERS=64;
-export const ACTION_TYPES=['message','open-door','play-sound','set-light','complete-objective','spawn-enemy','set-flag','add-counter','heal-player'];
+export const ACTION_TYPES=['message','open-door','play-sound','set-light','complete-objective','spawn-enemy','set-flag','add-counter','heal-player','grant-item','spend-item'];
 export const TRIGGER_CONDITIONS={depths:["sigil","relic","wardenDefeated"],bell:["key","fuse","power"]};
 const check=(ok,msg)=>{if(!ok)throw Error('Studio: '+msg)};
 const finite=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
@@ -23,15 +23,17 @@ export function compileStudio(f,map,assets,game){
  };
  // Shared event component: allowlisted, typed conditions and actions only.
  const validKey=k=>typeof k==='string'&&/^[a-z][a-z0-9_-]{0,39}$/.test(k);
+ const questKey=k=>typeof k==='string'&&/^custom-[a-z0-9][a-z0-9_-]{0,32}$/.test(k);
  const actions=list=>{check(Array.isArray(list)&&list.length>=1&&list.length<=12,'event needs 1–12 actions');return list.map(compileAction)};
  const compileRules=e=>{
   const out={};
   if(e.conditions!==undefined){check(Array.isArray(e.conditions)&&e.conditions.length<=8,'maximum 8 conditions');out.conditions=e.conditions.map(c=>{
-   check(c&&['flag','counter','elapsed'].includes(c.type),'unknown condition type');
+   check(c&&['flag','counter','elapsed','item'].includes(c.type),'unknown condition type');
    if(c.type==='flag'){check(validKey(c.key)&&typeof c.value==='boolean','invalid flag condition');return {type:c.type,key:c.key,value:c.value}}
    check(finite(c.value,0,1000000),'condition threshold outside range');
+   if(c.type==='item')check(questKey(c.key)&&Number.isInteger(c.value)&&c.value>=1,'invalid quest item condition');
    if(c.type==='counter')check(validKey(c.key),'invalid counter name');
-   return {type:c.type,...(c.type==='counter'?{key:c.key}:{}),value:c.value};
+   return {type:c.type,...(['counter','item'].includes(c.type)?{key:c.key}:{}),value:c.value};
   });check(['all','any'].includes(e.match??'all'),'invalid condition match');out.match=e.match??'all'}
   return out;
  };
@@ -47,7 +49,12 @@ export function compileStudio(f,map,assets,game){
    if(action==='spawn-enemy'){check(game!=='bell','enemy spawning uses the dungeon engine');const key=targetKey(a.target,'Spawn action');check((f.enemies||[]).filter(e=>e.dormant===true&&e.cell.join(',')===key).length===1,'spawn action needs a unique dormant enemy');Object.assign(out,{target:[...a.target]})}
    if(action==='set-flag'){check(validKey(a.key)&&typeof a.value==='boolean','flag action needs a name and true/false');Object.assign(out,{key:a.key,value:a.value})}
    if(action==='add-counter'){check(validKey(a.key)&&Number.isInteger(a.amount)&&finite(a.amount,-10000,10000),'counter action needs a name and integer amount');Object.assign(out,{key:a.key,amount:a.amount})}
-   if(action==='heal-player'){check(game!=='bell'&&finite(a.amount,1,1000),'healing needs a dungeon engine and amount 1–1000');out.amount=a.amount}
+   if(action==='heal-player'){check(finite(a.amount,1,1000),'healing amount must be 1–1000');out.amount=a.amount}
+   if(['grant-item','spend-item'].includes(action)){
+    check(questKey(a.key)&&Number.isInteger(a.amount)&&finite(a.amount,1,1000),'quest item action needs custom- ID and amount 1–1000');
+    Object.assign(out,{key:a.key,amount:a.amount});
+    if(action==='grant-item'){check(typeof a.itemName==='string'&&a.itemName.trim()&&a.itemName.length<=64,'quest item name must be 1–64 characters');out.itemName=a.itemName.trim()}
+   }
    return out;
   };
  if(f.playerSettings!==undefined){

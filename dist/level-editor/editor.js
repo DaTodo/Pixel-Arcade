@@ -127,10 +127,10 @@ function ruleFields(root,rules,mode,commit,label='Conditions'){
  const modify=fn=>{const next=clone(rules);fn(next);commit(next,mode||'all')};
  rules.forEach((r,i)=>{
   const card=document.createElement('div');card.className='fields';section.append(card);
-  field(card,'Condition '+(i+1),r.type,v=>modify(a=>a[i]=v==='elapsed'?{type:v,value:10}:v==='flag'?{type:v,key:'switch',value:true}:{type:v,key:'collected',value:1}),{values:[{value:'flag',label:'Flag is set / clear'},{value:'counter',label:'Counter reaches value'},{value:'elapsed',label:'Seconds since level start'}]});
-  if(r.type!=='elapsed')field(card,'Name',r.key,v=>modify(a=>a[i].key=v.trim()));
+  field(card,'Condition '+(i+1),r.type,v=>modify(a=>a[i]=v==='elapsed'?{type:v,value:10}:v==='flag'?{type:v,key:'switch',value:true}:v==='item'?{type:v,key:'custom-key',value:1}:{type:v,key:'collected',value:1}),{values:[{value:'flag',label:'Flag is set / clear'},{value:'counter',label:'Counter reaches value'},{value:'elapsed',label:'Seconds since level start'},{value:'item',label:'Player has quest item'}]});
+  if(r.type!=='elapsed')field(card,r.type==='item'?'Quest item ID (custom-…)':'Name',r.key,v=>modify(a=>a[i].key=v.trim()));
   if(r.type==='flag')field(card,'Value',String(r.value),v=>modify(a=>a[i].value=v==='true'),{values:['true','false']});
-  else field(card,r.type==='elapsed'?'Seconds':'At least',r.value,v=>modify(a=>a[i].value=v),{type:'number',min:0,max:1000000,step:1});
+  else field(card,r.type==='elapsed'?'Seconds':'At least',r.value,v=>modify(a=>a[i].value=v),{type:'number',min:r.type==='item'?1:0,max:1000000,step:1});
   card.append(button('Remove condition',()=>modify(a=>a.splice(i,1))));
  });
  if(rules.length<8)section.append(button('+ Add condition',()=>modify(a=>a.push({type:'flag',key:'switch',value:true}))));
@@ -238,6 +238,10 @@ function selectedPanel(){
  }
  if(selection.group==='enemies'){
   if(game==='depths')field(fields,'Spawn mode',obj.dormant?'trigger':'start',v=>update('dormant',v==='trigger'),{values:[{value:'start',label:'Active on level start'},{value:'trigger',label:'Dormant — event spawns enemy'}]});
+  const behavior=(k,v)=>change(()=>{current().behavior={...current().behavior,[k]:v}});
+  field(fields,'AI behavior',obj.behavior?.mode||'default',v=>behavior('mode',v),{values:[{value:'default',label:'Default patrol / chase'},{value:'sentry',label:'Sentry — guard position'},{value:'passive',label:'Passive — no pursuit'},{value:'alert',label:'Alert — all-direction vision'}]});
+  for(const [key,label,min] of [['speedScale','Movement multiplier',.25],['visionScale','Vision multiplier',.25],['hearingScale','Hearing multiplier',0]])field(fields,label,obj.behavior?.[key]??1,v=>behavior(key,Math.max(min,Math.min(3,v))),{type:'number',min,max:3,step:.1});
+  fields.append(button('Reset AI behavior',()=>change(()=>delete current().behavior)));
   const tune=(k,v)=>change(()=>{current().visual={...current().visual,[k]:v}});
   field(fields,'Animation speed',obj.visual?.animationSpeed??1,v=>tune('animationSpeed',Math.max(.25,Math.min(3,v))),{type:'number',min:.25,max:3,step:.1});
   field(fields,'Animation style',obj.visual?.animationStyle||'normal',v=>tune('animationStyle',v),{values:[{value:'normal',label:'Normal articulated'},{value:'stiff',label:'Stiff / mechanical'},{value:'still',label:'Static pose'}]});
@@ -259,9 +263,9 @@ function selectedPanel(){
   if(!isObject)field(event,'Built-in condition',logic.condition||'',v=>setLogic('condition',v),{values:[{value:'',label:'Always'},...[...TRIGGER_CONDITIONS[game],'studioGoal'].map(k=>({value:k,label:'Requires '+k}))]});
   if((isObject&&!logic.consume)||!isObject&&(!logic.on||logic.on==='enter'))field(event,'Activation',logic.once===false?'repeat':'once',v=>setLogic('once',v==='once'),{values:[{value:'once',label:'Once per run'},{value:'repeat',label:'Repeat'}]});
   ruleFields(root,logic.conditions||[],logic.match,(conditions,match)=>change(()=>Object.assign(getLogic(),{conditions,match})));
-  const actionList=eventActions(logic),kinds=[{value:'message',label:'Show message'},{value:'open-door',label:'Unlock and open door'},{value:'play-sound',label:'Play imported sound'},{value:'set-light',label:'Turn point light on/off'},{value:'complete-objective',label:'Complete custom objective'},{value:'set-flag',label:'Set named flag'},{value:'add-counter',label:'Add to named counter'},...(game==='depths'?[{value:'heal-player',label:'Heal player'}]:[]),...(game==='depths'?[{value:'spawn-enemy',label:'Activate dormant enemy'}]:[])];
-  const defaults=kind=>({action:kind,message:kind==='message'?'You found a hidden passage.':'',...(kind==='open-door'?{target:f().doors[0]?[...f().doors[0]]:null,lockOnStart:false}:kind==='set-light'?{target:f().lights?.[0]?.cell||null,enabled:true}:kind==='spawn-enemy'?{target:f().enemies.find(e=>e.dormant)?.cell||null}:kind==='play-sound'?{asset:Object.keys(project.campaign.assetLibrary||{}).find(k=>project.campaign.assetLibrary[k].kind==='sound')||'',volume:1}:kind==='set-flag'?{key:'switch',value:true}:kind==='add-counter'?{key:'collected',amount:1}:kind==='heal-player'?{amount:10}:{})});
-  const editActions=fn=>change(()=>{const o=getLogic();const arr=o.actions?o.actions: [{action:o.action||'message',message:o.message||'',...(o.target?{target:o.target}:{}),...(o.lockOnStart?{lockOnStart:true}:{}),...(o.asset?{asset:o.asset,volume:o.volume}:{}),...(o.enabled!==undefined?{enabled:o.enabled}:{}),...(o.key!==undefined?{key:o.key}:{}),...(o.value!==undefined?{value:o.value}:{}),...(o.amount!==undefined?{amount:o.amount}:{})}];o.actions=arr;for(const k of ['action','target','message','lockOnStart','asset','volume','enabled','key','value','amount'])delete o[k];fn(arr)});
+  const actionList=eventActions(logic),kinds=[{value:'message',label:'Show message'},{value:'open-door',label:'Unlock and open door'},{value:'play-sound',label:'Play imported sound'},{value:'set-light',label:'Turn point light on/off'},{value:'complete-objective',label:'Complete custom objective'},{value:'set-flag',label:'Set named flag'},{value:'add-counter',label:'Add to named counter'},{value:'grant-item',label:'Give quest item'},{value:'spend-item',label:'Consume quest item'},{value:'heal-player',label:'Heal player'},...(game==='depths'?[{value:'spawn-enemy',label:'Activate dormant enemy'}]:[])];
+  const defaults=kind=>({action:kind,message:kind==='message'?'You found a hidden passage.':'',...(kind==='open-door'?{target:f().doors[0]?[...f().doors[0]]:null,lockOnStart:false}:kind==='set-light'?{target:f().lights?.[0]?.cell||null,enabled:true}:kind==='spawn-enemy'?{target:f().enemies.find(e=>e.dormant)?.cell||null}:kind==='play-sound'?{asset:Object.keys(project.campaign.assetLibrary||{}).find(k=>project.campaign.assetLibrary[k].kind==='sound')||'',volume:1}:kind==='set-flag'?{key:'switch',value:true}:kind==='add-counter'?{key:'collected',amount:1}:kind==='grant-item'?{key:'custom-key',itemName:'Quest key',amount:1}:kind==='spend-item'?{key:'custom-key',amount:1}:kind==='heal-player'?{amount:10}:{})});
+  const editActions=fn=>change(()=>{const o=getLogic();const arr=o.actions?o.actions: [{action:o.action||'message',message:o.message||'',...(o.target?{target:o.target}:{}),...(o.lockOnStart?{lockOnStart:true}:{}),...(o.asset?{asset:o.asset,volume:o.volume}:{}),...(o.enabled!==undefined?{enabled:o.enabled}:{}),...(o.key!==undefined?{key:o.key}:{}),...(o.value!==undefined?{value:o.value}:{}),...(o.amount!==undefined?{amount:o.amount}:{}),...(o.itemName!==undefined?{itemName:o.itemName}:{})}];o.actions=arr;for(const k of ['action','target','message','lockOnStart','asset','volume','enabled','key','value','amount','itemName'])delete o[k];fn(arr)});
   actionList.forEach((a,i)=>{
    const arrow=document.createElement('div');arrow.className='logic-arrow';arrow.textContent='↓';root.append(arrow);
    const card=document.createElement('div');card.className='logic-card fields';root.append(card);const h=document.createElement('h4');h.textContent='ACTION '+(i+1);card.append(h);
@@ -279,7 +283,9 @@ function selectedPanel(){
    }
    if(['set-flag','add-counter'].includes(a.action))field(card,'Name',a.key||'',v=>updateAction('key',v.trim()));
    if(a.action==='set-flag')field(card,'State',String(a.value),v=>updateAction('value',v==='true'),{values:['true','false']});
-   if(['add-counter','heal-player'].includes(a.action))field(card,'Amount',a.amount??1,v=>updateAction('amount',v),{type:'number',min:a.action==='heal-player'?1:-10000,max:a.action==='heal-player'?1000:10000,step:1});
+   if(['grant-item','spend-item'].includes(a.action))field(card,'Quest item ID (custom-…)',a.key||'',v=>updateAction('key',v.trim()));
+   if(a.action==='grant-item')field(card,'Item display name',a.itemName||'',v=>updateAction('itemName',v.trim().slice(0,64)));
+   if(['add-counter','heal-player','grant-item','spend-item'].includes(a.action))field(card,'Amount',a.amount??1,v=>updateAction('amount',v),{type:'number',min:a.action==='add-counter'?-10000:1,max:a.action==='add-counter'?10000:1000,step:1});
    field(card,'Message (optional except message action)',a.message||'',v=>updateAction('message',v.slice(0,44)));
    const controls=document.createElement('div');controls.className='logic-actions';card.append(controls);
    if(i>0)controls.append(button('↑ Move up',()=>editActions(arr=>[arr[i-1],arr[i]]=[arr[i],arr[i-1]])));
