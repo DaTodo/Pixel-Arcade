@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {ModelLibrary,decodePack,getModelCatalog} from '../dist/assets/3d/model-library.js';
+import {BellRenderer} from '../dist/after-bell-renderer.js';
 const url=new URL('../dist/assets/3d/models/',import.meta.url);
 const catalog=JSON.parse(await readFile(new URL('catalog.json',url),'utf8'));
 assert.equal(catalog.length,39);assert.equal(new Set(catalog.map(a=>a.id)).size,39);
@@ -13,6 +14,20 @@ for(const [pack,count] of [['dungeon',12],['school',12],['outdoor',12],['charact
  if(pack==='characters'){assert.equal(doc.images.length,2);for(const img of doc.images)assert.ok(img.uri.startsWith('data:image/png;base64,'));for(const mesh of doc.meshes)for(const p of mesh.primitives){if(doc.materials[p.material].pbrMetallicRoughness.baseColorTexture)assert.ok(p.attributes.TEXCOORD_0!==undefined)}}
 }
 console.log('39 unique GLB assets and all 4 pack structures verified.');
+// Reproduce WebKit's receiver check even on Node. This test fails with the old
+// default fetcher=fetch because ModelLibrary invokes it as an instance method.
+const originalFetch=globalThis.fetch;
+try {
+ globalThis.fetch=function(target){
+  assert.equal(this,globalThis,'Window.fetch must be called on Window/globalThis');
+  if(target.pathname.endsWith('catalog.json'))return Promise.resolve({ok:true,json:async()=>catalog});
+  assert.equal(target.searchParams.get('v'),'2','Character pack cache version');
+  return Promise.resolve({ok:false});
+ };
+ assert.equal((await getModelCatalog()).length,39);
+ await assert.rejects(new ModelLibrary({}).loadPack('characters'),/Asset pack unavailable: characters/);
+ console.log('WebKit Window.fetch receiver regression passed.');
+} finally {globalThis.fetch=originalFetch}
 // For a deeper runtime check, point THREE_MODULE at the pinned Three.js 0.160.1 module.
 if(process.env.THREE_MODULE){
  const T=await import(pathToFileURL(process.env.THREE_MODULE).href);const counts={};
@@ -27,4 +42,22 @@ if(process.env.THREE_MODULE){
  let geometry,material; a.traverse(n=>{if(n.isMesh){geometry=n.geometry;material=n.material}});let disposed=false,disposedMaterial=false;geometry.addEventListener('dispose',()=>disposed=true);material.addEventListener('dispose',()=>disposedMaterial=true);
  lib.dispose();assert.ok(disposed&&disposedMaterial);await assert.rejects(lib.create('school','school-desk'));
  console.log('Real Three.js: all 39 models decoded, bounds, pivots, pack cache, cloning and disposal passed.');
+ // Exercise the actual default fetch path, not only a dependency-injected
+ // arrow function. Then confirm the game swaps its visible fallback mesh.
+ try{
+  globalThis.fetch=function(u){assert.equal(this,globalThis);return fetcher(u)};
+  const browserLibrary=new ModelLibrary(T);
+  const galleryModel=await browserLibrary.create('dungeon','stone-wall');
+  assert.equal(galleryModel.name,'stone-wall');
+  const fallback=new T.Group(),scene=new T.Scene();scene.add(fallback);fallback.position.set(3,0,7);
+  const context={models:browserLibrary,scene,enemy:fallback,disposed:false,renderer:{domElement:{dataset:{monitorModel:'fallback'}}}};
+  await BellRenderer.prototype.loadMonitorModel.call(context);
+  assert.equal(context.enemy.name,'hall-monitor-night');
+  assert.equal(context.renderer.domElement.dataset.monitorModel,'hall-monitor-night');
+  assert.equal(context.enemy.position.x,3);assert.ok(context.monitorRig.spine&&context.monitorRig.knees.every(Boolean));
+  assert.ok(!scene.children.includes(fallback)&&scene.children.includes(context.enemy));
+  browserLibrary.dispose();
+  console.log('Default browser fetch loaded the gallery and replaced the in-game hall monitor.');
+ }finally{globalThis.fetch=originalFetch}
+
 }
