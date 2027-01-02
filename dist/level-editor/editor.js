@@ -14,7 +14,7 @@ import {SURFACES,EVENTS,MAX_EMBEDDED,MAX_ASSET_BYTES,validateAssetLibrary,materi
 import {unpackZip,classify,optimizeAsset,fileData,makeZip} from './asset-import.js';
 import {cloudStatus,cloudAssets,uploadAsset} from './cloud-assets.js';
 import {LevelSound} from '../level-sound.js';
-import {decodePack} from '../assets/3d/model-library.js';
+import {decodeCustomPack} from '../assets/3d/model-library.js';
 import {GAME,TILE,PROPS,clone,floorAt,normalizeProject,blankFloor,paint,brush,applyPrefab,placements,getPlacement,place,remove,moveDoor,duplicateObject,moveDecoration,resize,validate,previewProject,storageKey,playtestKey,compileProject} from './editor-core.js';
 import {gamePath} from '../game-pages.js';
 import {getModelCatalog} from '../assets/3d/model-library.js';
@@ -540,7 +540,7 @@ function renderCloudAssets(){
 }
 $('refreshCloudAssets').onclick=refreshCloud;$('cloudAssetSearch').oninput=renderCloudAssets;
 async function checkModel(item){
- const T=await import('https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js');const pack=decodePack(await item.files.data.arrayBuffer(),T,{staticOnly:true});try{const size=new T.Box3().setFromObject(pack.root).getSize(new T.Vector3());if(!Number.isFinite(size.y)||size.y<=0)throw Error('GLB has no visible geometry')}finally{pack.dispose()}
+ const T=await import('https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js');const pack=await decodeCustomPack(await item.files.data.arrayBuffer(),T);try{const size=new T.Box3().setFromObject(pack.root).getSize(new T.Vector3());if(!Number.isFinite(size.y)||size.y<=0)throw Error('GLB has no visible geometry')}finally{pack.dispose()}
 }
 async function importItems(items,owner,note,meta={}){
  if(cloudBusy)throw Error('Another import is running.');
@@ -577,9 +577,9 @@ function importForm(kind,prefilled={}){
  const initial=prefilled[kind==='material'?'color':'data'];const name=field(root,'Asset name',initial?.name.replace(/\.[^.]+$/,'')||'',()=>{}),files={};
  const addFile=(key,label,accept)=>{const wrapper=document.createElement('label');wrapper.textContent=label;const input=document.createElement('input');input.type='file';input.accept=accept;wrapper.append(input);if(prefilled[key]){const note=document.createElement('small');note.textContent='Selected: '+prefilled[key].name;wrapper.append(note)}root.append(wrapper);files[key]=input};
  if(kind==='material'){for(const [key,label] of [['color','Color / albedo (required)'],['normal','NormalGL (optional)'],['roughness','Roughness (optional)'],['metalness','Metalness (optional)']])addFile(key,label,'image/png,image/jpeg,image/webp')}
- else if(kind==='character')addFile('data','Static GLB model — simple mesh, Y up','.glb,model/gltf-binary');
+ else if(kind==='character')addFile('data','GLB model — static or rigged, Y up','.glb,model/gltf-binary');
  else addFile('data','Sound clip (WAV, MP3, OGG)','audio/wav,audio/mpeg,audio/ogg,.wav,.mp3,.ogg');
- const meta=metadataFields(root),note=document.createElement('p');note.className='help';note.textContent='Files are optimized before upload. GLB models must be static with supported geometry; only import files you are licensed to use.';root.append(note);
+ const meta=metadataFields(root),note=document.createElement('p');note.className='help';note.textContent='Files are optimized before upload. GLB models must be self-contained; uncompressed static and rigged models are supported. Only import files you are licensed to use.';root.append(note);
  const b=button('Optimize & import',async()=>{b.disabled=true;try{const selected=Object.fromEntries(Object.entries(files).map(([key,input])=>[key,input.files[0]||prefilled[key]]).filter(([,v])=>v));
  const required=selected[kind==='material'?'color':'data'];if(!required)throw Error('Choose a file first.');
  await importItems([{kind,name:(name.value.trim()||required.name.replace(/\.[^.]+$/,'')).slice(0,100),files:selected}],owner,note,meta());
