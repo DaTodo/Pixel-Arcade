@@ -8,7 +8,7 @@ import {surfaceId} from '../level-assets.js';
 import {compileStudio} from '../studio-data.js';
 import {buildStudioExtras,fitDecoration,modelBounds} from '../studio-extras.js';
 import {tiles} from '../level-schema.js';
-import {eventActions} from '../studio-runtime.js';
+import {eventActions,floorEvents} from '../studio-runtime.js';
 import {studioBlocked} from '../studio-runtime.js';
 import {groundHeight} from '../raycast.js';
 import {placements} from './editor-core.js';
@@ -175,7 +175,7 @@ export class StudioViewport{
   }
   if(this.logicOverlay){
    const lineMat=new T.LineBasicMaterial({color:0x63e1cd});this.markMaterials.push(lineMat);
-   for(const e of raw.triggers||[])for(const a of eventActions(e))if(a.target){const points=[e.cell,a.target].map(c=>new T.Vector3(c[0]+.5,groundHeight(this.map,c[0]+.5,c[1]+.5)+.6,c[1]+.5));const line=new T.Line(new T.BufferGeometry().setFromPoints(points),lineMat);line.userData.studioLine=true;this.root.add(line)}
+   for(const e of floorEvents(raw))for(const a of eventActions(e))if(a.target){const points=[e.cell,a.target].map(c=>new T.Vector3(c[0]+.5,groundHeight(this.map,c[0]+.5,c[1]+.5)+.6,c[1]+.5));const line=new T.Line(new T.BufferGeometry().setFromPoints(points),lineMat);line.userData.studioLine=true;this.root.add(line)}
   }
   this.pickables.push(this.extras.group);for(const [index,l] of (extras.lights||[]).entries()){const m=marker(l.cell,parseInt(l.color.slice(1),16),l.height,.65);m.userData.placement={group:'lights',index};m.position.x=l.x;m.position.z=l.y}
   if(changed||!this.center)this.resetCamera();this.select(cell);this.setLighting(this.lightMode);this.resize();this.cameraAt();

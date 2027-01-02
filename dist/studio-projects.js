@@ -16,6 +16,19 @@ export function newProject(source,name,blank=false){
  if(blank&&Object.values(p.enemies).some(e=>e.model?.startsWith('custom-')))p.campaign.assetLibrary=clone(source.campaign.assetLibrary||{});
  return p;
 }
+// Templates are normal editable project snapshots; never modify the official campaign.
+export function newTemplate(source,name,template){
+ const engine=template==='horror'?'bell':'depths';
+ if(!['blank','dungeon','horror','adventure'].includes(template)||source.game!==engine)throw Error('Template engine mismatch');
+ const p=newProject(source,name,true),f=p.campaign.chapters[0].floors[0];p.template=template;
+ if(template==='adventure'){f.environment='outdoor';f.sceneSettings={autoTorches:false};f.goal='Explore the grounds and reach the exit'}
+ if(template==='blank'){f.sceneSettings={ambientIntensity:.6,autoTorches:false}}
+ if(template==='dungeon'){
+  f.enemies=[{type:Object.keys(p.enemies)[0],cell:[8,5],patrol:[[8,7]],angle:0}];
+  f.chests=[{cell:[5,4],gold:10,heal:5}];f.items=[{type:'sigil',cell:[9,7]}];f.required=['sigil'];f.goal='Recover the sigil and reach the exit';
+ }
+ return checkProject(p);
+}
 export function playableProject(project,chapter=0,floor=0){
  checkProject(project);const p=clone(project),c=p.campaign.chapters[chapter];if(!c||!c.floors[floor])throw Error('Choose a valid chapter and floor.');
  p.campaign.chapters=[{...c,floors:p.game==='bell'?[c.floors[floor]]:c.floors}];return checkProject(p);

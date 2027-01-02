@@ -166,7 +166,7 @@ export class BellRenderer{
   for(const d of model.doors){const [a,b]=doorLeaf(d);this.doorMeshes[d.index].rotation.y=-Math.atan2(b.y-a.y,b.x-a.x);}
   // Distance-driven stride plus eased articulated poses. Navigation, collisions
   // and enemy state are still calculated entirely by AfterBell.enemyStep().
-  const e=model.enemy,dt=Math.max(0,Math.min(.1,t-this.lastMonitorTime));this.lastMonitorTime=t;this.studioExtras?.update(t,model.map.studioLightStates);
+  const e=model.enemy,dt=Math.max(0,Math.min(.1,t-this.lastMonitorTime));this.lastMonitorTime=t;this.studioExtras?.update(t,model.map.studioLightStates,model.map.studioConsumed);
   const heading=Math.PI/2-e.angle+(e.visual?.yaw||0)*Math.PI/180;
   if(!this.monitorRig)this.enemy.rotation.y=heading;
   const height=poseMonitor(this.monitorRig,studioPose({time:t,distance:e.walk,moving:e.moving,state:e.state,look:e.look,caught:!!model.caught,heading},e.visual),dt);

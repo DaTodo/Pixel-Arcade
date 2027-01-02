@@ -2,7 +2,7 @@ import {decorationBox,hitsBox,collisionMode,groundAt} from './studio-collision.j
 // Optional Studio scene objects travel in campaign.json and use the same schema in both games.
 export const DECOR_PACKS=['dungeon','school','outdoor','characters','monsters'];
 export const MAX_DECOR=100,MAX_LIGHTS=8,MAX_TRIGGERS=64;
-export const ACTION_TYPES=['message','open-door','play-sound','set-light','complete-objective','spawn-enemy'];
+export const ACTION_TYPES=['message','open-door','play-sound','set-light','complete-objective','spawn-enemy','set-flag','add-counter','heal-player'];
 export const TRIGGER_CONDITIONS={depths:["sigil","relic","wardenDefeated"],bell:["key","fuse","power"]};
 const check=(ok,msg)=>{if(!ok)throw Error('Studio: '+msg)};
 const finite=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
@@ -21,6 +21,42 @@ export function compileStudio(f,map,assets,game){
   const offset=o.offset??[0,0];check(Array.isArray(offset)&&offset.length===2&&offset.every(v=>label.startsWith("Decoration ")?finite(v,-.5,.499999):finite(v,-.49,.49)),label+' offset outside cell');
   return {cell:[x,y],offset:[...offset],x:x+.5+offset[0],y:y+.5+offset[1]};
  };
+ // Shared event component: allowlisted, typed conditions and actions only.
+ const validKey=k=>typeof k==='string'&&/^[a-z][a-z0-9_-]{0,39}$/.test(k);
+ const actions=list=>{check(Array.isArray(list)&&list.length>=1&&list.length<=12,'event needs 1–12 actions');return list.map(compileAction)};
+ const compileRules=e=>{
+  const out={};
+  if(e.conditions!==undefined){check(Array.isArray(e.conditions)&&e.conditions.length<=8,'maximum 8 conditions');out.conditions=e.conditions.map(c=>{
+   check(c&&['flag','counter','elapsed'].includes(c.type),'unknown condition type');
+   if(c.type==='flag'){check(validKey(c.key)&&typeof c.value==='boolean','invalid flag condition');return {type:c.type,key:c.key,value:c.value}}
+   check(finite(c.value,0,1000000),'condition threshold outside range');
+   if(c.type==='counter')check(validKey(c.key),'invalid counter name');
+   return {type:c.type,...(c.type==='counter'?{key:c.key}:{}),value:c.value};
+  });check(['all','any'].includes(e.match??'all'),'invalid condition match');out.match=e.match??'all'}
+  return out;
+ };
+  const targetKey=(target,label)=>{check(Array.isArray(target)&&target.length===2&&target.every(Number.isInteger),label+' needs a target cell');return target.join(',')};
+  const compileAction=(a)=>{
+   check(a&&typeof a==='object'&&ACTION_TYPES.includes(a.action??'message'),'unknown trigger action');
+   const action=a.action??'message',message=a.message??'',lockOnStart=a.lockOnStart??false;
+   check(typeof message==='string'&&message.length<=44&&(action!=='message'||message.trim()),'trigger message must be 1–44 characters (optional for other actions)');
+   const out={action,message};
+   if(action==='open-door'){check(doorKeys.has(targetKey(a.target,'Door trigger')),'trigger needs an existing target door');check(typeof lockOnStart==='boolean','invalid door lock flag');Object.assign(out,{target:[...a.target],lockOnStart})}
+   if(action==='play-sound'){check(Object.hasOwn(assets,a.asset)&&assets[a.asset]?.kind==='sound','trigger needs an imported sound');const volume=a.volume??1;check(finite(volume,0,1),'sound volume outside range');Object.assign(out,{asset:a.asset,volume})}
+   if(action==='set-light'){const key=targetKey(a.target,'Light action');check((f.lights||[]).some(l=>l.cell.join(',')===key),'trigger needs an existing point light');check(typeof a.enabled==='boolean','light action must specify on or off');Object.assign(out,{target:[...a.target],enabled:a.enabled})}
+   if(action==='spawn-enemy'){check(game!=='bell','enemy spawning uses the dungeon engine');const key=targetKey(a.target,'Spawn action');check((f.enemies||[]).filter(e=>e.dormant===true&&e.cell.join(',')===key).length===1,'spawn action needs a unique dormant enemy');Object.assign(out,{target:[...a.target]})}
+   if(action==='set-flag'){check(validKey(a.key)&&typeof a.value==='boolean','flag action needs a name and true/false');Object.assign(out,{key:a.key,value:a.value})}
+   if(action==='add-counter'){check(validKey(a.key)&&Number.isInteger(a.amount)&&finite(a.amount,-10000,10000),'counter action needs a name and integer amount');Object.assign(out,{key:a.key,amount:a.amount})}
+   if(action==='heal-player'){check(game!=='bell'&&finite(a.amount,1,1000),'healing needs a dungeon engine and amount 1–1000');out.amount=a.amount}
+   return out;
+  };
+ if(f.playerSettings!==undefined){
+  const settings=f.playerSettings;check(settings&&typeof settings==='object'&&!Array.isArray(settings),'invalid player settings');
+  const limits={walkSpeed:[.2,6],crouchSpeed:[.1,4],interactionRange:[.3,3],...(game==='bell'?{sprintSpeed:[.2,8],batteryDrain:[0,10]}:{})};
+  result.playerSettings={};for(const [key,value] of Object.entries(settings)){check(limits[key]&&finite(value,...limits[key]),'invalid player setting '+key);result.playerSettings[key]=value}
+ }
+ if(f.exitTarget!==undefined){check(game==='depths'&&(f.exitTarget==='finish'||Number.isInteger(f.exitTarget)&&f.exitTarget>=0&&f.exitTarget<20),'invalid exit destination');result.exitTarget=f.exitTarget}
+ if(f.objectiveConditions!==undefined){const rules=compileRules({conditions:f.objectiveConditions,match:f.objectiveMatch});result.objectiveConditions=rules.conditions;result.objectiveMatch=rules.match}
  if(f.decorations!==undefined){
   check(Array.isArray(f.decorations)&&f.decorations.length<=MAX_DECOR,'maximum '+MAX_DECOR+' decorations');
   result.decorations=f.decorations.map((o,i)=>{
@@ -39,6 +75,16 @@ export function compileStudio(f,map,assets,game){
     }
    }
    const d={...p,name:name(o),pack:o.pack,model:o.model,scale,rotation,lift,solid:collision?collision.mode!=='none':solid,...(collision?{collision}:{})};
+   if(o.components!==undefined){
+    const c=o.components;check(c&&typeof c==='object'&&!Array.isArray(c)&&Object.keys(c).every(k=>['interaction','animation'].includes(k)),'unknown decoration component');
+    d.components={};
+    if(c.interaction!==undefined){const e=c.interaction;check(e&&typeof e==='object','invalid interaction component');const prompt=e.prompt??'Use object',range=e.range??1.2,once=e.once??true,consume=e.consume??false;
+     check(typeof prompt==='string'&&prompt.trim()&&prompt.length<=44&&finite(range,.3,3)&&typeof once==='boolean'&&typeof consume==='boolean','invalid interaction settings');
+     check(!consume||(!d.solid&&once),'collectible must be non-solid and single-use');
+     d.components.interaction={prompt,range,once,consume,...compileRules(e),actions:actions(e.actions)};
+    }
+    if(c.animation!==undefined){check(['spin','bob'].includes(c.animation)&&!d.solid,'animation requires a non-solid decoration');d.components.animation=c.animation}
+   }
    const b=decorationBox(d,map);
    if(b){
     const key=p.cell.join(',');
@@ -63,24 +109,13 @@ export function compileStudio(f,map,assets,game){
  if(f.requireStudioGoal!==undefined){check(typeof f.requireStudioGoal==='boolean','invalid custom goal setting');result.requireStudioGoal=f.requireStudioGoal}
  if(f.triggers!==undefined){
   check(Array.isArray(f.triggers)&&f.triggers.length<=MAX_TRIGGERS,'maximum '+MAX_TRIGGERS+' triggers');
-  const targetKey=(target,label)=>{check(Array.isArray(target)&&target.length===2&&target.every(Number.isInteger),label+' needs a target cell');return target.join(',')};
-  const compileAction=(a)=>{
-   check(a&&typeof a==='object'&&ACTION_TYPES.includes(a.action??'message'),'unknown trigger action');
-   const action=a.action??'message',message=a.message??'',lockOnStart=a.lockOnStart??false;
-   check(typeof message==='string'&&message.length<=44&&(action!=='message'||message.trim()),'trigger message must be 1–44 characters (optional for other actions)');
-   const out={action,message};
-   if(action==='open-door'){check(doorKeys.has(targetKey(a.target,'Door trigger')),'trigger needs an existing target door');check(typeof lockOnStart==='boolean','invalid door lock flag');Object.assign(out,{target:[...a.target],lockOnStart})}
-   if(action==='play-sound'){check(Object.hasOwn(assets,a.asset)&&assets[a.asset]?.kind==='sound','trigger needs an imported sound');const volume=a.volume??1;check(finite(volume,0,1),'sound volume outside range');Object.assign(out,{asset:a.asset,volume})}
-   if(action==='set-light'){const key=targetKey(a.target,'Light action');check((f.lights||[]).some(l=>l.cell.join(',')===key),'trigger needs an existing point light');check(typeof a.enabled==='boolean','light action must specify on or off');Object.assign(out,{target:[...a.target],enabled:a.enabled})}
-   if(action==='spawn-enemy'){check(game!=='bell','enemy spawning uses the dungeon engine');const key=targetKey(a.target,'Spawn action');check((f.enemies||[]).filter(e=>e.dormant===true&&e.cell.join(',')===key).length===1,'spawn action needs a unique dormant enemy');Object.assign(out,{target:[...a.target]})}
-   return out;
-  };
   result.triggers=f.triggers.map((o,i)=>{
    const p=position(o,'Trigger '+(i+1)),condition=o.condition??'',once=o.once??true,on=o.on??'enter';
    check(!(result.decorations||[]).some(d=>conflicts(decorationBox(d,map),p))&&!doorKeys.has(p.cell.join(',')),'trigger must be on clear floor');
-   check(typeof once==='boolean'&&['enter','start'].includes(on),'invalid trigger activation');
+   check(typeof once==='boolean'&&['enter','start','timer'].includes(on),'invalid trigger activation');
    check(condition===''||(game?TRIGGER_CONDITIONS[game]:Object.values(TRIGGER_CONDITIONS).flat()).includes(condition)||condition==='studioGoal','unknown trigger condition');
-   const base={...p,name:name(o),condition,once:on==='start'?true:once,...(o.on!==undefined?{on}:{})};
+   if(on==='timer')check(finite(o.delay??5,0,3600),'invalid timer delay');
+   const base={...p,name:name(o),condition,once:on!=='enter'?true:once,...compileRules(o),...(on==='timer'?{delay:o.delay??5}:{}),...(o.on!==undefined?{on}:{})};
    if(o.actions!==undefined){check(Array.isArray(o.actions)&&o.actions.length>=1&&o.actions.length<=12,'event needs 1–12 actions');return {...base,actions:o.actions.map(compileAction)}}
    return {...base,...compileAction(o)};
   });

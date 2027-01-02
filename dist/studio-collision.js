@@ -39,7 +39,7 @@ export function collisionWarnings(decorations,map){
  return warnings;
 }
 export function attachStudioCollision(map,decorations=[]){
- map.studioBoxes=decorations.map(d=>decorationBox(d,map)).filter(Boolean);
+ map.studioBoxes=decorations.map((d,index)=>{const b=decorationBox(d,map);return b&&{...b,index}}).filter(Boolean);
  // Keep the legacy set for older callers and saved levels.
  map.studioSolids=new Set(decorations.filter(d=>collisionMode(d)==='cell').map(d=>d.cell.join(',')));
  return map;
@@ -56,10 +56,10 @@ export function snappedPosition(x,y,snap=0){
 }
 // Visibility samples a ray at eye height; low or suspended furniture can
 // obstruct movement without necessarily hiding a standing character.
-export function studioSightBlocked(map,a,b,low=false){
+export function studioSightBlocked(map,a,b,low=false,ignoreIndex=-1){
  if(!map.studioBoxes?.length)return false;
  const dx=b.x-a.x,dy=b.y-a.y,n=Math.max(1,Math.ceil(Math.hypot(dx,dy)/.025));
  const az=groundAt(map,a.x,a.y)+(a.crouched?.34:.62),bz=groundAt(map,b.x,b.y)+(low||b.crouched?.34:.62);
- for(let i=1;i<n;i++){const t=i/n,z=az+(bz-az)*t;if(map.studioBoxes.some(box=>hitsBox(box,a.x+dx*t,a.y+dy*t,0,z-.001,z+.001)))return true}
+ for(let i=1;i<n;i++){const t=i/n,z=az+(bz-az)*t;if(map.studioBoxes.some(box=>box.index!==ignoreIndex&&hitsBox(box,a.x+dx*t,a.y+dy*t,0,z-.001,z+.001)))return true}
  return false;
 }

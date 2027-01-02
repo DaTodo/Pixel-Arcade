@@ -348,17 +348,20 @@ export class DungeonDepths {
  // Resolve door/chest/object interaction and campaign goals.
  interactionTarget(){
   const face=o=>Math.abs(signedAngle(Math.atan2(o.y-this.p.y,o.x-this.p.x)-this.p.angle))<.88;
-  const door=this.doors.filter(o=>!o.open&&!o.opening&&distance(o,this.p)<1.8&&face(o)).find(o=>{
+  const door=this.doors.filter(o=>!o.open&&!o.opening&&distance(o,this.p)<(this.floor.playerSettings?.interactionRange??1.8)&&face(o)).find(o=>{
    const dx=o.x-this.p.x,dy=o.y-this.p.y,l=Math.hypot(dx,dy)||1;
    const h=castRay(this.map,this.p.x,this.p.y,dx/l,dy/l,null,this.doors);return h.door===o;
   });
-  const chest=this.chests.filter(o=>!o.opened&&distance(o,this.p)<1.5&&face(o)&&lineOfSight(this.map,this.p,o,this.doors)).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0];
+  const chest=this.chests.filter(o=>!o.opened&&distance(o,this.p)<(this.floor.playerSettings?.interactionRange??1.5)&&face(o)&&lineOfSight(this.map,this.p,o,this.doors)).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0];
+  const entity=this.studio.target(this.p,d=>face(d)&&lineOfSight(this.map,this.p,d,this.doors,this.floor.decorations.indexOf(d)),this.floor.playerSettings?.interactionRange??3);
+  if(entity&&(!door||distance(entity.d,this.p)<distance(door,this.p))&&(!chest||distance(entity.d,this.p)<distance(chest,this.p)))return {kind:'studio',object:entity};
   if(door&&chest)return distance(door,this.p)<distance(chest,this.p)?{kind:'door',object:door}:{kind:'chest',object:chest};
   return door?{kind:'door',object:door}:chest?{kind:'chest',object:chest}:null;
  }
  interact(){
   if(this.over||this.encounter)return false;
-  const target=this.interactionTarget();if(!target){this.message='No door or chest in reach';return false}
+  const target=this.interactionTarget();if(!target){this.message='No object in reach';return false}
+  if(target.kind==='studio')return this.studio.interact(target.object,this.studioCallbacks());
   const o=target.object;
   if(target.kind==='door'){if(o.studioLocked){this.message='Locked · find the trigger';return false}o.swing=(o.axis==='x'?this.p.x<o.x:this.p.y<o.y)?1:-1;o.opening=true;this.message='The iron-bound door swings open';this.emitNoise(o,this.p.crouched?stealthRules.crouchDoorNoise:stealthRules.doorNoise);if(!this.api.levelFx?.('door',o))this.api.fx('pop');return true}
   this.emitNoise(o,this.p.crouched?stealthRules.crouchChestNoise:stealthRules.chestNoise);o.opened=true;o.sprite='openChest';this.gold+=o.gold;this.score+=o.gold*3;
@@ -517,7 +520,7 @@ export class DungeonDepths {
   this.look((+this.down('ArrowRight')-+this.down('ArrowLeft'))*2.2*dt);
   const forward=+this.down('ArrowUp','KeyW')-+this.down('ArrowDown','KeyS'),strafe=+this.down('KeyD')-+this.down('KeyA');
   if((!forward&&!strafe)||c.moveLeft<=1e-7)return;
-  const cos=Math.cos(this.p.angle),sin=Math.sin(this.p.angle),speed=Math.min(c.moveLeft,stealthRules.walkSpeed*dt)/(Math.hypot(forward,strafe)||1);
+  const cos=Math.cos(this.p.angle),sin=Math.sin(this.p.angle),speed=Math.min(c.moveLeft,(this.floor.playerSettings?.walkSpeed??stealthRules.walkSpeed)*dt)/(Math.hypot(forward,strafe)||1);
   const old={...this.p};const moved=this.combatMove(this.p,(cos*forward-sin*strafe)*speed,(sin*forward+cos*strafe)*speed,this.enemies.filter(e=>e.hp>0),c.moveLeft);
   c.moveLeft=Math.max(0,c.moveLeft-movementCost(this.map,old,this.p));if(moved<=1e-8)return;
   this.opportunityAgainstPlayer(old);if(this.over)return;this.stepTravel+=moved;if(this.stepTravel>=stealthRules.walkStep){this.stepTravel-=stealthRules.walkStep;this.emitNoise(this.p,stealthRules.walkNoise);this.api.levelFx?.('footstep',this.p)}
@@ -652,7 +655,7 @@ export class DungeonDepths {
    case 'retreatResult':this.encounter=null;this.guard=false;break;
   }
  }
- unlocked(){return (!this.floor.requireStudioGoal||this.studio.goal)&&this.floor.required.every(flag=>this[flag]===true)}
+ unlocked(){return (!this.floor.requireStudioGoal||this.studio.goal)&&this.studio.objectiveReady()&&this.floor.required.every(flag=>this[flag]===true)}
  // Award experience and calculate level progression.
  awardXP(n){
   this.xp+=n;
@@ -674,7 +677,8 @@ export class DungeonDepths {
   else this.api.finish(this.score,{title:'The depths claimed you',description:this.template.name+' · Your expedition ended in '+this.floor.name+'. Level '+this.level+' · Gold '+this.gold+' · Score '+this.score});
  }
  // Studio events activate on entry (and may require an objective item).
- updateStudio(){if(this.over)return;this.studio?.update(this.p,this,{message:text=>{this.message=text},openDoor:d=>{if(!d.open&&!d.opening){d.swing=1;d.opening=true;this.api.levelFx?.('door',d)}},playSound:(a,e)=>this.api.studioSound?.(a,e),spawnEnemy:cell=>this.spawnStudioEnemy(cell)})}
+ studioCallbacks(){return {message:text=>{this.message=text},openDoor:d=>{if(!d.open&&!d.opening){d.swing=1;d.opening=true;this.api.levelFx?.('door',d)}},playSound:(a,e)=>this.api.studioSound?.(a,e),spawnEnemy:cell=>this.spawnStudioEnemy(cell),healPlayer:amount=>{this.hp=Math.min(this.maxHp,this.hp+amount);this.notifyCharacter()}}}
+ updateStudio(dt=0){if(!this.over)this.studio.update(this.p,this,this.studioCallbacks(),dt)}
  // ===== GAMEPLAY TICK =====
  // Update timing, input, stealth, interactions, exploration or combat as appropriate.
  update(dt){
@@ -685,12 +689,12 @@ export class DungeonDepths {
   const pressed=Object.fromEntries(Object.keys(held).map(k=>[k,held[k]&&!this.actionHeld[k]]));this.actionHeld=held;
   for(const e of this.enemies){e.hurt=Math.max(0,e.hurt-dt);e.lunge=Math.max(0,e.lunge-dt);e.moving=false}
   if(this.encounter){
-   this.updateOutsideCombatants(dt);this.updateEncounter(dt,pressed);this.updateStudio();this.api.hud('HP '+Math.max(0,this.hp)+'/'+this.maxHp,'LV '+this.level+' · GOLD '+this.gold,'SCORE '+this.score);return;
+   this.updateOutsideCombatants(dt);this.updateEncounter(dt,pressed);this.updateStudio(dt);this.api.hud('HP '+Math.max(0,this.hp)+'/'+this.maxHp,'LV '+this.level+' · GOLD '+this.gold,'SCORE '+this.score);return;
   }
   if(pressed.potion)this.usePotion();
   const turn=+this.down('ArrowRight')-+this.down('ArrowLeft');this.look(turn*2.2*dt);
   const forward=+this.down('ArrowUp','KeyW')-+this.down('ArrowDown','KeyS'),strafe=+this.down('KeyD')-+this.down('KeyA'),l=Math.hypot(forward,strafe)||1;
-  const cos=Math.cos(this.p.angle),sin=Math.sin(this.p.angle),speed=(this.p.crouched?this.derived.crouchSpeed:stealthRules.walkSpeed)*dt/l/terrainCost(this.map,this.p.x,this.p.y),old={x:this.p.x,y:this.p.y};
+  const cos=Math.cos(this.p.angle),sin=Math.sin(this.p.angle),speed=(this.p.crouched?(this.floor.playerSettings?.crouchSpeed??this.derived.crouchSpeed):(this.floor.playerSettings?.walkSpeed??stealthRules.walkSpeed))*dt/l/terrainCost(this.map,this.p.x,this.p.y),old={x:this.p.x,y:this.p.y};
   moveBody(this.map,this.p,(cos*forward-sin*strafe)*speed,(sin*forward+cos*strafe)*speed,.19,this.doors);
   const moved=distance(old,this.p);this.stepTravel+=moved;
   const stepSize=this.p.crouched?stealthRules.crouchStep:stealthRules.walkStep;
@@ -718,11 +722,11 @@ export class DungeonDepths {
    if(i.type==='relic'){this.relic=true;this.score+=400;this.message='Ember Seal recovered'}
    i.taken=true;this.api.fx('pop');
   }
-  this.items=this.items.filter(i=>!i.taken);this.updateStudio();
+  this.items=this.items.filter(i=>!i.taken);this.updateStudio(dt);
   if(distance(this.exit,this.p)<.55){
    if(this.unlocked()){
-    if(this.floorIndex===this.chapter.floors.length-1){this.finish(true);return}
-    this.score+=450;this.hp=Math.min(this.maxHp,this.hp+8);this.enterFloor(this.floorIndex+1);
+    const next=this.floor.exitTarget??this.floorIndex+1;if(next==='finish'||next>=this.chapter.floors.length){this.finish(true);return}
+    this.score+=450;this.hp=Math.min(this.maxHp,this.hp+8);this.enterFloor(next);
     this.api.chapter?.(this.chapter.title,this.floor.name,this.floor.story+' You recover up to 8 HP at the stairwell.');
    }else this.message=this.floor.lockedMessage;
   }
@@ -767,7 +771,7 @@ export class DungeonDepths {
    if(max){rect(g,118,VH-16,404,2,'#443d38');rect(g,118,VH-16,404*clamp(1-c.timer/max,0,1),2,'#edc37c')}
   }else{
    if(sneak){rect(g,142,VH-36,356,24,'#19352aef');label(g,'SPACE / STRIKE · SNEAK ATTACK',158,VH-19,'#b7e5a8',13)}
-   const target=this.interactionTarget();if(!sneak&&target){rect(g,184,VH-36,272,24,'#131723e8');label(g,target.kind==='door'?'E / USE · OPEN DOOR':'E / USE · OPEN CHEST',194,VH-19,'#ffdb91',13)}
+   const target=this.interactionTarget();if(!sneak&&target){rect(g,184,VH-36,272,24,'#131723e8');label(g,target.kind==='studio'?'E / USE · '+target.object.d.components.interaction.prompt:target.kind==='door'?'E / USE · OPEN DOOR':'E / USE · OPEN CHEST',194,VH-19,'#ffdb91',13)}
   }
   rect(g,0,0,280,45,'#11131bd9');label(g,c?'ENCOUNTER  ·  ROUND '+c.round:this.template.name.toUpperCase()+' · CHAPTER I / '+(this.floorIndex+1),12,17,'#e6b86e',13);label(g,c?c.enemy.name+' #'+(c.foes.indexOf(c.enemy)+1)+' · HP '+Math.max(0,c.enemy.hp)+'/'+c.enemy.maxHp:this.floor.name,12,36,'#f3ebdb',c?13:16);
   if(c){const rows=c.order.length?c.order:[{player:true},...c.foes.map(enemy=>({enemy}))];rect(g,0,46,280,22+rows.length*16,'#11131be8');label(g,'INITIATIVE ORDER',12,61,'#e6b86e',11);rows.forEach((entry,i)=>{const active=c.order.length&&i===c.turnIndex,dead=entry.enemy&&entry.enemy.hp<=0;const name=entry.player?'YOU':entry.enemy.name+' #'+(c.foes.indexOf(entry.enemy)+1);label(g,(active?'▶ ':'  ')+hudLine(name,23),12,78+i*16,dead?'#777986':active?'#f8d38a':'#e3dfd5',11);label(g,dead?'OUT':entry.total==null?'…':entry.roll+'+'+entry.bonus+'='+entry.total,205,78+i*16,dead?'#777986':'#d5c0a0',10)})}

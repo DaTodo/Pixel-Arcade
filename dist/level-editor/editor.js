@@ -2,8 +2,8 @@ import {groupable,furnitureInCell,groupMembers,nameGroup,ungroup,groupPivot,tran
 import {snappedPosition} from '../studio-collision.js';
 import {decorationBox,collisionMode,collisionWarnings,boxCorners,objectPosition} from '../studio-collision.js';
 import {tiles} from '../level-schema.js';
-import {eventActions} from '../studio-runtime.js';
-import {listProjects,getProject,saveProject,deleteProject,newProject as makeProject,checkProject,playableProject,listPrefabs,savePrefab,deletePrefab as removePrefab} from '../studio-projects.js';
+import {eventActions,floorEvents} from '../studio-runtime.js';
+import {listProjects,getProject,saveProject,deleteProject,newProject as makeProject,newTemplate as makeTemplate,checkProject,playableProject,listPrefabs,savePrefab,deletePrefab as removePrefab} from '../studio-projects.js';
 import {TRIGGER_CONDITIONS} from '../studio-data.js';
 import {StudioViewport} from './studio-viewport.js';
 import {AssetPreview} from './asset-preview.js';
@@ -66,7 +66,12 @@ async function refreshProjects(){try{await projectQueue;const records=await list
 function projectHeader(){$('activeProjectName').textContent=projectId?project.title||'Untitled game':GAME[game].name+' · official draft';$('renameProject').disabled=!projectId;$('reset').disabled=!!projectId;$('game').disabled=!!projectId}
 function activateNamed(record){project=normalizeProject(clone(record.project));projectId=record.id;game=project.game;const url=new URL(location.href);url.searchParams.set('project',projectId);url.searchParams.set('game',game);history.replaceState(null,'',url);$('game').value=game;chapter=Math.min(record.chapter||0,project.campaign.chapters.length-1);floorIndex=Math.min(record.floorIndex||0,project.campaign.chapters[chapter].floors.length-1);undo=[];redo=[];selection=null;multi=[];stamp=null;selectedCell=null;tool='select';studio.signature='';studio.identity=null;assetPreview.close();previewSound.stop();loading=false;document.querySelector('.workspace').inert=false;document.querySelector('.lower').inert=false;$('playtest').disabled=false;refresh();save();refreshProjects()}
 async function openNamed(id){if(loading)return;save();await projectQueue;const record=await getProject(id);if(!record)throw Error('Saved project not found.');activateNamed(record)}
-function newNamed(blank){if(!project||loading)return;const name=prompt('Name your new game',blank?'My new game':(project.title||GAME[game].name)+' remix');if(!name?.trim())return;save();activateNamed({id:crypto.randomUUID(),project:makeProject(project,name,blank),chapter:0,floorIndex:0})}
+async function newNamed(blank){
+ if(!project||loading)return;const template=$('projectTemplate').value,target=template==='horror'?'bell':'depths';
+ const name=prompt('Name your new game',blank?'My new game':(project.title||GAME[game].name)+' remix');if(!name?.trim())return;
+ save();try{let source=project;if(blank&&target!==game){const get=async key=>{const r=await fetch('../'+GAME[target].folder+'/'+key+'.json',{cache:'no-cache'});if(!r.ok)throw Error('Template unavailable');return r.json()};const [campaign,enemies]=await Promise.all([get('campaign'),get('enemies')]);source=normalizeProject({game:target,campaign,enemies})}
+ const p=blank?makeTemplate(source,name,template):makeProject(source,name,false);checkProject(p);activateNamed({id:crypto.randomUUID(),project:p,chapter:0,floorIndex:0})}catch(e){message(e.message,true)}
+}
 $('newProject').onclick=()=>newNamed(true);$('forkProject').onclick=()=>newNamed(false);
 $('openProject').onclick=()=>{const id=$('projectList').value;if(!id){$('officialProject').click();return}openNamed(id).catch(e=>message(e.message,true))};
 $('officialProject').onclick=()=>{if(loading)return;save();projectId=null;load(game)};
@@ -82,7 +87,7 @@ $('downloadGame').onclick=async()=>{if(!publishedSnapshot)return;const b=$('down
 async function refreshPrefabs(){try{prefabs=await listPrefabs();options($('prefabList'),prefabs.map(p=>({value:p.id,label:p.name})),$('prefabList').value);$('placePrefab').disabled=$('deletePrefab').disabled=!prefabs.length}catch{}}
 $('placePrefab').onclick=()=>{if($('prefabList').value)setTool('prefab')};
 $('deletePrefab').onclick=async()=>{if($('prefabList').value&&confirm('Remove this prefab from the shelf?')){await removePrefab($('prefabList').value);refreshPrefabs()}};
-async function capturePrefab(){const obj=current();if(!obj)return;const name=prompt('Prefab name',obj.name||obj.model||selection.group);if(!name?.trim())return;const assets={};for(const id of [obj.model,obj.style?.model,obj.style?.material])if(id&&project.campaign.assetLibrary?.[id])assets[id]=clone(project.campaign.assetLibrary[id]);await savePrefab({id:crypto.randomUUID(),name:name.trim().slice(0,64),group:selection.group,object:clone(obj),assets});await refreshPrefabs();message('Prefab saved to the shared shelf.')}
+async function capturePrefab(){const obj=current();if(!obj)return;const name=prompt('Prefab name',obj.name||obj.model||selection.group);if(!name?.trim())return;const assets={};for(const id of [obj.model,obj.style?.model,obj.style?.material,...(obj.components?.interaction?.actions||[]).map(a=>a.asset)])if(id&&project.campaign.assetLibrary?.[id])assets[id]=clone(project.campaign.assetLibrary[id]);await savePrefab({id:crypto.randomUUID(),name:name.trim().slice(0,64),group:selection.group,object:clone(obj),assets});await refreshPrefabs();message('Prefab saved to the shared shelf.')}
 
 function validateNow(){if(!project)return;const v=validate(project);message(v.message,!v.ok);$('validation').classList.toggle('warning',!!v.warnings?.length);return v.ok}
 function beginEdit(){undo.push(clone(project));if(undo.length>(Object.keys(project.campaign.assetLibrary||{}).length?15:50))undo.shift();redo=[]}
@@ -113,6 +118,22 @@ function renderTools(){
 function field(parent,label,value,commit,{type='text',values,min,max,step}={}){
  const wrapper=document.createElement('label');wrapper.textContent=label;const input=document.createElement(values?'select':type==='textarea'?'textarea':'input');if(values)options(input,values,value);else{if(type!=='textarea')input.type=type;input.value=value??'';if(min!==undefined)input.min=min;if(max!==undefined)input.max=max;if(step!==undefined)input.step=step}
  input.onchange=()=>{const v=type==='number'?Number(input.value):input.value;if(type==='number'&&(!input.value||!Number.isFinite(v))){message('Enter a valid number.',true);return}commit(v)};wrapper.append(input);parent.append(wrapper);return input;
+}
+// Reusable rule builder for object interactions, level events and exit gates.
+function ruleFields(root,rules,mode,commit,label='Conditions'){
+ const section=document.createElement('div');section.className='logic-card fields';root.append(section);
+ const h=document.createElement('h4');h.textContent=label;section.append(h);
+ field(section,'Match',mode||'all',v=>commit(rules,v),{values:[{value:'all',label:'All conditions'},{value:'any',label:'Any condition'}]});
+ const modify=fn=>{const next=clone(rules);fn(next);commit(next,mode||'all')};
+ rules.forEach((r,i)=>{
+  const card=document.createElement('div');card.className='fields';section.append(card);
+  field(card,'Condition '+(i+1),r.type,v=>modify(a=>a[i]=v==='elapsed'?{type:v,value:10}:v==='flag'?{type:v,key:'switch',value:true}:{type:v,key:'collected',value:1}),{values:[{value:'flag',label:'Flag is set / clear'},{value:'counter',label:'Counter reaches value'},{value:'elapsed',label:'Seconds since level start'}]});
+  if(r.type!=='elapsed')field(card,'Name',r.key,v=>modify(a=>a[i].key=v.trim()));
+  if(r.type==='flag')field(card,'Value',String(r.value),v=>modify(a=>a[i].value=v==='true'),{values:['true','false']});
+  else field(card,r.type==='elapsed'?'Seconds':'At least',r.value,v=>modify(a=>a[i].value=v),{type:'number',min:0,max:1000000,step:1});
+  card.append(button('Remove condition',()=>modify(a=>a.splice(i,1))));
+ });
+ if(rules.length<8)section.append(button('+ Add condition',()=>modify(a=>a.push({type:'flag',key:'switch',value:true}))));
 }
 async function fitSelectedCollision(){
  if(selection?.group!=='decorations')return;
@@ -204,6 +225,9 @@ function selectedPanel(){
   field(fields,'Scale (cells)',obj.scale??.8,v=>update('scale',Math.max(.1,Math.min(3,v))),{type:'number',min:.1,max:3,step:.1});
   field(fields,'Rotation °',obj.rotation??0,v=>update('rotation',Math.max(-180,Math.min(180,v))),{type:'number',min:-180,max:180,step:5});
   field(fields,'Height offset',obj.lift??0,v=>update('lift',Math.max(-.25,Math.min(2,v))),{type:'number',min:-.25,max:2,step:.05});
+  field(fields,'Animation component',obj.components?.animation||'none',v=>change(()=>{const d=current();d.components??={};if(v==='none')delete d.components.animation;else {d.components.animation=v;d.collision={mode:'none'};d.solid=false}}),{values:['none','spin','bob']});
+  field(fields,'Interaction component',obj.components?.interaction?'enabled':'none',v=>change(()=>{const d=current();d.components??={};if(v==='none')delete d.components.interaction;else d.components.interaction={prompt:'Use object',range:1.2,once:true,actions:[{action:'message',message:'Object activated'}]}}),{values:[{value:'none',label:'None'},{value:'enabled',label:'Interactive object'}]});
+
  }
  if(selection.group==='lights'){
   field(fields,'Light color',obj.color||'#ffb66a',v=>update('color',v),{type:'color'});
@@ -218,17 +242,26 @@ function selectedPanel(){
   field(fields,'Animation speed',obj.visual?.animationSpeed??1,v=>tune('animationSpeed',Math.max(.25,Math.min(3,v))),{type:'number',min:.25,max:3,step:.1});
   field(fields,'Animation style',obj.visual?.animationStyle||'normal',v=>tune('animationStyle',v),{values:[{value:'normal',label:'Normal articulated'},{value:'stiff',label:'Stiff / mechanical'},{value:'still',label:'Static pose'}]});
  }
- if(selection.group==='triggers'){
+ if(selection.group==='triggers'||selection.group==='decorations'&&obj.components?.interaction){
+  const isObject=selection.group==='decorations',logic=isObject?obj.components.interaction:obj,getLogic=()=>isObject?current().components.interaction:current(),setLogic=(k,v)=>change(()=>getLogic()[k]=v);
   // A visual, ordered event chain. Each card compiles to a declarative
   // action, so no arbitrary JavaScript is executed by the game.
   const event=document.createElement('div');event.className='logic-card fields';root.append(event);
   const title=document.createElement('h4');title.textContent='EVENT';event.append(title);
-  field(event,'When',obj.on||'enter',v=>update('on',v),{values:[{value:'enter',label:'Player enters cell'},{value:'start',label:'Level starts / condition reached'}]});
-  field(event,'Condition',obj.condition||'',v=>update('condition',v),{values:[{value:'',label:'Always'},...[...TRIGGER_CONDITIONS[game],'studioGoal'].map(k=>({value:k,label:'Requires '+k}))]});
-  if(obj.on!=='start')field(event,'Activation',obj.once===false?'repeat':'once',v=>update('once',v==='once'),{values:[{value:'once',label:'Once per run'},{value:'repeat',label:'Every entry'}]});
-  const actionList=eventActions(obj),kinds=[{value:'message',label:'Show message'},{value:'open-door',label:'Unlock and open door'},{value:'play-sound',label:'Play imported sound'},{value:'set-light',label:'Turn point light on/off'},{value:'complete-objective',label:'Complete custom objective'},...(game==='depths'?[{value:'spawn-enemy',label:'Activate dormant enemy'}]:[])];
-  const defaults=kind=>({action:kind,message:kind==='message'?'You found a hidden passage.':'',...(kind==='open-door'?{target:f().doors[0]?[...f().doors[0]]:null,lockOnStart:false}:kind==='set-light'?{target:f().lights?.[0]?.cell||null,enabled:true}:kind==='spawn-enemy'?{target:f().enemies.find(e=>e.dormant)?.cell||null}:kind==='play-sound'?{asset:Object.keys(project.campaign.assetLibrary||{}).find(k=>project.campaign.assetLibrary[k].kind==='sound')||'',volume:1}:{})});
-  const editActions=fn=>change(()=>{const o=current();const arr=o.actions?o.actions: [{action:o.action||'message',message:o.message||'',...(o.target?{target:o.target}:{}),...(o.lockOnStart?{lockOnStart:true}:{}),...(o.asset?{asset:o.asset,volume:o.volume}:{}),...(o.enabled!==undefined?{enabled:o.enabled}:{})}];o.actions=arr;for(const k of ['action','target','message','lockOnStart','asset','volume','enabled'])delete o[k];fn(arr)});
+  if(isObject){
+   field(event,'Use prompt',logic.prompt,v=>setLogic('prompt',v.slice(0,44)));
+   field(event,'Interaction distance',logic.range??1.2,v=>setLogic('range',v),{type:'number',min:.3,max:3,step:.1});
+   field(event,'Hide collectible after use',logic.consume?'yes':'no',v=>change(()=>{getLogic().consume=v==='yes';if(v==='yes'){getLogic().once=true;current().collision={mode:'none'};current().solid=false}}),{values:['no','yes']});
+  }else{
+   field(event,'When',logic.on||'enter',v=>setLogic('on',v),{values:[{value:'enter',label:'Player enters cell'},{value:'start',label:'Level starts / condition reached'},{value:'timer',label:'After delay'}]});
+   if(logic.on==='timer')field(event,'Delay (seconds)',logic.delay??5,v=>setLogic('delay',v),{type:'number',min:0,max:3600,step:1});
+  }
+  if(!isObject)field(event,'Built-in condition',logic.condition||'',v=>setLogic('condition',v),{values:[{value:'',label:'Always'},...[...TRIGGER_CONDITIONS[game],'studioGoal'].map(k=>({value:k,label:'Requires '+k}))]});
+  if((isObject&&!logic.consume)||!isObject&&(!logic.on||logic.on==='enter'))field(event,'Activation',logic.once===false?'repeat':'once',v=>setLogic('once',v==='once'),{values:[{value:'once',label:'Once per run'},{value:'repeat',label:'Repeat'}]});
+  ruleFields(root,logic.conditions||[],logic.match,(conditions,match)=>change(()=>Object.assign(getLogic(),{conditions,match})));
+  const actionList=eventActions(logic),kinds=[{value:'message',label:'Show message'},{value:'open-door',label:'Unlock and open door'},{value:'play-sound',label:'Play imported sound'},{value:'set-light',label:'Turn point light on/off'},{value:'complete-objective',label:'Complete custom objective'},{value:'set-flag',label:'Set named flag'},{value:'add-counter',label:'Add to named counter'},...(game==='depths'?[{value:'heal-player',label:'Heal player'}]:[]),...(game==='depths'?[{value:'spawn-enemy',label:'Activate dormant enemy'}]:[])];
+  const defaults=kind=>({action:kind,message:kind==='message'?'You found a hidden passage.':'',...(kind==='open-door'?{target:f().doors[0]?[...f().doors[0]]:null,lockOnStart:false}:kind==='set-light'?{target:f().lights?.[0]?.cell||null,enabled:true}:kind==='spawn-enemy'?{target:f().enemies.find(e=>e.dormant)?.cell||null}:kind==='play-sound'?{asset:Object.keys(project.campaign.assetLibrary||{}).find(k=>project.campaign.assetLibrary[k].kind==='sound')||'',volume:1}:kind==='set-flag'?{key:'switch',value:true}:kind==='add-counter'?{key:'collected',amount:1}:kind==='heal-player'?{amount:10}:{})});
+  const editActions=fn=>change(()=>{const o=getLogic();const arr=o.actions?o.actions: [{action:o.action||'message',message:o.message||'',...(o.target?{target:o.target}:{}),...(o.lockOnStart?{lockOnStart:true}:{}),...(o.asset?{asset:o.asset,volume:o.volume}:{}),...(o.enabled!==undefined?{enabled:o.enabled}:{}),...(o.key!==undefined?{key:o.key}:{}),...(o.value!==undefined?{value:o.value}:{}),...(o.amount!==undefined?{amount:o.amount}:{})}];o.actions=arr;for(const k of ['action','target','message','lockOnStart','asset','volume','enabled','key','value','amount'])delete o[k];fn(arr)});
   actionList.forEach((a,i)=>{
    const arrow=document.createElement('div');arrow.className='logic-arrow';arrow.textContent='↓';root.append(arrow);
    const card=document.createElement('div');card.className='logic-card fields';root.append(card);const h=document.createElement('h4');h.textContent='ACTION '+(i+1);card.append(h);
@@ -244,6 +277,9 @@ function selectedPanel(){
     field(card,'Sound',a.asset||'',v=>updateAction('asset',v),{values:[{value:'',label:'Choose imported sound'},...Object.entries(project.campaign.assetLibrary||{}).filter(([,a])=>a.kind==='sound').map(([value,a])=>({value,label:a.name}))]});
     field(card,'Volume %',Math.round((a.volume??1)*100),v=>updateAction('volume',Math.max(0,Math.min(100,v))/100),{type:'number',min:0,max:100,step:5});
    }
+   if(['set-flag','add-counter'].includes(a.action))field(card,'Name',a.key||'',v=>updateAction('key',v.trim()));
+   if(a.action==='set-flag')field(card,'State',String(a.value),v=>updateAction('value',v==='true'),{values:['true','false']});
+   if(['add-counter','heal-player'].includes(a.action))field(card,'Amount',a.amount??1,v=>updateAction('amount',v),{type:'number',min:a.action==='heal-player'?1:-10000,max:a.action==='heal-player'?1000:10000,step:1});
    field(card,'Message (optional except message action)',a.message||'',v=>updateAction('message',v.slice(0,44)));
    const controls=document.createElement('div');controls.className='logic-actions';card.append(controls);
    if(i>0)controls.append(button('↑ Move up',()=>editActions(arr=>[arr[i-1],arr[i]]=[arr[i],arr[i-1]])));
@@ -265,6 +301,13 @@ function floorFields(){
  for(const [k,label] of [['name','Floor name'],['story','Story'],['goal','Objective text'],['lockedMessage','Locked exit message']])field(root,label,f()[k],v=>change(()=>f()[k]=v),{type:k==='story'?'textarea':'text'});
  if(game==='depths')field(root,'Environment',f().environment||'interior',v=>change(()=>f().environment=v),{values:[{value:'interior',label:'Indoor dungeon'},{value:'outdoor',label:'Open-air terrain'}]});
  field(root,'Custom objective required',f().requireStudioGoal?'yes':'no',v=>change(()=>f().requireStudioGoal=v==='yes'),{values:[{value:'no',label:'No'},{value:'yes',label:'Yes — event completes objective'}]});
+ ruleFields(root,f().objectiveConditions||[],f().objectiveMatch,(conditions,match)=>change(()=>Object.assign(f(),{objectiveConditions:conditions,objectiveMatch:match})),'Additional exit requirements');
+ if(game==='depths')field(root,'Exit destination',String(f().exitTarget??'next'),v=>change(()=>{if(v==='next')delete f().exitTarget;else f().exitTarget=v==='finish'?v:Number(v)}),{values:[{value:'next',label:'Next floor / finish'},{value:'finish',label:'Finish chapter'},...project.campaign.chapters[chapter].floors.flatMap((floor,i)=>i>floorIndex?[{value:String(i),label:'Floor '+(i+1)+' · '+floor.name}]:[])]});
+ const player=f().playerSettings||{},defaults=game==='bell'?{walkSpeed:1.28,crouchSpeed:.7,sprintSpeed:2.2,interactionRange:.93,batteryDrain:.4}:{walkSpeed:2.45,crouchSpeed:1.04,interactionRange:1.5};
+ const playerPanel=document.createElement('div');playerPanel.className='logic-card fields';root.append(playerPanel);
+ const playerTitle=document.createElement('h4');playerTitle.textContent='PLAYER CONTROLLER';playerPanel.append(playerTitle);
+ for(const [k,value] of Object.entries(defaults))field(playerPanel,k.replace(/([A-Z])/g,' $1'),player[k]??value,v=>change(()=>{f().playerSettings={...player,[k]:v}}),{type:'number',min:k==='batteryDrain'?0:k==='interactionRange'?.3:k==='crouchSpeed'?.1:.2,max:k==='batteryDrain'?10:k==='interactionRange'?3:k==='crouchSpeed'?4:k==='sprintSpeed'?8:6,step:.05});
+ playerPanel.append(button('Reset controller defaults',()=>change(()=>delete f().playerSettings)));
  const scene=f().sceneSettings||{},setScene=(key,val)=>change(()=>{f().sceneSettings={...scene,[key]:val}}),outdoor=f().environment==='outdoor';
  const sceneDefaults=game==='bell'?{background:'#080d11',fogColor:'#090e12',ambientColor:'#7999ac',ambientIntensity:.46}:{background:outdoor?'#314957':'#050508',fogColor:outdoor?'#314957':'#050508',ambientColor:'#9da7b6',ambientIntensity:outdoor?.75:.12};
  for(const [k,label] of [['background','Background color'],['fogColor','Fog color'],['ambientColor','Ambient light color']])field(root,label,scene[k]??sceneDefaults[k],v=>setScene(k,v),{type:'color'});
@@ -306,7 +349,7 @@ function draw(){
   for(const [i,d] of (floor.decorations||[]).entries()){const b=decorationBox(d,numeric);if(!b)continue;ctx.beginPath();boxCorners(b).forEach(([x,y],j)=>j?ctx.lineTo(x*zoom,y*zoom):ctx.moveTo(x*zoom,y*zoom));ctx.closePath();ctx.fillStyle=overlap.has(i)?'#ff704650':'#66d9ed35';ctx.strokeStyle=overlap.has(i)?'#ff906d':'#66d9ed';ctx.lineWidth=2;ctx.fill();ctx.stroke()}
  }
  if($('logicOverlay').checked){
-  for(const e of floor.triggers||[])for(const a of eventActions(e))if(a.target){ctx.strokeStyle='#63e1cd';ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo((e.cell[0]+.5)*zoom,(e.cell[1]+.5)*zoom);ctx.lineTo((a.target[0]+.5)*zoom,(a.target[1]+.5)*zoom);ctx.stroke();ctx.setLineDash([])}
+  for(const e of floorEvents(floor))for(const a of eventActions(e))if(a.target){ctx.strokeStyle='#63e1cd';ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo((e.cell[0]+.5)*zoom,(e.cell[1]+.5)*zoom);ctx.lineTo((a.target[0]+.5)*zoom,(a.target[1]+.5)*zoom);ctx.stroke();ctx.setLineDash([])}
  }
  const groups=new Map();for(const p of placements(floor)){if(p.group==='doors')continue;const key=p.cell.join(',');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(p)}
  for(const p of groups.values()){const shown=p.find(v=>same(v,selection))||p[0];const [x,y]=shown.cell;const [label,color]=marker[shown.group];ctx.beginPath();ctx.arc((x+.5)*zoom,(y+.5)*zoom,zoom*.35,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.fillStyle='#11161a';ctx.font='bold '+Math.max(9,Math.round(zoom*.44))+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(p.length>1?label+'+':label,(x+.5)*zoom,(y+.5)*zoom)}
@@ -342,7 +385,7 @@ for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.add
 $('selectCellFurniture').onclick=()=>cellFurniture();$('duplicateCell').onclick=()=>cellFurniture(true);$('selectTool').onclick=()=>setTool('select');$('panTool').onclick=()=>setTool('pan');$('game').onchange=()=>{save();load($('game').value)};$('chapter').onchange=()=>{chapter=+$('chapter').value;floorIndex=0;selection=null;multi=[];stamp=null;selectedCell=null;refresh();save()};$('floor').onchange=()=>{floorIndex=+$('floor').value;selection=null;multi=[];stamp=null;selectedCell=null;refresh();save()};
 $('addChapter').onclick=()=>change(()=>{const title=prompt('Chapter title','New chapter');if(!title?.trim())return;const map=blankFloor(game);if(game==='bell'&&!project.enemies['hall-monitor'])map.enemies[0].type=Object.keys(project.enemies)[0];project.campaign.chapters.push({id:'chapter-'+crypto.randomUUID().slice(0,8),title:title.trim().slice(0,80),opening:'Explore the chapter.',ending:'Chapter complete.',floors:[map]});chapter=project.campaign.chapters.length-1;floorIndex=0;selection=null;multi=[];stamp=null;selectedCell=null;tool='select'});
 $('addFloor').onclick=()=>change(()=>{const a=project.campaign.chapters[chapter].floors;a.push(blankFloor(game));floorIndex=a.length-1;selection=null;multi=[];stamp=null;selectedCell=null;tool='select'});
-$('deleteFloor').onclick=()=>{if(!project||game==='bell'||project.campaign.chapters[chapter].floors.length<=1)return;if(confirm('Delete this floor? You can undo this.'))change(()=>{project.campaign.chapters[chapter].floors.splice(floorIndex,1);floorIndex=Math.max(0,floorIndex-1);selection=null;multi=[];stamp=null;selectedCell=null;tool='select'})};
+$('deleteFloor').onclick=()=>{if(!project||game==='bell'||project.campaign.chapters[chapter].floors.length<=1)return;if(confirm('Delete this floor? You can undo this.'))change(()=>{const floors=project.campaign.chapters[chapter].floors;for(const floor of floors)if(floor.exitTarget===floorIndex)delete floor.exitTarget;else if(Number.isInteger(floor.exitTarget)&&floor.exitTarget>floorIndex)floor.exitTarget--;floors.splice(floorIndex,1);floorIndex=Math.max(0,floorIndex-1);selection=null;multi=[];stamp=null;selectedCell=null;tool='select'})};
 $('newFloor').onclick=()=>{if(confirm('Replace the selected floor with a blank one? You can undo this.'))change(()=>{const a=project.campaign.chapters[chapter].floors;a[floorIndex]=blankFloor(game);if(game==='bell'&&!project.enemies['hall-monitor'])a[floorIndex].enemies[0].type=Object.keys(project.enemies)[0];selection=null;multi=[];stamp=null;selectedCell=null;tool='select'})};
 $('reset').onclick=()=>{if(confirm('Discard this browser draft and reload the published JSON?'))load(game,true)};
 $('resize').onclick=()=>change(()=>resize(f(),+$('width').value,+$('height').value));$('undo').onclick=()=>restore(undo,redo);$('redo').onclick=()=>restore(redo,undo);$('zoomIn').onclick=()=>{zoom=Math.min(72,zoom+8);draw()};$('zoomOut').onclick=()=>{zoom=Math.max(12,zoom-8);draw()};$('enemyType').onchange=enemyFields;$('copyEnemy').onclick=()=>{if(!project)return;const id=$('enemyType').value,newId=prompt('New enemy ID (lowercase letters, digits, hyphens):',id+'-variant');if(!newId)return;if(!/^[a-z][a-z0-9-]*$/.test(newId)||Object.hasOwn(project.enemies,newId)){message('Choose a unique lowercase enemy ID.',true);return}change(()=>{project.enemies[newId]=clone(project.enemies[id]);project.enemies[newId].name+=' variant'});$('enemyType').value=newId;enemyFields()};$('validate').onclick=validateNow;
