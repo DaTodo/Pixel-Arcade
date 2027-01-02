@@ -319,3 +319,44 @@ private references is not a standalone backup of the binaries.
 Code: `dist/level-editor/asset-import.js` (ZIP parsing and optimization),
 `cloud-assets.js` (owner-only API client), `src/studio-storage.js`
 (R2 upload/catalog/usage), `tests/asset-import.mjs`, `tests/studio-storage.mjs`.
+
+## Precision furniture placement (both games)
+
+1. Select **Decoration** and a model (e.g. school locker). Select a placement snap
+   of 0.1 or 0.05 cell, or **Free**, and click the floor. The object origin can
+   share a cell with other decorations.
+2. In the Inspector, choose **Model bounds (automatic)** or **Fit collision to
+   model**. Studio reads the actual GLB geometry and saves normalized width,
+   height and depth in the level JSON. This also works for imported static GLBs.
+   A **Custom box** uses world-cell dimensions; editing width, height or depth
+   converts automatic bounds to custom. Local offsets move the box relative
+   to the object's rotation. **None** is visual-only; **Legacy full cell** is
+   provided for compatibility.
+3. With the object selected, choose **Move freely (2D / 3D)** and click or drag
+   to reposition. Alt+drag vertically in 3D or edit Height offset numerically.
+   Shift+drag remains camera pan. World X/Z let you enter exact coordinates.
+4. Select **Duplicate**, enable **Repeat placement / duplicate**, and click
+   multiple destinations. Select exits repeat mode. Each copy keeps its
+   model, scale, rotation, lift and collision settings.
+5. Enable **Collision bounds** in the view toolbar. Cyan shows individual
+   bounds; orange shows overlapping solid decorations. Overlaps between
+   furniture are warnings, not errors. Blocking a gameplay spawn, pickup,
+   trigger or door is still a validation error. Playtest before publishing.
+
+The model-based bounds are an oriented rectangular approximation of the GLB,
+not per-triangle physics. Box height determines whether the character can
+walk underneath. Runtime movement uses a circle against an oriented box;
+AI still plans using cell-center waypoints and checks the connecting paths,
+so particularly narrow/off-center passages should be playtested. Native
+school props retain their existing behavior (e.g. hideable lockers);
+use Decoration for individually adjustable furniture models.
+
+JSON example (size order is X, height, Z):
+```json
+{"cell":[4,4],"offset":[-0.25,-0.25],"pack":"school","model":"school-locker","scale":0.8,"rotation":0,"lift":0,"solid":true,"collision":{"mode":"model","size":[0.3,1,0.25],"offset":[0,0,0]}}
+```
+
+The ratios above are illustrative; Fit collision to model calculates the
+actual asset's proportions. Old JSON with only `solid: true` still uses the
+full legacy tile; convert it in the Inspector when desired. No database
+migration or changes to the Studio authorization gate are required.

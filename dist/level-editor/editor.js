@@ -1,3 +1,5 @@
+import {decorationBox,collisionMode,collisionWarnings,boxCorners,objectPosition} from '../studio-collision.js';
+import {tiles} from '../level-schema.js';
 import {eventActions} from '../studio-runtime.js';
 import {listProjects,getProject,saveProject,deleteProject,newProject as makeProject,checkProject,playableProject,listPrefabs,savePrefab,deletePrefab as removePrefab} from '../studio-projects.js';
 import {TRIGGER_CONDITIONS} from '../studio-data.js';
@@ -10,7 +12,7 @@ import {unpackZip,classify,optimizeAsset,fileData,makeZip} from './asset-import.
 import {cloudStatus,cloudAssets,uploadAsset} from './cloud-assets.js';
 import {LevelSound} from '../level-sound.js';
 import {decodePack} from '../assets/3d/model-library.js';
-import {GAME,TILE,PROPS,clone,floorAt,normalizeProject,blankFloor,paint,brush,applyPrefab,placements,getPlacement,place,remove,moveDoor,duplicateObject,resize,validate,previewProject,storageKey,playtestKey,compileProject} from './editor-core.js';
+import {GAME,TILE,PROPS,clone,floorAt,normalizeProject,blankFloor,paint,brush,applyPrefab,placements,getPlacement,place,remove,moveDoor,duplicateObject,moveDecoration,resize,validate,previewProject,storageKey,playtestKey,compileProject} from './editor-core.js';
 import {gamePath} from '../game-pages.js';
 import {getModelCatalog} from '../assets/3d/model-library.js';
 const $=id=>document.getElementById(id),canvas=$('map'),ctx=canvas.getContext('2d');
@@ -19,7 +21,7 @@ let projectId=null,projectQueue=Promise.resolve(),prefabs=[],publishedSnapshot=n
 let loading=false,project,game=new URLSearchParams(location.search).get('game')==='bell'?'bell':'depths',chapter=0,floorIndex=0,tool='select',tile='#',selection=null,zoom=32,undo=[],redo=[],stroke=null,models=[],loadEpoch=0,selectedCell=null;
 const f=()=>floorAt(project,chapter,floorIndex),current=()=>getPlacement(f(),selection);
 const same=(a,b)=>a?.group===b?.group&&a?.index===b?.index;
-const studio=new StudioViewport($('studioScene'),$('sceneStatus'),c=>clickCell(c));
+const studio=new StudioViewport($('studioScene'),$('sceneStatus'),(c,hit)=>clickCell(c,hit));
 const cellEq=(a,b)=>a?.[0]===b?.[0]&&a?.[1]===b?.[1];
 function options(el,values,selected){el.replaceChildren();for(const v of values){const o=document.createElement('option');o.value=typeof v==='string'?v:v.value;o.textContent=typeof v==='string'?v:v.label;el.append(o)}if([...el.options].some(o=>o.value===String(selected)))el.value=selected}
 function message(s,bad=false){$('validation').textContent=s;$('validation').classList.toggle('bad',bad)}
@@ -49,7 +51,7 @@ $('placePrefab').onclick=()=>{if($('prefabList').value)setTool('prefab')};
 $('deletePrefab').onclick=async()=>{if($('prefabList').value&&confirm('Remove this prefab from the shelf?')){await removePrefab($('prefabList').value);refreshPrefabs()}};
 async function capturePrefab(){const obj=current();if(!obj)return;const name=prompt('Prefab name',obj.name||obj.model||selection.group);if(!name?.trim())return;const assets={};if(obj.model&&project.campaign.assetLibrary?.[obj.model])assets[obj.model]=clone(project.campaign.assetLibrary[obj.model]);await savePrefab({id:crypto.randomUUID(),name:name.trim().slice(0,64),group:selection.group,object:clone(obj),assets});await refreshPrefabs();message('Prefab saved to the shared shelf.')}
 
-function validateNow(){if(!project)return;const v=validate(project);message(v.message,!v.ok);return v.ok}
+function validateNow(){if(!project)return;const v=validate(project);message(v.message,!v.ok);$('validation').classList.toggle('warning',!!v.warnings?.length);return v.ok}
 function beginEdit(){undo.push(clone(project));if(undo.length>(Object.keys(project.campaign.assetLibrary||{}).length?15:50))undo.shift();redo=[]}
 function change(fn){if(!project||loading)return;const old=clone(project);try{fn();undo.push(old);if(undo.length>(Object.keys(project.campaign.assetLibrary||{}).length?15:50))undo.shift();redo=[];refresh();save()}catch(e){project=old;refresh();message(e.message,true)}}
 function restore(from,to){if(!from.length)return;to.push(clone(project));project=from.pop();chapter=Math.min(chapter,project.campaign.chapters.length-1);floorIndex=Math.min(floorIndex,project.campaign.chapters[chapter].floors.length-1);selection=null;selectedCell=null;refresh();save()}
@@ -68,14 +70,24 @@ async function load(gameId,force=false){
 function button(label,fn,cls=''){const b=document.createElement('button');b.type='button';b.textContent=label;b.className=cls;b.onclick=fn;return b}
 function setTool(t){if(!project||loading)return;tool=t;renderTools();draw()}
 function renderTools(){
+ studio.selectedObject=selection;studio.snap=+$('placementSnap').value;studio.objectMove=tool==='move'&&selection?.group==='decorations';studio.groundPick=studio.objectMove||tool==='decorations'||tool==='duplicate'||tool==='prefab';
  $('selectTool').setAttribute('aria-pressed',String(tool==='select'));$('panTool').setAttribute('aria-pressed',String(tool==='pan'));canvas.style.touchAction=tool==='pan'?'pan-x pan-y':'none';canvas.style.cursor=tool==='pan'?'grab':'crosshair';$('terrain').replaceChildren();for(const symbol of GAME[game].tiles){const b=button(TILE[symbol][0],()=>{tile=symbol;setTool('paint')},'tool');const sw=document.createElement('span');sw.className='swatch';sw.style.background=TILE[symbol][1];sw.textContent=symbol;b.prepend(sw);b.setAttribute('aria-pressed',String(tool==='paint'&&tile===symbol));$('terrain').append(b)}
  $('objects').replaceChildren();const group=[['spawn','Player spawn'],['exit','Exit'],['enemies','Enemy'],['items','Item'],['decorations','Decoration'],['lights','Point light'],['triggers','Event trigger'],...(game==='bell'?[['props','School prop']]:[['chests','Treasure chest']])];for(const [key,label] of group){const b=button(label,()=>setTool(key),'tool');b.setAttribute('aria-pressed',String(tool===key));$('objects').append(b)}
  const types=tool==='enemies'?Object.keys(project.enemies):tool==='items'?GAME[game].items:tool==='props'?PROPS:tool==='decorations'?decorationOptions():[];$('typeLabel').hidden=!types.length;if(types.length)options($('type'),types,$('type').value);
- $('activeTool').textContent=tool==='paint'?TILE[tile][0]:tool==='patrol'?'Add patrol point':tool==='alternate'?'Add pickup location':tool==='move'?'Move selected object':tool==='duplicate'?'Click destination to duplicate':tool==='targetDoor'?'Click target door':tool==='prefab'?'Click to place prefab':tool==='select'?'Select':tool;
+ $('activeTool').textContent=tool==='paint'?TILE[tile][0]:tool==='patrol'?'Add patrol point':tool==='alternate'?'Add pickup location':tool==='move'?'Click / drag to move · Alt+drag height (3D)':tool==='duplicate'?'Click destination to duplicate':tool==='targetDoor'?'Click target door':tool==='prefab'?'Click to place prefab':tool==='select'?'Select':tool;
 }
 function field(parent,label,value,commit,{type='text',values,min,max,step}={}){
  const wrapper=document.createElement('label');wrapper.textContent=label;const input=document.createElement(values?'select':type==='textarea'?'textarea':'input');if(values)options(input,values,value);else{if(type!=='textarea')input.type=type;input.value=value??'';if(min!==undefined)input.min=min;if(max!==undefined)input.max=max;if(step!==undefined)input.step=step}
  input.onchange=()=>{const v=type==='number'?Number(input.value):input.value;if(type==='number'&&(!input.value||!Number.isFinite(v))){message('Enter a valid number.',true);return}commit(v)};wrapper.append(input);parent.append(wrapper);return input;
+}
+async function fitSelectedCollision(){
+ if(selection?.group!=='decorations')return;
+ const capturedProject=project,captured=current(),{pack,model}=captured;
+ message('Measuring model geometry…');
+ try{const size=await studio.measureModel(pack,model,project.campaign.assetLibrary||{});
+  if(project!==capturedProject||current()!==captured||captured.pack!==pack||captured.model!==model)return;
+  change(()=>{captured.solid=true;captured.collision={mode:'model',size,offset:[0,0,0]}});
+ }catch(e){if(project===capturedProject&&current()===captured)message('Cannot measure model: '+e.message+'. Choose a custom box instead.',true)}
 }
 function selectedPanel(){
  const root=$('selected');root.replaceChildren();const obj=current();
@@ -99,12 +111,23 @@ function selectedPanel(){
   field(fields,'Rotation (degrees)',Math.round((obj.rotation||0)*180/Math.PI),v=>update('rotation',v*Math.PI/180),{type:'number',step:1});
   if(obj.type==='sign')field(fields,'Sign text',obj.text||'ROOM',v=>update('text',v));
  }
- if(['props','enemies','items','chests','decorations','lights'].includes(selection.group)||(selection.group==='exit'&&game==='bell'))for(let i=0;i<2;i++)field(fields,i?'Offset Y':'Offset X',obj.offset?.[i]||0,v=>{const a=[...(obj.offset||[0,0])];a[i]=v;update('offset',a)},{type:'number',step:.05,min:-.5,max:.49});
+ if(['props','enemies','items','chests','lights'].includes(selection.group)||(selection.group==='exit'&&game==='bell'))for(let i=0;i<2;i++)field(fields,i?'Offset Y':'Offset X',obj.offset?.[i]||0,v=>{const a=[...(obj.offset||[0,0])];a[i]=v;update('offset',a)},{type:'number',step:.05,min:-.5,max:.49});
  if(['decorations','lights','triggers'].includes(selection.group))field(fields,'Object name',obj.name||'',v=>update('name',v.trim().slice(0,64)||undefined));
  if(selection.group==='decorations'){
-  field(fields,'Collision',obj.solid?'solid':'none',v=>update('solid',v==='solid'),{values:[{value:'none',label:'None (visual only)'},{value:'solid',label:'Solid cell'}]});
-  if(obj.solid){const note=document.createElement('p');note.className='help';note.textContent='Blocks the whole map cell for players and enemies, regardless of model scale.';root.append(note)}
-  field(fields,'Model',obj.pack+':'+obj.model,v=>change(()=>{const [pack,model]=v.split(':');current().pack=pack;current().model=model}),{values:decorationOptions()});
+  const mode=collisionMode(obj),pos=objectPosition(obj),snap=+$('placementSnap').value;
+  for(const axis of ['x','y'])field(fields,axis==='x'?'World X':'World Z',+pos[axis].toFixed(4),v=>change(()=>{selectedCell=moveDecoration(f(),current(),axis==='x'?v:pos.x,axis==='y'?v:pos.y,0)}),{type:'number',step:snap>0&&snap<1?snap:.01});
+  field(fields,'Collision',mode,v=>{
+   if(v==='model'){fitSelectedCollision();return}
+   change(()=>{const d=current(),b=decorationBox(d);d.solid=v!=='none';d.collision=v==='box'?{mode:v,size:b?[b.width,b.height,b.depth]:[d.scale??.8,d.scale??.8,d.scale??.8],offset:[...(d.collision?.offset||[0,0,0])]}:{mode:v}})
+  },{values:[{value:'none',label:'None (visual only)'},{value:'model',label:'Model bounds (automatic)'},{value:'box',label:'Custom box'},{value:'cell',label:'Legacy full cell'}]});
+  if(mode==='model'||mode==='box'){
+   const c=obj.collision,b=decorationBox(obj);
+   for(const [i,label] of ['Width','Height','Depth'].entries())field(fields,label+' (cells)',+[b.width,b.height,b.depth][i].toFixed(4),v=>change(()=>{const d=current(),old=decorationBox(d),size=[old.width,old.height,old.depth];size[i]=Math.max(.001,Math.min(6,v));d.collision={mode:'box',size,offset:[...(d.collision.offset||[0,0,0])]};d.solid=true}),{type:'number',min:.001,max:6,step:.01});
+   for(const [i,label] of ['Box local X','Box vertical','Box local Z'].entries())field(fields,label,c.offset?.[i]||0,v=>change(()=>{const d=current();d.collision.offset??=[0,0,0];d.collision.offset[i]=Math.max(-3,Math.min(3,v))}),{type:'number',min:-3,max:3,step:.01});
+  }
+  root.append(button('Fit collision to model',fitSelectedCollision));
+  const note=document.createElement('p');note.className='help';note.textContent='Cyan = collision bounds; orange = overlapping furniture. Overlap is a warning, not a publishing error. Model bounds resize with scale; editing dimensions switches to a custom box.';root.append(note);
+  field(fields,'Model',obj.pack+':'+obj.model,v=>{const wasModel=mode==='model';change(()=>{const [pack,model]=v.split(':');current().pack=pack;current().model=model;if(wasModel){current().collision={mode:'none'};current().solid=false}});if(wasModel)fitSelectedCollision()},{values:decorationOptions()});
   field(fields,'Scale (cells)',obj.scale??.8,v=>update('scale',Math.max(.1,Math.min(3,v))),{type:'number',min:.1,max:3,step:.1});
   field(fields,'Rotation °',obj.rotation??0,v=>update('rotation',Math.max(-180,Math.min(180,v))),{type:'number',min:-180,max:180,step:5});
   field(fields,'Height offset',obj.lift??0,v=>update('lift',Math.max(-.25,Math.min(2,v))),{type:'number',min:-.25,max:2,step:.05});
@@ -157,7 +180,7 @@ function selectedPanel(){
   if(actionList.length<12)root.append(button('+ Add action',()=>editActions(arr=>arr.push(defaults('message')))));
  }
  if(selection.group==='chests'){for(const k of ['gold','heal'])field(fields,k,obj[k],v=>update(k,v),{type:'number',min:0,step:1});field(fields,'Loot ID',obj.loot||'',v=>update('loot',v||null))}
- const actions=document.createElement('div');actions.className='subactions';root.append(actions);actions.append(button('Move on map',()=>setTool('move')));
+ const actions=document.createElement('div');actions.className='subactions';root.append(actions);actions.append(button(selection.group==='decorations'?'Move freely (2D / 3D)':'Move on map',()=>setTool('move')));
  if(['decorations','lights','chests'].includes(selection.group))actions.append(button('Save prefab',()=>capturePrefab().catch(e=>message(e.message,true))));
  if(['decorations','lights','triggers','chests'].includes(selection.group))actions.append(button('Duplicate',()=>setTool('duplicate')));
  if(!['spawn','exit'].includes(selection.group))actions.append(button('Delete',()=>change(()=>{remove(f(),selection);selection=null;selectedCell=null;tool='select'}),'danger'));
@@ -199,8 +222,11 @@ function draw(){
  if(!project)return;const floor=f(),w=floor.map[0].length,h=floor.map.length,dpr=Math.min(2,devicePixelRatio||1);canvas.style.width=(w*zoom)+'px';canvas.style.height=(h*zoom)+'px';canvas.width=Math.round(w*zoom*dpr);canvas.height=Math.round(h*zoom*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const symbol=floor.doors.some(c=>cellEq(c,[x,y]))?'D':floor.map[y][x];ctx.fillStyle=TILE[symbol]?.[1]||'#c94444';ctx.fillRect(x*zoom,y*zoom,zoom-1,zoom-1);if(symbol!=='.'&&zoom>=24){ctx.fillStyle='#14191c';ctx.font='bold '+Math.round(zoom*.46)+'px monospace';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(symbol,x*zoom+zoom/2,y*zoom+zoom/2)}}
  for(const e of floor.enemies){const points=[e.cell,...(e.patrol||[])];if(points.length>1){ctx.strokeStyle='#f88f8f';ctx.lineWidth=2;ctx.setLineDash([4,4]);ctx.beginPath();for(const [i,c] of [...points,points[0]].entries()){const x=(c[0]+.5)*zoom,y=(c[1]+.5)*zoom;i?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.stroke();ctx.setLineDash([]);for(const [i,c] of points.slice(1).entries()){ctx.fillStyle='#f88f8f';ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.fillText(i+1,(c[0]+.5)*zoom,(c[1]+.5)*zoom)}}}
+ if($('collisionOverlay').checked){
+  const numeric=floor.map.map(row=>[...row].map(t=>tiles[t]??1)),warnings=collisionWarnings(floor.decorations||[],numeric),overlap=new Set(warnings.flatMap(w=>[w.a,w.b]));
+  for(const [i,d] of (floor.decorations||[]).entries()){const b=decorationBox(d,numeric);if(!b)continue;ctx.beginPath();boxCorners(b).forEach(([x,y],j)=>j?ctx.lineTo(x*zoom,y*zoom):ctx.moveTo(x*zoom,y*zoom));ctx.closePath();ctx.fillStyle=overlap.has(i)?'#ff704650':'#66d9ed35';ctx.strokeStyle=overlap.has(i)?'#ff906d':'#66d9ed';ctx.lineWidth=2;ctx.fill();ctx.stroke()}
+ }
  if($('logicOverlay').checked){
-  for(const d of floor.decorations||[])if(d.solid){ctx.fillStyle='#ff704640';ctx.fillRect(d.cell[0]*zoom,d.cell[1]*zoom,zoom-1,zoom-1);ctx.strokeStyle='#ff906d';ctx.lineWidth=2;ctx.strokeRect(d.cell[0]*zoom+2,d.cell[1]*zoom+2,zoom-4,zoom-4)}
   for(const e of floor.triggers||[])for(const a of eventActions(e))if(a.target){ctx.strokeStyle='#63e1cd';ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo((e.cell[0]+.5)*zoom,(e.cell[1]+.5)*zoom);ctx.lineTo((a.target[0]+.5)*zoom,(a.target[1]+.5)*zoom);ctx.stroke();ctx.setLineDash([])}
  }
  const groups=new Map();for(const p of placements(floor)){if(p.group==='doors')continue;const key=p.cell.join(',');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(p)}
@@ -212,19 +238,22 @@ function draw(){
 }
 function coords(e){const r=canvas.getBoundingClientRect();return [Math.floor((e.clientX-r.left)/zoom),Math.floor((e.clientY-r.top)/zoom)]}
 const paintBrush=c=>brush(f(),game,c,tile,tile==='D'?0:+$('brushRadius').value,$('brushShape').value);
-function clickCell(c){
+function clickCell(c,hit){
+ if(hit?.liftDelta!==undefined&&tool==='move'&&selection?.group==='decorations'){change(()=>{const d=current();d.lift=Math.max(-.25,Math.min(2,Math.round(((d.lift||0)+hit.liftDelta)*100)/100));tool='select'});return}
  if(!project||loading||!f().map[c[1]]?.[c[0]]||tool==='pan')return;
  if(tool==='paint'){change(()=>paintBrush(c));return;}
- if(tool==='select'){selectedCell=c;const list=placements(f()).filter(p=>cellEq(p.cell,c));selection=list[(list.findIndex(p=>same(p,selection))+1)%list.length]||null;refresh();return}
+ if(tool==='select'){selectedCell=c;const list=placements(f()).filter(p=>cellEq(p.cell,c));selection=hit?.placement?placements(f()).find(p=>same(p,hit.placement)):list[(list.findIndex(p=>same(p,selection))+1)%list.length]||null;refresh();return}
  if(tool==='targetDoor'){if(!f().doors.some(d=>cellEq(d,c))){message('Choose a door cell.',true);return}change(()=>{current().target=c;tool='select'});return}
- if(tool==='prefab'){change(()=>{const p=prefabs.find(v=>v.id===$('prefabList').value);if(!p)throw Error('Choose a prefab.');selection=applyPrefab(project,f(),p,c);selectedCell=c;tool='select'});return}
- if(tool==='duplicate'){change(()=>{selection=duplicateObject(f(),selection,c);selectedCell=c;tool='select'});return}
+ const precise=()=>{const d=current();if(selection.group==='decorations'&&hit&&Number.isFinite(hit.x)&&Number.isFinite(hit.y))selectedCell=moveDecoration(f(),d,hit.x,hit.y,+$('placementSnap').value)};
+ const repeat=$('repeatPlacement').checked;
+ if(tool==='prefab'){change(()=>{const p=prefabs.find(v=>v.id===$('prefabList').value);if(!p)throw Error('Choose a prefab.');selection=applyPrefab(project,f(),p,c,hit&&{...hit,snap:+$('placementSnap').value});selectedCell=c;precise();if(!repeat)tool='select'});return}
+ if(tool==='duplicate'){change(()=>{selection=duplicateObject(f(),selection,c);selectedCell=c;precise();if(!repeat)tool='select'});return}
  if(tool==='move'||tool==='patrol'||tool==='alternate'){
-  if(!current())return;change(()=>{if(!'.123RW'.includes(f().map[c[1]][c[0]]))throw Error('Choose a walkable cell.');if(tool==='move'){if(selection.group==='exit')f().exit=c;else if(selection.group==='doors'){if(f().map[c[1]][c[0]]!=='.')throw Error('Door needs floor.');moveDoor(f(),selection.index,c)}else current().cell=c;tool='select'}else{const k=tool==='patrol'?'patrol':'alternates';current()[k]??=[];current()[k].push(c)}});return
+  if(!current())return;change(()=>{if(!'.123RW'.includes(f().map[c[1]][c[0]]))throw Error('Choose a walkable cell.');if(tool==='move'){if(selection.group==='exit')f().exit=c;else if(selection.group==='doors'){if(f().map[c[1]][c[0]]!=='.')throw Error('Door needs floor.');moveDoor(f(),selection.index,c)}else if(selection.group==='decorations'){selectedCell=c;precise();if(!hit)current().cell=c}else current().cell=c;tool='select'}else{const k=tool==='patrol'?'patrol':'alternates';current()[k]??=[];current()[k].push(c)}});return
  }
- change(()=>{selection=place(f(),game,tool,c,$('type').value);selectedCell=c;tool='select'});
+ change(()=>{selection=place(f(),game,tool,c,$('type').value);selectedCell=c;precise();if(!repeat||!['decorations','lights','props','chests'].includes(tool))tool='select'});
 }
-canvas.addEventListener('pointerdown',e=>{if(!project||loading||e.button!==0||tool==='pan')return;e.preventDefault();const c=coords(e);if(tool==='paint'){canvas.setPointerCapture(e.pointerId);stroke={id:e.pointerId,last:c,old:clone(project),changed:paintBrush(c)};draw()}else clickCell(c)});
+canvas.addEventListener('pointerdown',e=>{if(!project||loading||e.button!==0||tool==='pan')return;e.preventDefault();const c=coords(e);if(tool==='paint'){canvas.setPointerCapture(e.pointerId);stroke={id:e.pointerId,last:c,old:clone(project),changed:paintBrush(c)};draw()}else{const r=canvas.getBoundingClientRect();clickCell(c,{x:(e.clientX-r.left)/zoom,y:(e.clientY-r.top)/zoom})}});
 canvas.addEventListener('pointermove',e=>{if(!project)return;const c=coords(e);$('cursor').textContent='Cell ['+c.join(', ')+']';if(stroke?.id!==e.pointerId)return;const [x,y]=stroke.last,dx=c[0]-x,dy=c[1]-y,n=Math.max(Math.abs(dx),Math.abs(dy),1);for(let j=1;j<=n;j++)stroke.changed=paintBrush([Math.round(x+dx*j/n),Math.round(y+dy*j/n)])||stroke.changed;stroke.last=c;draw()});
 function endStroke(e){if(stroke?.id!==e.pointerId)return;if(stroke.changed){undo.push(stroke.old);if(undo.length>(Object.keys(project.campaign.assetLibrary||{}).length?15:50))undo.shift();redo=[];refresh();save()}stroke=null}
 for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,endStroke);
@@ -260,7 +289,7 @@ function refreshStudio(){if(!project||viewMode==='map')return;studio.sync(projec
 function setView(mode){viewMode=mode;$('studioViews').className='studio-views '+(mode==='3d'?'scene':mode);$('mapScroll').hidden=mode==='3d';$('sceneWrap').hidden=mode==='map';for(const [id,v] of [['viewMap','map'],['view3D','3d'],['viewSplit','split']])$(id).setAttribute('aria-pressed',String(mode===v));if(mode==='map')studio.hide();else{studio.active=true;refreshStudio()}}
 for(const [id,v] of [['viewMap','map'],['view3D','3d'],['viewSplit','split']])$(id).onclick=()=>setView(v);
 function cameraMode(mode){studio.setMode(mode);$('orbitView').setAttribute('aria-pressed',String(mode==='orbit'));$('panView').setAttribute('aria-pressed',String(mode==='pan'));$('walkView').setAttribute('aria-pressed',String(mode==='walk'));$('walkControls').hidden=mode!=='walk';if(viewMode==='map')setView('3d')}
-$('orbitView').onclick=()=>cameraMode('orbit');$('panView').onclick=()=>cameraMode('pan');$('walkView').onclick=()=>cameraMode('walk');$('resetCamera').onclick=()=>studio.resetCamera();$('lightingMode').onchange=()=>studio.setLighting($('lightingMode').checked);$('logicOverlay').onchange=()=>{studio.logicOverlay=$('logicOverlay').checked;studio.signature='';draw();refreshStudio()};
+$('orbitView').onclick=()=>cameraMode('orbit');$('panView').onclick=()=>cameraMode('pan');$('walkView').onclick=()=>cameraMode('walk');$('resetCamera').onclick=()=>studio.resetCamera();$('lightingMode').onchange=()=>studio.setLighting($('lightingMode').checked);$('collisionOverlay').onchange=()=>{studio.collisionOverlay=$('collisionOverlay').checked;studio.signature='';draw();refreshStudio()};$('placementSnap').onchange=()=>{studio.snap=+$('placementSnap').value;selectedPanel()};$('logicOverlay').onchange=()=>{studio.logicOverlay=$('logicOverlay').checked;studio.signature='';draw();refreshStudio()};
 for(const b of $('walkControls').querySelectorAll('button'))b.onclick=()=>studio.nudge(b.dataset.nudge);
 function selectedModel(){const [kind,id]=$('previewAsset').value.split(':');if(kind!=='model'||!id)return null;return (models.find(m=>m.id===id)?.pack||'outdoor')+':'+id}
 function pickDecoration(id){if(!id){message('Select a model, not a material, to place a decoration.',true);return false}setTool('decorations');$('type').value=id;message('Click a walkable cell to place the model.');return true}

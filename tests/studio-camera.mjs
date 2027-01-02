@@ -35,3 +35,6 @@ const oldZoom=view.distance;send('wheel',{deltaY:-100});assert(view.distance<old
 view.map=Array.from({length:12},()=>Array(20).fill(0));view.raw={spawn:{cell:[3,4]}};view.resetCamera();assert.deepEqual(view.center,{x:10,y:6,height:0});
 view.setMode('walk');const walkYaw=view.walkYaw;send('pointerdown',{shiftKey:true});send('pointermove',{clientX:125});send('pointerup',{clientX:125});assert.notEqual(view.walkYaw,walkYaw);assert.equal(picks,1);
 console.log('Studio camera: screen-space pan, zoom-dependent precision, Shift/middle/touch-mode drag, click protection, pointer cancellation and walk/reset verified.');
+view.setMode('orbit');view.objectMove=true;const moveYaw=view.yaw;let movedHit=null;view.pick=(e,groundOnly)=>{movedHit=groundOnly};
+send('pointerdown');send('pointermove',{clientX:150});send('pointerup',{clientX:150});assert.equal(movedHit,true);assert.equal(view.yaw,moveYaw);
+view.onCell=(cell,hit)=>{movedHit=hit};send('pointerdown',{altKey:true});send('pointermove',{clientY:70});send('pointerup',{clientY:70});assert(movedHit.liftDelta>0);

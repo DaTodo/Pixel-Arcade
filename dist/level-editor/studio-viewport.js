@@ -1,10 +1,11 @@
+import {attachStudioCollision,decorationBox,collisionWarnings,objectPosition,snappedPosition} from '../studio-collision.js';
 // Live design viewport: the same map coordinates, materials, GLBs and extra
 // lights as the games, with independent editor camera and visible placement markers.
 import {MaterialLibrary,MATERIALS} from '../assets/3d/material-library.js';
 import {ModelLibrary} from '../assets/3d/model-library.js';
 import {surfaceId} from '../level-assets.js';
 import {compileStudio} from '../studio-data.js';
-import {buildStudioExtras,fitDecoration} from '../studio-extras.js';
+import {buildStudioExtras,fitDecoration,modelBounds} from '../studio-extras.js';
 import {tiles} from '../level-schema.js';
 import {eventActions} from '../studio-runtime.js';
 import {studioBlocked} from '../studio-runtime.js';
@@ -24,7 +25,7 @@ export function panOffset(dx,dy,yaw,pitch,distance,fov,height){
 const cameraHint=mode=>mode==='walk'?'WASD / arrows to walk · drag to look · click to edit':mode==='pan'?'Drag to pan · scroll to zoom · switch to Orbit to edit':'Drag to orbit · Shift + drag or middle drag to pan · scroll to zoom · click to edit';
 const DEFAULTS={depths:{wall:'dungeon-cut-stone',floor:'dungeon-flagstone',ceiling:'dungeon-cut-stone',door:'dungeon-aged-wood'},bell:{wall:'school-painted-wall',floor:'school-terrazzo',ceiling:'school-acoustic-ceiling',door:'school-varnished-wood'}};
 export class StudioViewport{
- constructor(host,status,onCell){this.host=host;this.status=status;this.onCell=onCell;this.mode='orbit';this.keys=new Set();this.active=false;this.epoch=0;this.yaw=.65;this.pitch=.75;this.distance=18;this.walkYaw=0;this.walkPitch=0;this.signature='';this.lightMode=false;this.logicOverlay=true;this.selected=null}
+ constructor(host,status,onCell){this.host=host;this.status=status;this.onCell=onCell;this.mode='orbit';this.keys=new Set();this.active=false;this.epoch=0;this.yaw=.65;this.pitch=.75;this.distance=18;this.walkYaw=0;this.walkPitch=0;this.signature='';this.lightMode=false;this.logicOverlay=true;this.collisionOverlay=true;this.objectMove=false;this.selected=null}
  async open(){
   this.active=true;if(this.renderer){this.resize();return true}
   if(this.opening)return this.opening;
@@ -44,7 +45,7 @@ export class StudioViewport{
  }
  resize(){if(!this.renderer)return;const w=this.host.clientWidth,h=this.host.clientHeight;if(w<2||h<2)return;this.renderer.setSize(w,h);this.camera.aspect=w/h;this.camera.updateProjectionMatrix()}
  updateCursor(){const el=this.renderer?.domElement;if(el)el.style.cursor=this.drag?.moved||this.drag?.pan?'grabbing':this.mode==='pan'?'grab':'crosshair'}
- cancelDrag(id){if(id!==undefined&&this.drag?.id!==id)return;this.drag=null;this.updateCursor()}
+ cancelDrag(id){if(id!==undefined&&this.drag?.id!==id)return;for(const entry of this.drag?.preview||[])entry.node.position.copy(entry.original);this.drag=null;this.updateCursor()}
  pan(dx,dy){
   if(!this.center||!this.camera||this.mode==='walk')return;
   const height=this.renderer?.domElement.getBoundingClientRect().height||this.host.clientHeight||1;
@@ -58,36 +59,65 @@ export class StudioViewport{
   el.addEventListener('pointerdown',e=>{
    if(this.drag||![0,1,2].includes(e.button)||(e.button===1&&this.mode==='walk'))return;
    const pan=this.mode!=='walk'&&(this.mode==='pan'||e.shiftKey||e.button===1);
+   const moving=this.objectMove&&!pan&&this.mode!=='walk'&&e.button===0;
    if(pan)e.preventDefault();el.focus();el.setPointerCapture(e.pointerId);
-   this.drag={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false,button:e.button,pan};this.updateCursor();
+   const preview=moving?this.extras?.group.children.filter(n=>n.userData.placement?.index===this.selectedObject?.index).map(node=>({node,original:node.position.clone()}))||[]:[];
+   if(moving){const mesh=this.collisionMeshes?.get(this.selectedObject?.index);if(mesh)preview.push({node:mesh,original:mesh.position.clone()})}
+   this.drag={preview,id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false,button:e.button,pan,moving,vertical:moving&&e.altKey};this.updateCursor();
   });
   el.addEventListener('pointermove',e=>{
    const d=this.drag;if(!d||e.pointerId!==d.id)return;
    if(!d.moved&&Math.hypot(e.clientX-d.startX,e.clientY-d.startY)<5)return;
    const dx=e.clientX-d.x,dy=e.clientY-d.y;d.x=e.clientX;d.y=e.clientY;d.moved=true;this.updateCursor();
-   if(d.pan)this.pan(dx,dy);
+   if(d.moving){
+    this.status.textContent=d.vertical?'Release to set object height':'Release to move object';
+    if(d.preview.length){
+     let offset;
+     if(d.vertical){const v=(d.startY-e.clientY)*2*this.distance*Math.tan(this.camera.fov*Math.PI/360)/Math.max(1,el.clientHeight||this.host.clientHeight||1),obj=this.raw.decorations[this.selectedObject.index];offset=[0,clamp((obj.lift||0)+v,-.25,2)-(obj.lift||0),0]}
+     else {const hit=this.hitAt(e,true);if(hit){const obj=this.raw.decorations[this.selectedObject.index],p=objectPosition(obj),q=objectPosition(snappedPosition(hit.x,hit.y,this.snap||0));if([0,5,6,7,8,9].includes(this.map[Math.floor(q.y)]?.[Math.floor(q.x)]))offset=[q.x-p.x,groundHeight(this.map,q.x,q.y)-groundHeight(this.map,p.x,p.y),q.y-p.y]}}
+     if(offset)for(const {node,original} of d.preview)node.position.set(original.x+offset[0],original.y+offset[1],original.z+offset[2]);
+    }
+   }
+   else if(d.pan)this.pan(dx,dy);
    else if(this.mode!=='walk'){this.yaw-=dx*.009;this.pitch=clamp(this.pitch+dy*.008,.24,1.5);this.cameraAt()}
    else{this.walkYaw-=dx*.007;this.walkPitch=clamp(this.walkPitch-dy*.006,-1.1,1.1);this.cameraAt()}
   });
-  el.addEventListener('pointerup',e=>{const d=this.drag;if(!d||e.pointerId!==d.id)return;this.cancelDrag(e.pointerId);if(!d.moved&&!d.pan&&d.button===0&&Math.hypot(e.clientX-d.startX,e.clientY-d.startY)<5)this.pick(e)});
+  el.addEventListener('pointerup',e=>{const d=this.drag;if(!d||e.pointerId!==d.id)return;this.cancelDrag(e.pointerId);if(d.moving&&d.moved&&d.vertical){this.onCell(null,{liftDelta:(d.startY-e.clientY)*2*this.distance*Math.tan(this.camera.fov*Math.PI/360)/Math.max(1,el.clientHeight||this.host.clientHeight||1)});this.status.textContent=cameraHint(this.mode);return}if(d.moving&&d.moved){this.pick(e,true);this.status.textContent=cameraHint(this.mode);return}if(!d.moved&&!d.pan&&d.button===0&&Math.hypot(e.clientX-d.startX,e.clientY-d.startY)<5)this.pick(e)});
   el.addEventListener('pointercancel',e=>this.cancelDrag(e.pointerId));el.addEventListener('lostpointercapture',e=>this.cancelDrag(e.pointerId));el.addEventListener('contextmenu',e=>e.preventDefault());
   el.addEventListener('wheel',e=>{e.preventDefault();if(this.mode!=='walk'){this.distance=clamp(this.distance*Math.exp(e.deltaY*.001),2,150);this.cameraAt()}},{passive:false});
   el.addEventListener('keydown',e=>{if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){this.keys.add(e.code);e.preventDefault()}});
   el.addEventListener('keyup',e=>this.keys.delete(e.code));el.addEventListener('blur',()=>{this.keys.clear();this.cancelDrag()});
  }
- move(dt){if(this.mode!=='walk'||!this.walk||!this.map)return;const has=(a,b)=>this.keys.has(a)||this.keys.has(b);const forward=Number(has('KeyW','ArrowUp'))-Number(has('KeyS','ArrowDown')),side=Number(has('KeyD','ArrowRight'))-Number(has('KeyA','ArrowLeft'));if(!forward&&!side)return;const dx=(Math.sin(this.walkYaw)*forward+Math.cos(this.walkYaw)*side)*dt*3,dy=(-Math.cos(this.walkYaw)*forward+Math.sin(this.walkYaw)*side)*dt*3;const allowed=(x,y)=>[0,5,6,7,8,9].includes(this.map[Math.floor(y)]?.[Math.floor(x)])&&!studioBlocked(this.map,x,y);if(allowed(this.walk.x+dx,this.walk.y))this.walk.x+=dx;if(allowed(this.walk.x,this.walk.y+dy))this.walk.y+=dy}
+ move(dt){if(this.mode!=='walk'||!this.walk||!this.map)return;const has=(a,b)=>this.keys.has(a)||this.keys.has(b);const forward=Number(has('KeyW','ArrowUp'))-Number(has('KeyS','ArrowDown')),side=Number(has('KeyD','ArrowRight'))-Number(has('KeyA','ArrowLeft'));if(!forward&&!side)return;const dx=(Math.sin(this.walkYaw)*forward+Math.cos(this.walkYaw)*side)*dt*3,dy=(-Math.cos(this.walkYaw)*forward+Math.sin(this.walkYaw)*side)*dt*3;const allowed=(x,y)=>[0,5,6,7,8,9].includes(this.map[Math.floor(y)]?.[Math.floor(x)])&&!studioBlocked(this.map,x,y,.2);if(allowed(this.walk.x+dx,this.walk.y))this.walk.x+=dx;if(allowed(this.walk.x,this.walk.y+dy))this.walk.y+=dy}
  nudge(direction){if(this.mode!=='walk')return;const key={forward:'KeyW',back:'KeyS',left:'KeyA',right:'KeyD'}[direction];this.keys.add(key);this.move(.15);this.keys.delete(key);this.cameraAt()}
  cameraAt(){if(!this.camera||!this.center)return;if(this.mode!=='walk'){const d=this.distance,c=Math.cos(this.pitch),h=this.center.height||0;this.camera.position.set(this.center.x+d*c*Math.sin(this.yaw),h+d*Math.sin(this.pitch),this.center.y+d*c*Math.cos(this.yaw));this.camera.lookAt(this.center.x,h,this.center.y)}else if(this.walk){const {x,y}=this.walk,g=groundHeight(this.map,x,y);this.camera.position.set(x,g+.62,y);this.camera.lookAt(x+Math.sin(this.walkYaw)*Math.cos(this.walkPitch),g+.62+Math.sin(this.walkPitch),y-Math.cos(this.walkYaw)*Math.cos(this.walkPitch))}}
  setMode(mode){this.mode=mode;this.keys.clear();this.cancelDrag();if(this.roof)this.roof.visible=mode==='walk'&&this.raw?.environment!=='outdoor';this.status.textContent=cameraHint(mode);this.cameraAt();this.renderer?.domElement.focus()}
  setLighting(value){this.lightMode=value;if(this.fill){this.fill.intensity=value ? .20 : 2;this.sun.intensity=value ? 0 : 1.5}}
  resetCamera(){if(!this.map)return;this.center={x:this.map[0].length/2,y:this.map.length/2,height:0};this.distance=Math.max(this.map[0].length,this.map.length)*1.22;this.yaw=.65;this.pitch=.78;const s=this.raw?.spawn;this.walk={x:(s?.cell?.[0]??1)+.5,y:(s?.cell?.[1]??1)+.5};this.walkYaw=(s?.angle||0)+Math.PI/2;this.walkPitch=0;this.cameraAt()}
  select(cell){this.selected=cell;if(!this.selectedMesh)return;this.selectedMesh.visible=!!cell;if(cell)this.selectedMesh.position.set(cell[0]+.5,groundHeight(this.map||[],cell[0]+.5,cell[1]+.5)+.035,cell[1]+.5)}
- pick(e){if(!this.root||!this.active)return;this.cameraAt();this.camera.updateMatrixWorld();const r=this.renderer.domElement.getBoundingClientRect();this.ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},this.camera);for(const hit of this.ray.intersectObjects(this.pickables,true)){let node=hit.object;const cell=hit.instanceId!==undefined?node.userData.cells?.[hit.instanceId]:null;if(cell){this.onCell([...cell]);return}while(node&&!node.userData.cell)node=node.parent;if(node?.userData.cell){this.onCell([...node.userData.cell]);return}}}
+ async measureModel(pack,id,assets){
+  // Works even with the 2D editor open; never requires a WebGL context.
+  const T=this.T||await import(THREE),library=this.models||new ModelLibrary(T);
+  try{return modelBounds(T,await library.create(pack,id,assets))}finally{if(library!==this.models)library.dispose()}
+ }
+ hitAt(e,groundOnly=false){
+  if(!this.root||!this.active)return;this.cameraAt();this.camera.updateMatrixWorld();
+  const r=this.renderer.domElement.getBoundingClientRect();this.ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},this.camera);
+  for(const hit of this.ray.intersectObjects(this.pickables,true)){
+   let node=hit.object;const cell=hit.instanceId!==undefined?node.userData.cells?.[hit.instanceId]:null;
+   if(cell){const x=Math.max(cell[0]+.01,Math.min(cell[0]+.99,hit.point.x)),y=Math.max(cell[1]+.01,Math.min(cell[1]+.99,hit.point.z));return {cell:[...cell],x,y}}
+   if(groundOnly||this.groundPick)continue;
+   while(node&&!node.userData.cell)node=node.parent;
+   if(node?.userData.cell){return {cell:[...node.userData.cell],x:hit.point.x,y:hit.point.z,placement:node.userData.placement}}
+  }
+ }
+ pick(e,groundOnly=false){const hit=this.hitAt(e,groundOnly);if(hit)this.onCell(hit.cell,hit)}
+
  clearRoot(){this.epoch++;this.extras?.dispose();this.extras=null;if(this.root){this.root.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.userData.studioLine)o.geometry.dispose()});this.root.removeFromParent()}this.root=null;for(const m of this.markMaterials||[])m.dispose();this.markMaterials=[]}
  async sync(project,raw,identity,cell){
   if(!this.active)return;const opened=await this.open();if(!opened||!this.active)return;
   const assets=project.campaign.assetLibrary||{};const sig=JSON.stringify([identity,raw,project.enemies,Object.keys(assets)]);if(sig===this.signature&&this.assets===project.campaign.assetLibrary){this.select(cell);return}this.signature=sig;
-  const T=this.T,game=project.game,changed=this.identity!==identity;this.identity=identity;this.raw=raw;this.map=raw.map.map(row=>[...row].map(t=>tiles[t]??1));this.map.studioSolids=new Set((raw.decorations||[]).filter(d=>d.solid).map(d=>d.cell.join(",")));this.clearRoot();const epoch=this.epoch;this.root=new T.Group();this.scene.add(this.root);this.pickables=[];
+  const T=this.T,game=project.game,changed=this.identity!==identity;this.identity=identity;this.raw=raw;this.map=raw.map.map(row=>[...row].map(t=>tiles[t]??1));attachStudioCollision(this.map,raw.decorations);this.clearRoot();const epoch=this.epoch;this.root=new T.Group();this.scene.add(this.root);this.pickables=[];
   if(this.assets!==project.campaign.assetLibrary||!this.materials){this.materials?.dispose();this.materials=new MaterialLibrary(T,4,assets);this.assets=project.campaign.assetLibrary}
   const defaults=DEFAULTS[game],batches=new Map(),roof=new T.Group();this.roof=roof;this.root.add(roof);roof.visible=this.mode==='walk'&&raw.environment!=='outdoor';this.scene.background.set(raw.environment==='outdoor'?0x314957:0x131c25);
   const grass=new T.MeshStandardMaterial({color:0x65794a,roughness:1});this.markMaterials.push(grass);const material=(type,x,y)=>{const assigned=surfaceId(raw,type,x,y);if(type==='floor'&&raw.environment==='outdoor'&&!assigned)return grass;const id=assigned||defaults[type];return this.materials.material(Object.hasOwn(MATERIALS,id)||assets[id]?.kind==='material'?id:defaults[type])};
@@ -113,11 +143,20 @@ export class StudioViewport{
    const mark=marker(c,color,p.group==='enemies'?.35:.2);
    if(model){const holder=new T.Group();holder.position.set(c[0]+.5+(obj.offset?.[0]||0),groundHeight(this.map,c[0]+.5,c[1]+.5)+(obj.visual?.lift||0),c[1]+.5+(obj.offset?.[1]||0));holder.rotation.y=(obj.rotation||Math.PI/2-(obj.angle||0))+(obj.visual?.yaw||0)*Math.PI/180;holder.userData.cell=c;this.root.add(holder);this.pickables.push(holder);this.models.create(pack,model,assets).then(root=>{if(this.epoch!==epoch)return;holder.add(fitDecoration(T,root,scale));mark.visible=false}).catch(()=>{})}
   }
-  let extras={};try{extras=compileStudio({...raw,triggers:undefined},this.map,assets,game)}catch{};extras.assetLibrary=assets;
+  let extras={};try{extras=compileStudio({...raw,decorations:undefined,triggers:undefined},this.map,assets,game)}catch{};
+  // Keep furniture visible while editing an invalid draft (validation still blocks playtest).
+  extras.decorations=(raw.decorations||[]).filter(d=>this.map[d.cell?.[1]]?.[d.cell?.[0]]!==undefined).map(d=>({...d,...objectPosition(d),scale:d.scale??.8,rotation:d.rotation??0,lift:d.lift??0}));extras.assetLibrary=assets;
   this.extras=buildStudioExtras(T,this.root,extras,this.models,1,(x,y)=>groundHeight(this.map,x,y),{onFallback:(node,d)=>{const mat=new T.MeshStandardMaterial({color:0xc2936a,wireframe:true});this.markMaterials.push(mat);const mesh=new T.Mesh(this.box,mat);mesh.scale.setScalar(d.scale*.65);mesh.position.y=d.scale*.325;node.add(mesh);return mesh}});
+  this.collisionMeshes=new Map();
+  if(this.collisionOverlay){
+   const warnings=collisionWarnings(raw.decorations||[],this.map),overlap=new Set(warnings.flatMap(w=>[w.a,w.b]));
+   for(const [i,d] of (raw.decorations||[]).entries()){
+    const b=decorationBox(d,this.map);if(!b)continue;
+    const mat=new T.MeshBasicMaterial({color:overlap.has(i)?0xff6347:0x66d9ed,wireframe:true,transparent:true,opacity:.85,depthTest:false});this.markMaterials.push(mat);
+    const mesh=new T.Mesh(this.box,mat);mesh.scale.set(b.width,b.height,b.depth);mesh.position.set(b.x,b.bottom+b.height/2,b.y);mesh.rotation.y=b.angle;mesh.renderOrder=10;this.root.add(mesh);this.collisionMeshes.set(i,mesh);
+   }
+  }
   if(this.logicOverlay){
-   const fill=new T.MeshBasicMaterial({color:0xff7652,transparent:true,opacity:.40,depthWrite:false});this.markMaterials.push(fill);
-   for(const d of raw.decorations||[])if(d.solid){const mesh=new T.Mesh(this.box,fill);mesh.scale.set(.98,.035,.98);mesh.position.set(d.cell[0]+.5,groundHeight(this.map,d.cell[0]+.5,d.cell[1]+.5)+.025,d.cell[1]+.5);this.root.add(mesh)}
    const lineMat=new T.LineBasicMaterial({color:0x63e1cd});this.markMaterials.push(lineMat);
    for(const e of raw.triggers||[])for(const a of eventActions(e))if(a.target){const points=[e.cell,a.target].map(c=>new T.Vector3(c[0]+.5,groundHeight(this.map,c[0]+.5,c[1]+.5)+.6,c[1]+.5));const line=new T.Line(new T.BufferGeometry().setFromPoints(points),lineMat);line.userData.studioLine=true;this.root.add(line)}
   }

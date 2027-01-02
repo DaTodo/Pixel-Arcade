@@ -1,3 +1,4 @@
+import {studioSightBlocked} from './studio-collision.js';
 import {studioBlocked,studioRouteBlocked,studioPathBlocked} from './studio-runtime.js';
 // Small reusable grid raycaster: perpendicular distance, collision and projection.
 export const FOV_PLANE=.70;
@@ -53,7 +54,7 @@ function segmentDistance(x,y,{a,b}){
 }
 // Check body radius against walls, uneven terrain and door geometry.
 export function canOccupy(map,x,y,r=.19,doors=[]){
- if([[-r,-r],[-r,r],[r,-r],[r,r]].some(([u,v])=>studioBlocked(map,x+u,y+v)))return false;
+ if(studioBlocked(map,x,y,r))return false;
  if(wallAt(map,x-r,y-r)||wallAt(map,x-r,y+r)||wallAt(map,x+r,y-r)||wallAt(map,x+r,y+r))return false;
  for(const d of doors)for(const seg of doorSegments(d))if(seg.kind!=='lintel'&&segmentDistance(x,y,seg)<r+.017)return false;
  return true;
@@ -85,6 +86,7 @@ export function castRay(map,x,y,rx,ry,visit=null,doors=null,backgroundOnly=false
 export function lineOfSight(map,a,b,doors=null){
  const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);
  if(d<.01)return true;
+ if(studioSightBlocked(map,a,b))return false;
  if(castRay(map,a.x,a.y,dx/d,dy/d,null,doors).distance<=d-.03)return false;
  // Raised ground can screen a low, crouching target behind a riser.
  const az=groundHeight(map,a.x,a.y)+(a.crouched?.34:.5),bz=groundHeight(map,b.x,b.y)+(b.crouched?.34:.5);
@@ -100,7 +102,7 @@ export function nextStep(map,start,target){
   const [x,y,first]=queue[i];
   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
    const nx=x+dx,ny=y+dy,k=nx+','+ny;
-   if(seen.has(k)||wallAt(map,nx,ny)||studioRouteBlocked(map,nx,ny)||!stepAllowed(map,x,y,nx,ny))continue;
+   if(seen.has(k)||wallAt(map,nx,ny)||studioRouteBlocked(map,nx,ny)||!stepAllowed(map,x,y,nx,ny)||studioPathBlocked(map,{x:x+.5,y:y+.5},{x:nx+.5,y:ny+.5}))continue;
    const initial=first||{x:nx+.5,y:ny+.5};
    if(nx===tx&&ny===ty)return initial;
    seen.add(k);queue.push([nx,ny,initial]);

@@ -1,3 +1,4 @@
+import {decorationBox,hitsBox,collisionMode,groundAt} from './studio-collision.js';
 // Optional Studio scene objects travel in campaign.json and use the same schema in both games.
 export const DECOR_PACKS=['dungeon','school','outdoor','characters','monsters'];
 export const MAX_DECOR=100,MAX_LIGHTS=8,MAX_TRIGGERS=64;
@@ -10,12 +11,14 @@ export function compileStudio(f,map,assets,game){
  const doorKeys=new Set((f.doors||[]).map(c=>c.join(',')));
  for(let y=0;y<f.map?.length;y++)for(let x=0;x<f.map[y].length;x++)if(f.map[y][x]==='D')doorKeys.add(x+','+y);
  const occupied=new Set([f.spawn?.cell,f.exit,...(f.enemies||[]).flatMap(e=>[e.cell,...(e.patrol||[])]),...(f.items||[]).flatMap(i=>[i.cell,...(i.alternates||[])]),...(f.props||[]).map(p=>p.cell),...(f.chests||[]).map(p=>p.cell)].filter(Array.isArray).map(c=>c.join(',')));
- const solids=new Set();
+ const critical=[{cell:f.spawn?.cell,r:.2},{cell:f.exit,offset:f.exitOffset,r:.15},...(f.enemies||[]).flatMap(e=>[{...e,r:.2},...(e.patrol||[]).map(cell=>({cell,r:.2}))]),...(f.items||[]).flatMap(e=>[{...e,r:.08},...(e.alternates||[]).map(cell=>({cell,r:.08}))]),...(f.props||[]).filter(p=>p.type==='breaker').map(p=>({...p,r:.15})),...(f.chests||[]).map(p=>({...p,r:.15}))].filter(p=>Array.isArray(p.cell));
+ const conflicts=(b,p)=>{const x=p.cell[0]+.5+(p.offset?.[0]||0),y=p.cell[1]+.5+(p.offset?.[1]||0),g=groundAt(map,x,y);return hitsBox(b,x,y,p.r??.12,g,g+.8)};
+
  const name=o=>{check(o.name===undefined||typeof o.name==='string'&&o.name.trim().length>0&&o.name.length<=64,'object name must be 1–64 characters');return o.name||undefined};
  const position=(o,label)=>{
   check(o&&typeof o==='object'&&Array.isArray(o.cell)&&o.cell.length===2&&o.cell.every(Number.isInteger),label+' needs a cell');
   const [x,y]=o.cell;check([0,5,6,7,8,9].includes(map[y]?.[x]),label+' must be on walkable terrain');
-  const offset=o.offset??[0,0];check(Array.isArray(offset)&&offset.length===2&&offset.every(v=>finite(v,-.49,.49)),label+' offset outside cell');
+  const offset=o.offset??[0,0];check(Array.isArray(offset)&&offset.length===2&&offset.every(v=>label.startsWith("Decoration ")?finite(v,-.5,.499999):finite(v,-.49,.49)),label+' offset outside cell');
   return {cell:[x,y],offset:[...offset],x:x+.5+offset[0],y:y+.5+offset[1]};
  };
  if(f.decorations!==undefined){
@@ -25,8 +28,25 @@ export function compileStudio(f,map,assets,game){
    check(typeof o.model==='string'&&/^[a-z0-9-]{1,80}$/.test(o.model)&&(!o.model.startsWith('custom-')||assets[o.model]?.kind==='character'),'unknown decoration model');
    const scale=o.scale??.8,rotation=o.rotation??0,lift=o.lift??0;check(finite(scale,.1,3)&&finite(rotation,-180,180)&&finite(lift,-.25,2),'decoration transform out of range');
    const solid=o.solid??false;check(typeof solid==='boolean','solid must be true or false');
-   if(solid){const key=p.cell.join(',');check(!doorKeys.has(key)&&!occupied.has(key)&&!solids.has(key),'solid decoration conflicts with a door, gameplay object or another solid at '+key);solids.add(key)}
-   return {...p,name:name(o),pack:o.pack,model:o.model,scale,rotation,lift,solid};
+   let collision;
+   if(o.collision!==undefined){
+    const c=o.collision;check(c&&['none','cell','model','box'].includes(c.mode),'invalid collision mode');
+    collision={mode:c.mode};
+    if(['model','box'].includes(c.mode)){
+     check(Array.isArray(c.size)&&c.size.length===3&&c.size.every(v=>finite(v,.001,c.mode==='model'?1:6)),'invalid collision size');
+     const offset=c.offset??[0,0,0];check(Array.isArray(offset)&&offset.length===3&&offset.every(v=>finite(v,-3,3)),'invalid collision offset');
+     Object.assign(collision,{size:[...c.size],offset:[...offset]});
+    }
+   }
+   const d={...p,name:name(o),pack:o.pack,model:o.model,scale,rotation,lift,solid:collision?collision.mode!=='none':solid,...(collision?{collision}:{})};
+   const b=decorationBox(d,map);
+   if(b){
+    const key=p.cell.join(',');
+    if(collisionMode(d)==='cell')check(!doorKeys.has(key)&&!occupied.has(key),'solid decoration conflicts with a door or gameplay object at '+key);
+    else {check(!critical.some(q=>conflicts(b,q)),'solid decoration conflicts with a gameplay object at '+key);
+     check(![...doorKeys].some(k=>{const cell=k.split(',').map(Number);return conflicts(b,{cell,r:.46})}),'solid decoration conflicts with a door at '+key)}
+   }
+   return d;
   });
  }
  if(f.lights!==undefined){
@@ -57,7 +77,7 @@ export function compileStudio(f,map,assets,game){
   };
   result.triggers=f.triggers.map((o,i)=>{
    const p=position(o,'Trigger '+(i+1)),condition=o.condition??'',once=o.once??true,on=o.on??'enter';
-   check(!solids.has(p.cell.join(','))&&!doorKeys.has(p.cell.join(',')),'trigger must be on clear floor');
+   check(!(result.decorations||[]).some(d=>conflicts(decorationBox(d,map),p))&&!doorKeys.has(p.cell.join(',')),'trigger must be on clear floor');
    check(typeof once==='boolean'&&['enter','start'].includes(on),'invalid trigger activation');
    check(condition===''||(game?TRIGGER_CONDITIONS[game]:Object.values(TRIGGER_CONDITIONS).flat()).includes(condition)||condition==='studioGoal','unknown trigger condition');
    const base={...p,name:name(o),condition,once:on==='start'?true:once,...(o.on!==undefined?{on}:{})};
