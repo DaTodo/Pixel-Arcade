@@ -10,7 +10,7 @@ for(const id of Object.keys(MATERIALS))for(const map of ['color','normal','rough
  const image=readFileSync(new URL('../dist/assets/3d/materials/'+id+'/'+map+'.webp',import.meta.url));
  assert.equal(image.toString('ascii',0,4),'RIFF');assert.equal(image.toString('ascii',8,12),'WEBP');
 }
-assert.equal(Object.keys(MATERIALS).length,5);
+assert.equal(Object.keys(MATERIALS).length,8);
 const library=new MaterialLibrary(T,32),fallback={old:true};
 const material=library.material('school-painted-wall',{fallbackMap:fallback});
 assert.equal(library.material('school-painted-wall'),material);
@@ -33,4 +33,4 @@ assert.ok(Math.abs(parts[1][1]-10.253)<1e-8);
 assert.ok(Math.abs(parts[1][3]-20)<1e-8);
 parts.length=0;placeSchoolProp(renderer,'desk',{wood:'W',trim:'T',paper:'P'},3,4);
 assert.deepEqual(parts[0].slice(0,7),['W',3,.81,4,.68,.11,1.12]);
-console.log('Asset library: 15 WebP maps, loading/cache/fallback/cleanup, and prefab placements passed');
+console.log('Asset library: 24 WebP maps, loading/cache/fallback/cleanup, and prefab placements passed');

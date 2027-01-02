@@ -134,3 +134,7 @@ Gallery: /asset-gallery/?collection=monsters. Editable model designs:
 ## Dungeon 3D engine
 
 See [DUNGEON_3D.md](DUNGEON_3D.md) for the rendering architecture, model assets, lighting and gameplay boundaries.
+
+## Surface material gallery and level editor
+
+The gallery now has a searchable PBR materials collection showing color, normal and roughness maps and a shaded sphere preview. Use the Copy asset ID button to reference a model from JSON or the [level editor](LEVEL_EDITOR.md). The three new original textures are dungeon-cut-stone, dungeon-flagstone and dungeon-aged-wood (generate with `python scripts/generate-dungeon-materials.py`). They are available for preview and download, but have not yet replaced the live dungeon renderer’s materials.

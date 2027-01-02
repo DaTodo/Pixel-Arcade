@@ -90,3 +90,5 @@ start; if a file is missing or invalid, the console logs the error and the
 game uses its validated backup. Do not edit the generated chapter modules
 by hand. Validation cannot guarantee every objective is reachable, so
 playtest each design.
+
+For visual editing, see [the Level Editor guide](LEVEL_EDITOR.md).

@@ -1,6 +1,9 @@
 // Shared, original PBR materials for Three.js games. No global Three.js dependency.
 // A game owns one library instance and disposes it when the scene closes.
 export const MATERIALS=Object.freeze({
+ 'dungeon-cut-stone':{color:0x79746a,roughness:.87,metalness:0,normalStrength:1},
+ 'dungeon-flagstone':{color:0x6c685e,roughness:.83,metalness:0,normalStrength:1},
+ 'dungeon-aged-wood':{color:0x69482b,roughness:.78,metalness:0,normalStrength:.85},
  'school-painted-wall':{color:0xa8aaa0,roughness:.92,metalness:0,normalStrength:.65},
  'school-terrazzo':{color:0x626d6b,roughness:.68,metalness:0,normalStrength:.55},
  'school-acoustic-ceiling':{color:0x767f80,roughness:.95,metalness:0,normalStrength:.7},
