@@ -5,7 +5,7 @@ const {ArcadeCloud,cloudConfigured,connectCloud}=await import('data:text/javascr
 assert.equal(cloudConfigured,false);
 assert.equal(await connectCloud(),null);
 const session={user:{id:'player-one'}};
-let username='TestPlayer',rows=[],calls=[],avatar='pilot',runs=0,upgrade=true,rejectScore=false;
+let username='TestPlayer',rows=[],calls=[],avatar='pilot',runs=0,upgrade=true,rejectScore=false,currentGame='coop';
 const client={auth:{getSession:async()=>({data:{session}})},rpc:async(name,args)=>{calls.push([name,args]);switch(name){
  case 'arcade_is_admin':return{data:true};
  case 'arcade_my_profile':return{data:username};
@@ -13,9 +13,9 @@ const client={auth:{getSession:async()=>({data:{session}})},rpc:async(name,args)
  case 'arcade_my_progress':return upgrade?{data:{avatar,xp:runs*25,level:1+Math.floor(runs/4),achievements:runs?['first_run']:[]}}:{error:{message:'Missing function'}};
  case 'arcade_set_avatar':avatar=args.p_avatar;return{data:avatar};
  case 'arcade_set_profile':username=args.p_username;return{data:username};
- case 'arcade_begin_run':return{data:'run-one'};
- case 'arcade_finish_run':if(rejectScore)return{data:null};runs++;rows=[{game_id:'coop',score:args.p_score}];return{data:args.p_score};
- case 'arcade_leaderboard':return{data:[{username:'TestPlayer',score:100}]};
+ case 'arcade_begin_run':currentGame=args.p_game_id;return{data:'run-one'};
+ case 'arcade_finish_run':if(rejectScore)return{data:null};runs++;rows=[...rows.filter(r=>r.game_id!==currentGame),{game_id:currentGame,score:args.p_score}];return{data:args.p_score};
+ case 'arcade_leaderboard':return{data:[{username:'TestPlayer',score:args.p_game_id==='marsh'?7:100}]};
  default:throw Error('Unexpected RPC');
 }}};
 const cloud=new ArcadeCloud(client);assert.equal(cloud.begin('coop'),null);
@@ -26,6 +26,8 @@ const run=cloud.begin('coop');assert.equal(await cloud.finish(run,100),100);asse
 rejectScore=true;const rejected=cloud.begin('coop');await assert.rejects(cloud.finish(rejected,10000000),/rejected or expired/);assert.equal(cloud.bests.coop,100);assert.equal(cloud.progress.xp,25);rejectScore=false;
 upgrade=false;await cloud.sync(session);assert.equal(cloud.progress,null);assert.equal(cloud.username,'NewPlayer');assert.equal(cloud.bests.coop,100);assert.ok(cloud.progressError);upgrade=true;
 assert.deepEqual(await cloud.leaderboard('coop','week'),[{username:'TestPlayer',score:100}]);
+const marsh=cloud.begin('marsh');assert.equal(await cloud.finish(marsh,7),7);assert.equal(cloud.bests.marsh,7);assert.equal(cloud.bests.coop,100);assert.equal(cloud.progress.xp,50);assert.deepEqual(await cloud.leaderboard('marsh','week'),[{username:'TestPlayer',score:7}]);assert(calls.some(([name,args])=>name==='arcade_begin_run'&&args.p_game_id==='marsh'&&args.p_version==='1'));
 const oldRun=cloud.begin('coop');await cloud.sync({user:{id:'player-two'}});await assert.rejects(cloud.finish(oldRun,200),/Account changed/);
 await cloud.sync(null);assert.equal(cloud.begin('coop'),null);assert.equal(cloud.isAdmin,false);assert.deepEqual(cloud.bests,{});assert.equal(cloud.progress,null);
 console.log('Cloud client: disabled config, profile, begin/finish, record refresh, leaderboard and sign-out/ownership verified with mocked backend.');
+

@@ -31,4 +31,4 @@ See SUPABASE_SETUP.md and the ordered migrations under supabase/migrations. Neve
 See [chapter and engine documentation](docs/DUNGEON_DEPTHS.md). Chapter I is an unranked local adventure. Run `node tests/dungeon-depths.mjs` for campaign checks.
 
 ## Marsh Hunter
-See the [Marsh Hunter code guide](docs/MARSH_HUNTER.md) for the endless flock-based arcade game, controls, tuning, and tests. Scores are local-only.
+See the [Marsh Hunter code guide](docs/MARSH_HUNTER.md) for the endless flock-based arcade game, controls, tuning, and tests. Signed-in players can submit completed hunts to the global leaderboard. Guests retain local scores.
