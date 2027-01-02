@@ -1,3 +1,4 @@
+import {MarshAudio} from './marsh-audio.js';
 // ===== MODULE IMPORTS =====
 // The arcade shell connects the HTML, input, models, graphics, audio and account system.
 import {BellAudio} from './after-bell-audio.js';
@@ -15,7 +16,7 @@ import {connectCloud,ArcadeCloud,cloudConfigured} from './cloud.js';
 const $=id=>document.getElementById(id), canvas=$('playfield'), ctx=canvas.getContext('2d');
 let joystickPointer=null;
 // Combine keyboard and touch sources into one held-key Set that all game models read.
-const input=new GameInput(held=>{if(joystickPointer!==null&&!input.pointers.has(joystickPointer)){joystickPointer=null;paintJoystick(0,0)}for(const b of document.querySelectorAll('[data-key]'))b.classList.toggle('held',held.has(b.dataset.key))});
+const input=new GameInput(held=>{if(joystickPointer!==null&&!input.pointers.has(joystickPointer)){joystickPointer=null;paintJoystick(0,0);if(active?.id==='marsh')model?.setJoystick(0,0,false)}for(const b of document.querySelectorAll('[data-key]'))b.classList.toggle('held',held.has(b.dataset.key))});
 const keys=input.keys;
 ctx.imageSmoothingEnabled=false;
 // active is the selected game definition; model is the run instance; mode is the UI state.
@@ -38,10 +39,12 @@ const ambience=new Audio();ambience.loop=true;ambience.volume=.20;ambience.prelo
 function syncAmbience(){const wanted=sound&&active?.id==="depths"&&mode==="running"&&!document.hidden;if(wanted===ambienceWanted)return;ambienceWanted=wanted;if(wanted){if(!ambience.getAttribute('src'))ambience.src="/dungeon-ambience.ogg";ambience.play().catch(()=>{})}else ambience.pause()}
 function releaseMouse(){if(document.pointerLockElement===canvas)document.exitPointerLock?.()}
 const bellAudio=new BellAudio();
+const marshAudio=new MarshAudio();
+function syncMarshAudio(){marshAudio.sync(audio,sound&&active?.id==='marsh'&&mode==='running'&&!document.hidden)}
 function bellStep(running){bellAudio.playerStep(running)}
 function syncBellAudio(dt=0){bellAudio.sync(audio,sound&&active?.id==='bell'&&mode==='running'&&!document.hidden,model,dt)}
 function updateSound(){$('focusBellSound').textContent=sound?'Sound on':'Sound off';$('focusBellSound').setAttribute('aria-pressed',String(sound));$('sound').textContent='Sound: '+(sound?'on':'off');$('sound').setAttribute('aria-pressed',String(sound))}
-$('sound').onclick=()=>{sound=!sound;if(sound){try{audio ||=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}}updateSound();save();syncAmbience();syncBellAudio();if(sound&&active?.id==='bell'&&mode==='running')bellAudio.prime(audio)};
+$('sound').onclick=()=>{sound=!sound;if(sound){try{audio ||=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}}updateSound();save();syncAmbience();syncBellAudio();syncMarshAudio();if(sound&&active?.id==='bell'&&mode==='running')bellAudio.prime(audio)};
 $('focusBellSound').onclick=()=>$('sound').click();
 updateSound();
 // ===== GAME LIBRARY AND LEADERBOARDS =====
@@ -241,7 +244,7 @@ function view(name){if(document.body.dataset.gamePage&&name!=='game'){location.a
 function overlay(label,title,description,button,fn){lookPointer=null;$('overlay').hidden=false;$('overLabel').textContent=label;$('overTitle').textContent=title;$('overText').textContent=description;$('upgradeChoices').replaceChildren();$('overButton').hidden=!button;$('overButton').textContent=button||'';$('overButton').onclick=fn||null}
 function hideOverlay(){$('overlay').hidden=true}
 // Shared contract passed into each game: keys, HUD, sound, score and finish callbacks.
-function api(){return {keys,fx:tone,footstep:bellStep,bellEvent:(kind,pos)=>bellAudio.event(kind,pos,model),stance:active=>{$('gameCrouch').setAttribute('aria-pressed',String(active));$('gameCrouch').textContent=active?'STAND':'CROUCH'},hud:(a,b,c)=>{$('stat1').textContent=a;$('stat2').textContent=b;$('stat3').textContent=c;record(model?.score||0)},finish:(score,result={})=>{record(score);mode='over';input.clear();const id=active.id,epoch=runEpoch,run=cloudRun,client=cloud;cloudRun=null;const summary='Personal best: '+best(id).toLocaleString();overlay(result.won?'CHAPTER COMPLETE':'GAME OVER',result.title||'Score: '+score.toLocaleString(),(result.description?result.description+' · ':'')+summary+(run?' · Saving cloud score…':localRunNotice?' · '+localRunNotice:''),'Play again',start);if(run)queueCloud(()=>client.finish(run,score)).then(()=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent=summary+' · Cloud score saved.'}).catch(e=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent='Local best saved. Online score not saved: '+e.message})},chapter:(label,title,description)=>{if(mode!=='running')return;mode='story';input.clear();overlay(label,title,description,'Continue',()=>{if(mode==='story'){mode='running';hideOverlay()}})},upgrade:choices=>{if(mode==='over')return;mode='upgrade';upgradePending=true;input.clear();overlay('LEVEL UP','Choose an upgrade','Select one ability to continue.',null);for(let c of choices){let b=document.createElement('button');b.className='upgrade';b.textContent=c.name;b.onclick=()=>{if(!upgradePending)return;c.apply();upgradePending=false;mode='running';hideOverlay()};$('upgradeChoices').appendChild(b)}}}}
+function api(){return {keys,fx:tone,footstep:bellStep,bellEvent:(kind,pos)=>bellAudio.event(kind,pos,model),marshEvent:kind=>marshAudio.event(kind),stance:active=>{$('gameCrouch').setAttribute('aria-pressed',String(active));$('gameCrouch').textContent=active?'STAND':'CROUCH'},hud:(a,b,c)=>{$('stat1').textContent=a;$('stat2').textContent=b;$('stat3').textContent=c;record(model?.score||0)},finish:(score,result={})=>{record(score);mode='over';input.clear();const id=active.id,epoch=runEpoch,run=cloudRun,client=cloud;cloudRun=null;const summary='Personal best: '+best(id).toLocaleString();overlay(result.won?(active.id==='marsh'?'HUNT COMPLETE':'CHAPTER COMPLETE'):'GAME OVER',result.title||'Score: '+score.toLocaleString(),(result.description?result.description+' · ':'')+summary+(run?' · Saving cloud score…':localRunNotice?' · '+localRunNotice:''),'Play again',start);if(run)queueCloud(()=>client.finish(run,score)).then(()=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent=summary+' · Cloud score saved.'}).catch(e=>{if(mode==='over'&&active?.id===id&&runEpoch===epoch)$('overText').textContent='Local best saved. Online score not saved: '+e.message})},chapter:(label,title,description)=>{if(mode!=='running')return;mode='story';input.clear();overlay(label,title,description,'Continue',()=>{if(mode==='story'){mode='running';hideOverlay()}})},upgrade:choices=>{if(mode==='over')return;mode='upgrade';upgradePending=true;input.clear();overlay('LEVEL UP','Choose an upgrade','Select one ability to continue.',null);for(let c of choices){let b=document.createElement('button');b.className='upgrade';b.textContent=c.name;b.onclick=()=>{if(!upgradePending)return;c.apply();upgradePending=false;mode='running';hideOverlay()};$('upgradeChoices').appendChild(b)}}}}
 const signed=n=>n>=0?'+'+n:String(n);
 // ===== DUNGEON DEPTHS RPG UI =====
 // Character classes, equipment, character stats and turn-based controls.
@@ -351,9 +354,9 @@ async function start(confirmed=false){
  }
 }
 // Select a game, reset the canvas and configure controls/instructions/quality buttons.
-function launch(id){let picked=games.find(g=>g.id===id);if(!picked)return;runEpoch++;cloudRun=null;view('game');active=picked;input.clear();model?.dispose?.();model=null;canvas.width=W;canvas.height=H;ctx.imageSmoothingEnabled=false;mode='ready';$('classSelect').hidden=true;$('cabinet').hidden=false;$('gameButtons').hidden=false;$('characterSheet').hidden=picked.id!=='depths';$('focusSheet').hidden=picked.id!=='depths';$('gameUse').disabled=false;$('gameAction').disabled=false;$('gameGuard').disabled=false;$('gameCrouch').disabled=false;$('gameEndTurn').hidden=true;$('gameDisengage').hidden=true;$('gameUse').textContent='USE';$('depthExtra').hidden=picked.id!=='depths';$('gameTitle').textContent=active.title;$('gameSubtitle').textContent=active.genre;$('instructions').innerHTML=active.keys;$('cabinet').classList.toggle('firstPerson',!!active.firstPerson);$('cabinet').classList.toggle('bell3D',active.id==='bell');$('cabinet').classList.toggle('marshPreview',active.id==='marsh');$('bellQuality').hidden=active.id!=='bell';$('focusBellQuality').hidden=active.id!=='bell';$('focusBellSound').hidden=active.id!=='bell';$('gameGuard').textContent=active.id==='bell'?'SPRINT':'GUARD';$('gameGuard').setAttribute('aria-label',active.id==='bell'?'Hold to sprint':'Guard on your turn');updateBellQuality();$('cabinet').classList.toggle('oneButton',active.id==='sky');$('cabinet').classList.toggle('movementOnly',active.id==='coop'||active.id==='survive'||active.id==='marsh');$('gameCrouch').setAttribute('aria-pressed','false');$('gameCrouch').textContent='CROUCH';const action=$('gameAction'),actionLabel=active.id==='sky'?'BOOST':active.id==='star'?'FIRE':active.id==='bell'?'LIGHT':active.firstPerson?'STRIKE':'SWORD';action.textContent=actionLabel;action.setAttribute('aria-label',actionLabel);$('focusTitle').textContent=active.title;$('touchHint').textContent=active.id==='marsh'?'Hold the joystick to stand above the reeds; release to crouch. Aiming and firing come later.':active.id==='bell'?'Joystick: walk and strafe. Swipe the view to look, hold SPRINT, tap CROUCH, LIGHT or USE.':active.firstPerson?'Tap CROUCH to move quietly, watch enemy suspicion, then STRIKE when SNEAK ATTACK appears. Use the joystick to walk and strafe, and drag the view to turn. On your turn move within your budget, take one action, then tap End turn. Disengage after moving away. USE for doors/chests. Drag to look.':active.id==='sky'?'Tap the playfield or BOOST to fly.':active.id==='survive'||active.id==='coop'?'Drag the joystick to move in eight directions.':'Drag the joystick to move; hold '+actionLabel+' with your other thumb.';$('stat1').textContent='SCORE 0';$('stat2').textContent='READY';$('stat3').textContent='';$('best').textContent='BEST '+best(id);setPauseLabel('Pause');drawArt(ctx,id,W,H);if(active.id==='depths')void showClassSelection();else {overlay(active.genre,active.title,active.help,active.preview?'Explore marsh':'Start game',start);syncLandscape()}}
+function launch(id){let picked=games.find(g=>g.id===id);if(!picked)return;runEpoch++;cloudRun=null;view('game');active=picked;input.clear();model?.dispose?.();model=null;canvas.width=W;canvas.height=H;ctx.imageSmoothingEnabled=false;mode='ready';$('classSelect').hidden=true;$('cabinet').hidden=false;$('gameButtons').hidden=false;$('characterSheet').hidden=picked.id!=='depths';$('focusSheet').hidden=picked.id!=='depths';$('gameUse').disabled=false;$('gameAction').disabled=false;$('gameGuard').disabled=false;$('gameCrouch').disabled=false;$('gameEndTurn').hidden=true;$('gameDisengage').hidden=true;$('gameUse').textContent='USE';$('depthExtra').hidden=picked.id!=='depths';$('gameTitle').textContent=active.title;$('gameSubtitle').textContent=active.genre;$('instructions').innerHTML=active.keys;$('cabinet').classList.toggle('firstPerson',!!active.firstPerson);$('cabinet').classList.toggle('bell3D',active.id==='bell');$('cabinet').classList.toggle('marshPreview',active.id==='marsh');$('bellQuality').hidden=active.id!=='bell';$('focusBellQuality').hidden=active.id!=='bell';$('focusBellSound').hidden=!['bell','marsh'].includes(active.id);$('gameGuard').textContent=active.id==='bell'?'SPRINT':'GUARD';$('gameGuard').setAttribute('aria-label',active.id==='bell'?'Hold to sprint':'Guard on your turn');updateBellQuality();$('cabinet').classList.toggle('oneButton',active.id==='sky');$('cabinet').classList.toggle('movementOnly',active.id==='coop'||active.id==='survive');$('gameCrouch').setAttribute('aria-pressed','false');$('gameCrouch').textContent='CROUCH';const action=$('gameAction'),actionLabel=active.id==='sky'?'BOOST':active.id==='star'||active.id==='marsh'?'FIRE':active.id==='bell'?'LIGHT':active.firstPerson?'STRIKE':'SWORD';action.textContent=actionLabel;action.setAttribute('aria-label',actionLabel);$('focusTitle').textContent=active.title;$('touchHint').textContent=active.id==='marsh'?'Hold the joystick to stand and aim; release to hide. Tap FIRE while standing. Reload is automatic.':active.id==='bell'?'Joystick: walk and strafe. Swipe the view to look, hold SPRINT, tap CROUCH, LIGHT or USE.':active.firstPerson?'Tap CROUCH to move quietly, watch enemy suspicion, then STRIKE when SNEAK ATTACK appears. Use the joystick to walk and strafe, and drag the view to turn. On your turn move within your budget, take one action, then tap End turn. Disengage after moving away. USE for doors/chests. Drag to look.':active.id==='sky'?'Tap the playfield or BOOST to fly.':active.id==='survive'||active.id==='coop'?'Drag the joystick to move in eight directions.':'Drag the joystick to move; hold '+actionLabel+' with your other thumb.';$('stat1').textContent='SCORE 0';$('stat2').textContent='READY';$('stat3').textContent='';$('best').textContent='BEST '+best(id);setPauseLabel('Pause');drawArt(ctx,id,W,H);if(active.id==='depths')void showClassSelection();else {overlay(active.genre,active.title,active.help,active.preview?'Explore marsh':'Start game',start);syncLandscape()}}
 // Pause/resume simulation without resetting the model.
-function pause(){if(mode==='running'){mode='paused';releaseMouse();input.clear();setPauseLabel('Resume');overlay('PAUSED','Take a breather','Your game is right where you left it.','Resume',pause)}else if(mode==='paused'){mode='running';setPauseLabel('Pause');hideOverlay()}}
+function pause(){if(mode==='running'){mode='paused';releaseMouse();input.clear();model?.clearInput?.();setPauseLabel('Resume');overlay('PAUSED','Take a breather','Your game is right where you left it.','Resume',pause)}else if(mode==='paused'){mode='running';setPauseLabel('Pause');hideOverlay()}}
 document.addEventListener('click',e=>{let b=e.target.closest('[data-view],[data-play],.logo');if(!b)return;if(b.classList.contains('logo'))return;else if(b.dataset.play)location.assign(gamePath(b.dataset.play));else view(b.dataset.view)});
 function setPauseLabel(label){$('pause').textContent=label;$('focusPause').textContent=label}
 // ===== MOBILE FULLSCREEN AND ORIENTATION =====
@@ -414,7 +417,7 @@ $('bellQuality').onclick=cycleBellQuality;$('focusBellQuality').onclick=cycleBel
 const playable=new Set(['ShiftLeft','ShiftRight','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','KeyC','KeyF','KeyI','KeyT','KeyH','KeyR','KeyG','KeyV','KeyB','KeyX','Space','KeyZ','Escape','KeyP','Enter']);
 window.addEventListener('keydown',e=>{
  if(mode==='sheet'){if(['Escape','KeyI'].includes(e.code)){e.preventDefault();$('characterDialog').close()}return}
- if(!active||!playable.has(e.code)||(!active.firstPerson&&['KeyQ','KeyE','KeyC','KeyF','KeyI','KeyT','KeyH','KeyR','KeyG','KeyV','KeyB','KeyX'].includes(e.code)))return;
+ if(!active||!playable.has(e.code)||(!active.firstPerson&&!(active.id==='marsh'&&e.code==='KeyR')&&['KeyQ','KeyE','KeyC','KeyF','KeyI','KeyT','KeyH','KeyR','KeyG','KeyV','KeyB','KeyX'].includes(e.code)))return;
  if(e.target instanceof HTMLButtonElement&&['Space','Enter'].includes(e.code)&&(mode!=='running'||e.target.id==='gameCrouch'))return;
  if(['Space','Enter'].includes(e.code)&&e.target instanceof HTMLButtonElement&&e.target.closest('.focusToolbar,.gameButtons,.depthExtra'))return;
  e.preventDefault();
@@ -422,6 +425,7 @@ window.addEventListener('keydown',e=>{
  if(mode==='ready'&&e.code==='Enter'){start();return}
  if(active?.id==='depths'&&e.code==='KeyI'&&!e.repeat){openCharacterSheet();return}
  if(mode==='running'){
+  if(active.id==='marsh'&&e.code==='KeyR'){if(!e.repeat)model.startReload();return}
   if(active.firstPerson&&e.code==='KeyC'){if(!e.repeat)model.toggleCrouch();return}
   if(active.firstPerson&&e.code==='KeyE'){if(!e.repeat)model.interact();return}
   if(active.id==='sky'&&['Space','ArrowUp','KeyW','KeyZ'].includes(e.code)){if(!e.repeat)model.pulse();return}
@@ -431,7 +435,7 @@ window.addEventListener('keydown',e=>{
 window.addEventListener('keyup',e=>input.keyUp(e.code));
 window.addEventListener('blur',()=>{input.clear();if(mode==='running')pause()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){input.clear();if(mode==='running')pause()}});
-window.addEventListener('pagehide',()=>{input.clear();ambience.pause();bellAudio.stop();releaseMouse()});
+window.addEventListener('pagehide',()=>{input.clear();ambience.pause();bellAudio.stop();marshAudio.sync(audio,false);releaseMouse()});
 // ===== TOUCH JOYSTICK AND ACTION BUTTONS =====
 // Pointer IDs allow simultaneous movement, looking and button presses.
 const pad=$('directionPad'),action=$('gameAction'),guard=$('gameGuard'),use=$('gameUse'),crouch=$('gameCrouch');
@@ -439,7 +443,7 @@ function capture(el,e){try{el.setPointerCapture(e.pointerId)}catch{}}
 function primaryPointer(e){return e.pointerType!=='mouse'||e.button===0}
 function paintJoystick(x,y){const knob=$('joystickKnob'),r=pad.getBoundingClientRect(),travel=Math.min(r.width,r.height)*.28;knob.style.setProperty('--stick-x',x*travel+'px');knob.style.setProperty('--stick-y',y*travel+'px');knob.classList.toggle('engaged',x!==0||y!==0)}
 // Translate CSS pointer position into a virtual stick and shared movement keys.
-function sampleJoystick(e,initial){const v=joystickAt(e.clientX,e.clientY,pad.getBoundingClientRect(),!!active?.firstPerson);paintJoystick(v.x,v.y);if(initial)input.setPointer(e.pointerId,v.keys);else input.movePointer(e.pointerId,v.keys)}
+function sampleJoystick(e,initial){const v=joystickAt(e.clientX,e.clientY,pad.getBoundingClientRect(),!!active?.firstPerson);paintJoystick(v.x,v.y);if(active?.id==='marsh'){model?.setJoystick(v.x,v.y,true);if(initial)input.setPointer(e.pointerId,[]);return}if(initial)input.setPointer(e.pointerId,v.keys);else input.movePointer(e.pointerId,v.keys)}
 pad.addEventListener('pointerdown',e=>{
  if(mode!=='running'||!primaryPointer(e)||joystickPointer!==null)return;
  e.preventDefault();joystickPointer=e.pointerId;capture(pad,e);sampleJoystick(e,true);
@@ -449,6 +453,7 @@ action.addEventListener('pointerdown',e=>{
  if(mode!=='running'||!primaryPointer(e))return;
  e.preventDefault();capture(action,e);
  if(active.id==='sky')model.pulse()
+ else if(active.id==='marsh')model.requestFire()
  else input.setPointer(e.pointerId,['Space']);
 });
 guard.addEventListener('pointerdown',e=>{if(mode!=='running'||!active?.firstPerson||!primaryPointer(e))return;e.preventDefault();capture(guard,e);input.setPointer(e.pointerId,['KeyQ'])});
@@ -456,6 +461,13 @@ crouch.addEventListener('click',()=>{if(mode==='running'&&active?.firstPerson)mo
 use.addEventListener('pointerdown',e=>{if(mode!=='running'||!active?.firstPerson||!primaryPointer(e))return;e.preventDefault();if(model.encounter)model.startSkill();else model.interact();syncDepthControls()});
 for(const el of [pad,action,guard,use])el.addEventListener('lostpointercapture',e=>input.releasePointer(e.pointerId));
 for(const event of ['pointerup','pointercancel'])window.addEventListener(event,e=>input.releasePointer(e.pointerId));
+// ===== MARSH HUNTER DESKTOP MOUSE AIM =====
+// Account for object-fit letterboxing so aim is in logical coordinates.
+function marshAim(e){const r=canvas.getBoundingClientRect(),w=Math.min(r.width,r.height*W/H),h=w*H/W;if(w<=0)return;
+ model.aimAt((e.clientX-r.left-(r.width-w)/2)*W/w,(e.clientY-r.top-(r.height-h)/2)*H/h)}
+canvas.addEventListener('pointermove',e=>{if(mode==='running'&&active?.id==='marsh'&&e.pointerType==='mouse')marshAim(e)});
+canvas.addEventListener('pointerdown',e=>{if(mode==='running'&&active?.id==='marsh'&&e.pointerType==='mouse'&&e.button===0){e.preventDefault();marshAim(e);model.requestFire()}});
+canvas.addEventListener('pointerleave',()=>{if(active?.id==='marsh'&&model)model.mouseStand=0});
 // ===== FIRST-PERSON DRAG LOOK =====
 // Touch look captures its own pointer, independent of the joystick.
 canvas.addEventListener('pointerdown',e=>{if(mode==='running'&&active?.id==='sky'&&primaryPointer(e)){e.preventDefault();model.pulse()}});
@@ -474,7 +486,7 @@ let mouseX=null,mouseY=null;
  canvas.addEventListener('click',e=>{if(mode!=='running'||!active?.firstPerson||e.pointerType==='touch')return;if(active.id==='bell'){if(document.pointerLockElement===canvas){model.interact();return}try{const request=canvas.requestPointerLock?.();request?.catch?.(()=>{})}catch{}return}if(document.pointerLockElement===canvas){model.requestStrike();return}const r=canvas.getBoundingClientRect();model.selectAt((e.clientX-r.left)*canvas.width/r.width,(e.clientY-r.top)*canvas.height/r.height)});
  // ===== GAME LOOP =====
  // requestAnimationFrame drives input/model.update(dt), model.draw(ctx), sound and HUD.
- function frame(now){syncAmbience();if(mode!=='running'||!active?.firstPerson)releaseMouse();let dt=Math.min(.05,(now-last)/1000);last=now;syncBellAudio(dt);if(mode==='running'&&model){model.update(dt);model.draw(ctx,dt);syncDepthControls()}requestAnimationFrame(frame)}
+ function frame(now){syncAmbience();if(mode!=='running'||!active?.firstPerson)releaseMouse();let dt=Math.min(.05,(now-last)/1000);last=now;syncBellAudio(dt);syncMarshAudio();if(mode==='running'&&model){model.update(dt);model.draw(ctx,dt);syncDepthControls()}requestAnimationFrame(frame)}
 const hero=$('heroArt');drawArt(hero.getContext('2d'),'star',hero.width,hero.height,true);renderLibrary();if(document.body.dataset.gamePage)launch(document.body.dataset.gamePage);else if(location.hash==='#account'||location.hash==='#scores')view(location.hash.slice(1));initCloud();requestAnimationFrame(frame);
 
 

@@ -1,4 +1,4 @@
-import { MARSH } from './marsh-settings.js';
+import { MARSH, duckPose } from './marsh-settings.js';
 const {width: W, height: H, horizon: Y} = MARSH;
 
 // ===== RESOLUTION =====
@@ -102,9 +102,7 @@ function water(g, t) {
 // ===== DUCK SPRITES: FLIGHT AND SWIMMING =====
 // Coordinates are local to the duck. Scale with depth, flip by travel direction.
 function duckSprite(g, duck, t) {
-    const flight = duck.type === 'flight';
-    const y = duck.y + Math.sin(t*(flight?2.1:1.5)+duck.phase)*(flight?2.4:1);
-    const scale = flight ? .63 + (duck.y-40)*.004 : .64+(duck.y-190)*.008;
+    const pose=duckPose(duck,t);const flight=pose.flying,y=pose.y,scale=pose.scale;
     if (!flight) {
         g.strokeStyle='#d2decb55';g.lineWidth=.9;
         g.beginPath();g.ellipse(duck.x,y+7*scale,20*scale+Math.sin(t*3+duck.phase)*2,3.1*scale,0,0,Math.PI*2);g.stroke();
@@ -160,7 +158,8 @@ function reeds(g,t,rise) {
 export function drawMarsh(g,t,rise,ducks){
     sky(g);water(g,t);
     for(const d of ducks.filter(d=>d.type==='swim').sort((a,b)=>a.y-b.y))duckSprite(g,d,t);
-    for(const d of ducks.filter(d=>d.type==='flight'))duckSprite(g,d,t);
+    for(const d of ducks.filter(d=>['flight','takeoff','landing'].includes(d.type)))duckSprite(g,d,t);
+    for(const d of ducks.filter(d=>d.type==='hit')){const a=Math.max(0,d.hitTime/.65);g.save();g.globalAlpha=a;for(let j=0;j<6;j++){const angle=j*Math.PI/3,spread=(1-a)*28;ellipse(g,d.hitX+Math.cos(angle)*spread,d.hitY+Math.sin(angle)*spread,3,1.6,'#eee7cb',angle)}g.restore()}
     reeds(g,t,rise);
 }
 export function drawMarshArt(g,w,h){
@@ -172,4 +171,38 @@ export function drawMarshArt(g,w,h){
         {type:'swim',x:378,y:232,direction:-1,phase:2,female:false},
         {type:'swim',x:470,y:262,direction:1,phase:3,female:true}
     ]);g.restore();
+}
+
+// ===== FIRST-PERSON WEAPON SILHOUETTE AND ARCADE HUD =====
+// Cosmetic only: the game uses reticle/duck overlap, not realistic ballistics.
+export function drawHuntingHUD(g,game){
+    const p=game.p,rise=p.rise,x=p.x,y=p.y,recoil=game.recoil/.19;
+    if(rise>.03){
+        g.save();g.globalAlpha=Math.min(1,rise*1.7);
+        const bx=320+(x-320)*.45,by=H+(1-rise)*100+recoil*25,tipX=x+(bx-x)*.26,tipY=y+(by-y)*.27;
+        const dx=tipX-bx,dy=tipY-by,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;
+        const at=(xx,yy,offset)=>[xx+nx*offset,yy+ny*offset];
+        // Stylized stock, barrel and highlight drawn as simple polygons.
+        polygon(g,'#1e2924',[at(bx,by,25),at(tipX,tipY,6),at(tipX,tipY,-6),at(bx,by,-25)]);
+        polygon(g,'#5f503a',[at(bx,by,24),at(bx+dx*.34,by+dy*.34,17),at(bx+dx*.34,by+dy*.34,-17),at(bx,by,-24)]);
+        polygon(g,'#60716d',[at(bx+dx*.38,by+dy*.38,9),at(tipX,tipY,3),at(tipX,tipY,-3),at(bx+dx*.38,by+dy*.38,-8)]);
+        if(game.flash>0){const f=game.flash/.09;g.globalAlpha=f;ellipse(g,tipX,tipY,19*f+3,12*f+2,'#fff0a7');ellipse(g,tipX,tipY,7*f+3,6*f+1,'#fff9dc')}
+        g.restore();
+    }
+    // Crosshair color indicates the stance is ready, not a prediction of a hit.
+    g.save();g.strokeStyle=rise>.75?'#f9f5dc':'#bfd3b3aa';g.lineWidth=1.8;
+    g.beginPath();g.arc(x,y,11,0,Math.PI*2);g.stroke();g.beginPath();
+    g.moveTo(x-19,y);g.lineTo(x-12,y);g.moveTo(x+12,y);g.lineTo(x+19,y);
+    g.moveTo(x,y-19);g.lineTo(x,y-12);g.moveTo(x,y+12);g.lineTo(x,y+19);g.stroke();
+    ellipse(g,x,y,1.5,1.5,'#f9f5dc');
+    for(const p of game.particles){g.globalAlpha=Math.min(1,p.life*2);g.font='bold 14px system-ui';g.textAlign='center';g.fillStyle='#fff3bd';g.fillText('+'+p.points,p.x,p.y-(1-p.life)*24)}
+    g.restore();
+    // Compact overlay; the surrounding arcade HUD also displays these values.
+    g.fillStyle='#0d211bd9';g.fillRect(8,8,135,43);g.fillRect(W-146,8,138,43);
+    g.font='bold 12px system-ui';g.fillStyle='#e7f0d6';g.textAlign='left';g.fillText('ROUND '+game.round+'/'+MARSH.roundTargets.length,16,23);
+    g.fillText(game.hits+'/'+game.target+' DUCKS',16,40);g.textAlign='right';g.fillText(Math.ceil(game.time)+'s  ·  '+game.score+' PTS',W-16,23);
+    g.fillText(game.reload?'RELOADING…':game.ammo+'/'+MARSH.magazine+' AMMO',W-16,40);
+    if(game.reload){g.fillStyle='#c0da7b';g.fillRect(W-138,46,122*(1-game.reload/MARSH.reloadSeconds),3)}
+    if(game.noticeTime>0){g.fillStyle='#12271ebd';g.fillRect(138,H-37,364,29);g.textAlign='center';g.font='bold 12px system-ui';g.fillStyle='#f3efd8';g.fillText(game.notice,W/2,H-18)}
+    g.textAlign='left';
 }
