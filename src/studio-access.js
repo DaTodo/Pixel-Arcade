@@ -1,3 +1,4 @@
+import {studioStorage} from './studio-storage.js';
 // Fail-closed, server-side access gate for the owner's Studio.
 // Supabase validates each token and the existing administrator/session RPC
 // verifies the current database role. No secret/service-role key is used.
@@ -35,6 +36,10 @@ export async function studioRequest(request,env,config,fetcher=fetch){
   const token=request.headers.get('Authorization')?.replace(/^Bearer /,'');
   if(!await authorizeStudio(token,config,fetcher))return new Response('Administrator account required.',{status:403,headers:{...headers,'Set-Cookie':cookie('',0)}});
   return new Response(null,{status:204,headers:{...headers,'Set-Cookie':cookie(token,600)}});
+ }
+ if(path.startsWith('/studio/api/')){
+  if(!await authorizeStudio(getToken(request),config,fetcher))return deny(request);
+  return protect(await studioStorage(request,env));
  }
  if(!['GET','HEAD'].includes(request.method))return new Response('Method not allowed',{status:405,headers});
  if(!await authorizeStudio(getToken(request),config,fetcher))return deny(request);

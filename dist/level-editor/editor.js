@@ -5,7 +5,9 @@ import {StudioViewport} from './studio-viewport.js';
 import {AssetPreview} from './asset-preview.js';
 import {shelfList,shelfSave,shelfRemove} from './shared-assets.js';
 import {MATERIALS} from '../assets/3d/material-library.js';
-import {SURFACES,EVENTS,MAX_EMBEDDED,MAX_ASSET_BYTES,validateAssetLibrary,materialId,dataBytes} from '../level-assets.js';
+import {SURFACES,EVENTS,MAX_EMBEDDED,MAX_ASSET_BYTES,validateAssetLibrary,materialId,dataBytes,cloudRef,hasPrivateAssets,ASSET_SLOTS} from '../level-assets.js';
+import {unpackZip,classify,optimizeAsset,fileData,makeZip} from './asset-import.js';
+import {cloudStatus,cloudAssets,uploadAsset} from './cloud-assets.js';
 import {LevelSound} from '../level-sound.js';
 import {decodePack} from '../assets/3d/model-library.js';
 import {GAME,TILE,PROPS,clone,floorAt,normalizeProject,blankFloor,paint,brush,applyPrefab,placements,getPlacement,place,remove,moveDoor,duplicateObject,resize,validate,previewProject,storageKey,playtestKey,compileProject} from './editor-core.js';
@@ -38,7 +40,10 @@ $('removeProject').onclick=async()=>{const id=$('projectList').value;if(!id||!co
 $('publishProject').onclick=()=>{if(!project||loading)return;try{publishedSnapshot=checkProject(clone(project));$('publishStatus').textContent='Validated snapshot ready. Export the project or play it privately. For official release, submit the exported JSON to the GitHub review and deployment workflow.';$('publishDialog').showModal()}catch(e){message(e.message,true)}};
 $('closePublish').onclick=()=>$('publishDialog').close();
 $('openShare').onclick=async()=>{try{if(!publishedSnapshot)return;const p=playableProject(publishedSnapshot,chapter,floorIndex);save();await projectQueue;sessionStorage.setItem(playtestKey,JSON.stringify(p));location.assign(gamePath(p.game)+'?playtest=1'+(projectId?'&project='+encodeURIComponent(projectId):''))}catch(e){message(e.message,true)}};
-$('downloadGame').onclick=()=>{if(publishedSnapshot)download('studio-game.json',publishedSnapshot)};
+$('downloadGame').onclick=async()=>{if(!publishedSnapshot)return;const b=$('downloadGame');b.disabled=true;try{
+ if(!hasPrivateAssets(publishedSnapshot.campaign.assetLibrary)){download('studio-game.json',publishedSnapshot);return}
+ $('publishStatus').textContent='Collecting private assets into a release ZIP…';await releaseZip(publishedSnapshot);$('publishStatus').textContent='Release ZIP downloaded. Nothing was published; review licenses and deploy the files deliberately.';
+ }catch(e){$('publishStatus').textContent='Release export failed: '+e.message}finally{b.disabled=false}};
 async function refreshPrefabs(){try{prefabs=await listPrefabs();options($('prefabList'),prefabs.map(p=>({value:p.id,label:p.name})),$('prefabList').value);$('placePrefab').disabled=$('deletePrefab').disabled=!prefabs.length}catch{}}
 $('placePrefab').onclick=()=>{if($('prefabList').value)setTool('prefab')};
 $('deletePrefab').onclick=async()=>{if($('prefabList').value&&confirm('Remove this prefab from the shelf?')){await removePrefab($('prefabList').value);refreshPrefabs()}};
@@ -230,7 +235,20 @@ $('deleteFloor').onclick=()=>{if(!project||game==='bell'||project.campaign.chapt
 $('newFloor').onclick=()=>{if(confirm('Replace the selected floor with a blank one? You can undo this.'))change(()=>{const a=project.campaign.chapters[chapter].floors;a[floorIndex]=blankFloor(game);if(game==='bell'&&!project.enemies['hall-monitor'])a[floorIndex].enemies[0].type=Object.keys(project.enemies)[0];selection=null;selectedCell=null;tool='select'})};
 $('reset').onclick=()=>{if(confirm('Discard this browser draft and reload the published JSON?'))load(game,true)};
 $('resize').onclick=()=>change(()=>resize(f(),+$('width').value,+$('height').value));$('undo').onclick=()=>restore(undo,redo);$('redo').onclick=()=>restore(redo,undo);$('zoomIn').onclick=()=>{zoom=Math.min(72,zoom+8);draw()};$('zoomOut').onclick=()=>{zoom=Math.max(12,zoom-8);draw()};$('enemyType').onchange=enemyFields;$('copyEnemy').onclick=()=>{if(!project)return;const id=$('enemyType').value,newId=prompt('New enemy ID (lowercase letters, digits, hyphens):',id+'-variant');if(!newId)return;if(!/^[a-z][a-z0-9-]*$/.test(newId)||Object.hasOwn(project.enemies,newId)){message('Choose a unique lowercase enemy ID.',true);return}change(()=>{project.enemies[newId]=clone(project.enemies[id]);project.enemies[newId].name+=' variant'});$('enemyType').value=newId;enemyFields()};$('validate').onclick=validateNow;
-function download(name,data){const blob=new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
+function saveBlob(name,blob){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
+function download(name,data){saveBlob(name,new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'}))}
+async function releaseZip(snapshot){
+ const copy=clone(snapshot),files=new Map(),enc=new TextEncoder();let total=0;
+ for(const a of Object.values(copy.campaign.assetLibrary||{}))for(const slot of ASSET_SLOTS[a.kind]||[]){const ref=a[slot];if(!cloudRef(ref))continue;const filename=ref.split('/').pop(),path='dist/assets/studio-releases/'+filename;
+  if(!files.has(path)){const r=await fetch(ref,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('Asset unavailable: '+a.name);const data=new Uint8Array(await r.arrayBuffer());total+=data.length;if(total>64*1024*1024)throw Error('Release asset ZIP exceeds 64 MiB; split the project.');files.set(path,data)}
+  a[slot]='/assets/studio-releases/'+filename;
+ }
+ const add=(name,value)=>files.set(name,enc.encode(JSON.stringify(value,null,2)+'\n'));
+ checkProject(copy);add('studio-game.json',copy);add('campaign.json',copy.campaign);add('enemies.json',copy.enemies);
+ add('asset-licenses.json',Object.entries(copy.campaign.assetLibrary||{}).map(([id,asset])=>({id,name:asset.name,source:asset.source||cloudRecords.find(r=>r.id===id)?.source||'',license:asset.license||cloudRecords.find(r=>r.id===id)?.license||''})));
+ files.set('README.txt',enc.encode('Private release package — not published. Review licenses and the target game campaign before copying dist/assets/studio-releases into the repository. The JSON paths point to published static assets only after that deliberate deployment. Do not overwrite an existing official campaign unless intended. Asset licenses must permit browser redistribution.\n'));
+ saveBlob('studio-release.zip',makeZip([...files].map(([name,data])=>({name,data}))));
+}
 $('export').onclick=()=>{if(project&&!loading)download(game+'-project.json',project)};$('exportCampaign').onclick=()=>{if(project&&!loading)download('campaign.json',project.campaign)};$('exportEnemies').onclick=()=>{if(project&&!loading)download('enemies.json',project.enemies)};$('import').onclick=()=>$('file').click();
 $('file').onchange=async()=>{try{if(loading)throw Error('Wait for the current game to load.');const file=$('file').files[0];if(!file)return;const data=JSON.parse(await file.text());let next;
  if(data.game&&data.campaign&&data.enemies){checkProject(data);if(confirm('Import this file as a new independent project?')){save();activateNamed({id:crypto.randomUUID(),project:{...data,title:data.title||file.name.replace(/\.json$/i,'')},chapter:0,floorIndex:0})}return}else if(!project)throw Error('Import a complete project when the published files cannot load.');else if(data.chapters){next={...clone(project),campaign:data}}else next={...clone(project),enemies:data};compileProject(next);normalizeProject(next);if(!confirm('Replace the current draft with the imported file?'))return;if(next.game!==game){save();game=next.game;$('game').value=game;undo=[];redo=[]}else if(project)beginEdit();project=next;chapter=floorIndex=0;selection=null;selectedCell=null;tool='select';document.querySelector('.workspace').inert=false;document.querySelector('.lower').inert=false;$('playtest').disabled=false;refresh();save()}catch(e){message('Import failed: '+e.message,true)}finally{$('file').value=''}};
@@ -270,9 +288,9 @@ function assetPanel(){
   const isDoor=f().doors.some(d=>cellEq(d,cell)),tile=f().map[cell[1]]?.[cell[0]],keys=isDoor?['door','floor','ceiling']:tile==='#'?['wall']:['floor','ceiling',...(game==='depths'&&'123'.includes(tile)?['wall']:[])];
   for(const key of keys)field(root,labelId(key),settingAtCell()?.materials?.[key]||'',v=>setSurface('cell',key,v),{values:surfaceOptions()});
  }else{root.textContent='Select a map cell to customize its material.'}
- const assets=$('assetList');assets.replaceChildren();const list=Object.entries(imported());$('assetUsage').textContent=Math.round(JSON.stringify(imported()).length/1024)+' KB / '+Math.round(MAX_EMBEDDED/1024)+' KB embedded · '+list.length+' imported assets';
- for(const [id,a] of list){const row=document.createElement('div');row.className='asset-row';if(a.kind==='material'){const img=document.createElement('img');img.src=a.color;img.alt='';row.append(img)}const label=document.createElement('div');label.textContent=a.name;const detail=document.createElement('small');detail.textContent=' · '+a.kind;label.append(detail);row.append(label);if(a.kind==='sound')row.append(button('▶',()=>{previewSound.stop();previewSound.play({asset:id,volume:1,pitch:1},imported())}));row.append(button('Save to shelf',async()=>{try{await shelfSave(id,a);await refreshShelf();message('Saved '+a.name+' to the shared browser shelf.')}catch(e){message('Shelf save failed: '+e.message,true)}}));row.append(button('Remove',()=>{if(!confirm('Remove '+a.name+'? Assigned references must be changed first.'))return;change(()=>{const old=imported()[id];delete imported()[id];try{compileProject(project)}catch(e){imported()[id]=old;throw Error('Cannot remove: '+e.message)}})},'danger'));assets.append(row)}
- options($('soundEvent'),Object.entries(EVENTS[game]).map(([value,label])=>({value,label})),$('soundEvent').value);if(!cell)$('soundScope').value='level';$('soundScope').options[1].disabled=!cell;const enemy=game==='bell'&&selection?.group==='enemies';$('soundScope').options[2].disabled=!enemy;if(!enemy&&$('soundScope').value==='enemy')$('soundScope').value='level';soundFields();zonePanel();previewOptions();renderShelf();
+ const assets=$('assetList');assets.replaceChildren();const list=Object.entries(imported());$('assetUsage').textContent=Math.round(JSON.stringify(imported()).length/1024)+' KB / '+Math.round(MAX_EMBEDDED/1024)+' KB embedded budget · '+list.length+' imported assets';
+ for(const [id,a] of list){const row=document.createElement('div');row.className='asset-row';if(a.kind==='material'){const img=document.createElement('img');img.src=a.color;img.alt='';row.append(img)}const label=document.createElement('div');label.textContent=a.name;const detail=document.createElement('small');detail.textContent=' · '+a.kind+(Object.values(a).some(cloudRef)?' · cloud':' · embedded');label.append(detail);row.append(label);if(a.kind==='sound')row.append(button('▶',()=>{previewSound.stop();previewSound.play({asset:id,volume:1,pitch:1},imported())}));row.append(button('Save to shelf',async()=>{try{await shelfSave(id,a);await refreshShelf();message('Saved '+a.name+' to the shared browser shelf.')}catch(e){message('Shelf save failed: '+e.message,true)}}));row.append(button('Remove',()=>{if(!confirm('Remove '+a.name+'? Assigned references must be changed first.'))return;change(()=>{const old=imported()[id];delete imported()[id];try{compileProject(project)}catch(e){imported()[id]=old;throw Error('Cannot remove: '+e.message)}})},'danger'));assets.append(row)}
+ options($('soundEvent'),Object.entries(EVENTS[game]).map(([value,label])=>({value,label})),$('soundEvent').value);if(!cell)$('soundScope').value='level';$('soundScope').options[1].disabled=!cell;const enemy=game==='bell'&&selection?.group==='enemies';$('soundScope').options[2].disabled=!enemy;if(!enemy&&$('soundScope').value==='enemy')$('soundScope').value='level';soundFields();zonePanel();previewOptions();renderShelf();renderCloudAssets();
 }
 function soundFields(){
  if(!project)return;const root=$('soundFields'),scope=$('soundScope').value;const events=Object.entries(EVENTS[game]).filter(([id])=>scope!=='enemy'||['enemyStep','spotted','caught'].includes(id));options($('soundEvent'),events.map(([value,label])=>({value,label})),$('soundEvent').value);const event=$('soundEvent').value;root.replaceChildren();if(!event)return;
@@ -283,27 +301,84 @@ function soundFields(){
  else{const p=document.createElement('p');p.className='help';p.textContent='Import a sound to adjust volume and pitch, or mute this event. Game sounds use their existing settings.';root.append(p)}
 }
 $('soundEvent').onchange=soundFields;$('soundScope').onchange=soundFields;
-const asData=(file,mime)=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve('data:'+mime+';base64,'+String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file)});
+let cloudReady=false,cloudRecords=[],cloudBusy=false,cloudRenderKey="";
+const displayBytes=n=>n>=1e9?(n/1e9).toFixed(2)+' GB':n>=1e6?(n/1e6).toFixed(2)+' MB':Math.round(n/1024)+' KB';
+async function refreshCloud(){
+ try{
+  const [status,records]=await Promise.all([cloudStatus(),cloudAssets()]);cloudReady=true;cloudRecords=records;
+  $('cloudAssetStatus').textContent=displayBytes(status.bytes)+' used / '+displayBytes(status.limit)+' Studio target · '+records.length+' assets. Account-wide billing is shown in Cloudflare.';
+  const meter=$('cloudAssetMeter');meter.hidden=false;meter.max=status.limit;meter.value=status.bytes;
+ }catch(e){cloudReady=false;cloudRecords=[];$('cloudAssetStatus').textContent=e.message;$('cloudAssetMeter').hidden=true;if(e.status===503)$('assetDestination').value='local'}
+ renderCloudAssets();
+}
+function renderCloudAssets(){
+ const root=$('cloudAssetList'),query=$('cloudAssetSearch').value.toLowerCase();const key=JSON.stringify([cloudReady,cloudRecords.map(r=>r.id),Object.keys(imported()),query,!!project]);if(key===cloudRenderKey)return;cloudRenderKey=key;root.replaceChildren();
+ if(!cloudReady){root.textContent='Cloud library unavailable. Connect R2 to enable reuse across computers.';return}
+ const list=cloudRecords.filter(r=>[r.asset.name,r.asset.kind,r.license,r.source].join(' ').toLowerCase().includes(query));
+ if(!list.length){root.textContent=query?'No matching assets.':'No cloud assets yet.';return}
+ for(const {id,asset,bytes,source,license} of list){const row=document.createElement('div');row.className='asset-row';
+  if(asset.kind==='material'){const img=document.createElement('img');img.src=asset.color;img.alt='';img.loading='lazy';row.append(img)}
+  const label=document.createElement('div');label.textContent=asset.name;const small=document.createElement('small');small.textContent=' · '+asset.kind+' · '+displayBytes(bytes)+(license?' · '+license:' · license not recorded');small.title=source||'';label.append(small);row.append(label);
+  const add=button(Object.hasOwn(imported(),id)?'In project':'Use in project',()=>{if(!project||loading)return;try{validateAssetLibrary({...imported(),[id]:asset});change(()=>{project.campaign.assetLibrary??={};project.campaign.assetLibrary[id]=clone(asset)})}catch(e){message(e.message,true)}});add.disabled=!project||Object.hasOwn(imported(),id);row.append(add);
+  if(asset.kind==='sound')row.append(button('▶',()=>{previewSound.stop();previewSound.play({asset:id,volume:1,pitch:1},{[id]:asset})}));
+  root.append(row)
+ }
+}
+$('refreshCloudAssets').onclick=refreshCloud;$('cloudAssetSearch').oninput=renderCloudAssets;
+async function checkModel(item){
+ const T=await import('https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js');const pack=decodePack(await item.files.data.arrayBuffer(),T,{staticOnly:true});try{const size=new T.Box3().setFromObject(pack.root).getSize(new T.Vector3());if(!Number.isFinite(size.y)||size.y<=0)throw Error('GLB has no visible geometry')}finally{pack.dispose()}
+}
+async function importItems(items,owner,note,meta={}){
+ if(cloudBusy)throw Error('Another import is running.');
+ cloudBusy=true;const destination=$('assetDestination').value,quality=$('assetQuality').value;let before=0,after=0,count=0,duplicates=0;const failures=[];
+ try{
+  if(destination==='cloud'&&!cloudReady)throw Error('Cloud storage unavailable. Refresh or select Project only.');
+  for(const item of items){
+   if(project!==owner||loading){failures.push('Project changed. Remaining files were not imported.');break}
+   note.textContent='Optimizing '+(count+failures.length+1)+' / '+items.length+': '+item.name;
+   try{
+    const optimized=await optimizeAsset(item,quality);if(optimized.kind==='character')await checkModel(optimized);
+    if(project!==owner||loading)throw Error('Project changed during import.');
+    let id,asset;
+    if(destination==='cloud'){
+     const result=await uploadAsset(optimized,meta);({id,asset}=result.record);if(result.duplicate)duplicates++;
+    }else{
+     // Keep offline fallback compatible with existing project and file budgets.
+     asset={kind:optimized.kind,name:optimized.name,...(meta.source?{source:meta.source.slice(0,240)}:{}),...(meta.license?{license:meta.license.slice(0,120)}:{})};for(const [slot,file] of Object.entries(optimized.files)){if(file.size>MAX_ASSET_BYTES[asset.kind])throw Error(file.name+' is still too large to embed; use cloud storage or a smaller source.');asset[slot]=await fileData(file)}
+     id='custom-'+(asset.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,44)||asset.kind)+'-'+Math.random().toString(36).slice(2,8);
+    }
+    if(project!==owner||loading)throw Error('Project changed during upload. Cloud asset remains in your library.');
+    validateAssetLibrary({...imported(),[id]:asset});
+    if(!Object.hasOwn(imported(),id))change(()=>{project.campaign.assetLibrary??={};project.campaign.assetLibrary[id]=asset});
+    count++;before+=optimized.before;after+=optimized.after;
+   }catch(e){failures.push(item.name+': '+e.message)}
+  }
+  note.textContent=count+' of '+items.length+' imported · '+displayBytes(before)+' → '+displayBytes(after)+(before?' ('+Math.max(0,Math.round((1-after/before)*100))+'% smaller)':'')+(duplicates?' · '+duplicates+' reused from storage':'')+(failures.length?' · '+failures.join(' | '):'');
+  message(count+' assets imported. '+(failures.length?'Review skipped items in the importer.':'Assign assets using the editor dropdowns.'),!count);
+ }finally{cloudBusy=false;if(destination==='cloud')await refreshCloud()}
+}
+function metadataFields(root){const source=field(root,'Source URL / creator','',()=>{}),license=field(root,'License (e.g. CC0, CC-BY)','',()=>{});return ()=>({source:source.value,license:license.value})}
 function importForm(kind,prefilled={}){
- if(!project||loading)return;const root=$('importForm');root.hidden=false;root.replaceChildren();const owner=project;
+ if(!project||loading||cloudBusy)return;const root=$('importForm');root.hidden=false;root.replaceChildren();const owner=project;
  const initial=prefilled[kind==='material'?'color':'data'];const name=field(root,'Asset name',initial?.name.replace(/\.[^.]+$/,'')||'',()=>{}),files={};
  const addFile=(key,label,accept)=>{const wrapper=document.createElement('label');wrapper.textContent=label;const input=document.createElement('input');input.type='file';input.accept=accept;wrapper.append(input);if(prefilled[key]){const note=document.createElement('small');note.textContent='Selected: '+prefilled[key].name;wrapper.append(note)}root.append(wrapper);files[key]=input};
- if(kind==='material'){addFile('color','Color / albedo (required)','image/png,image/jpeg,image/webp');addFile('normal','Normal map (optional)','image/png,image/jpeg,image/webp');addFile('roughness','Roughness map (optional)','image/png,image/jpeg,image/webp')}
- else if(kind==='character')addFile('data','Static GLB character (.glb) — simple mesh, Y up','.glb,model/gltf-binary');
+ if(kind==='material'){for(const [key,label] of [['color','Color / albedo (required)'],['normal','NormalGL (optional)'],['roughness','Roughness (optional)'],['metalness','Metalness (optional)']])addFile(key,label,'image/png,image/jpeg,image/webp')}
+ else if(kind==='character')addFile('data','Static GLB model — simple mesh, Y up','.glb,model/gltf-binary');
  else addFile('data','Sound clip (WAV, MP3, OGG)','audio/wav,audio/mpeg,audio/ogg,.wav,.mp3,.ogg');
- const note=document.createElement('p');note.className='help';note.textContent='Max '+Math.round(MAX_ASSET_BYTES[kind]/1024)+' KB per file. '+(kind==='character'?'Simple, static GLB only; custom animations are not imported.':'Use files you own or are licensed to use.');root.append(note);
- const b=button('Import asset',async()=>{b.disabled=true;try{
-  const required=(files[kind==='material'?'color':'data'].files[0]||prefilled[kind==='material'?'color':'data']);if(!required)throw Error('Choose a file first.');
-  const asset={kind,name:(name.value.trim()||required.name.replace(/\.[^.]+$/,'')).slice(0,100)};
-  for(const [key,input] of Object.entries(files)){const file=input.files[0]||prefilled[key];if(!file)continue;if(file.size>MAX_ASSET_BYTES[kind])throw Error(file.name+' is too large.');
-   const ext=file.name.split('.').pop().toLowerCase();const mime=kind==='character'?'model/gltf-binary':kind==='material'?({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp'}[ext]):({wav:'audio/wav',mp3:'audio/mpeg',ogg:'audio/ogg'}[ext]);if(!mime)throw Error('Unsupported file type: '+file.name);
-   asset[key]=await asData(file,mime);
-  }
-  if(kind==='character'){const T=await import('https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js');const pack=decodePack(dataBytes(asset.data),T,{staticOnly:true});try{const size=new T.Box3().setFromObject(pack.root).getSize(new T.Vector3());if(!Number.isFinite(size.y)||size.y<=0)throw Error('GLB has no visible geometry')}finally{pack.dispose()}}
-  if(project!==owner||loading)throw Error('Project changed during import. Try again.');
-  const id='custom-'+(asset.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,44)||kind)+'-'+Math.random().toString(36).slice(2,8);
-  validateAssetLibrary({...imported(),[id]:asset});change(()=>{project.campaign.assetLibrary??={};project.campaign.assetLibrary[id]=asset});root.hidden=true;message('Imported '+asset.name+'. Assign it in a material, character or sound dropdown.');
- }catch(e){message('Asset import failed: '+e.message,true);note.textContent=e.message}finally{b.disabled=false}});root.append(b,button('Cancel',()=>{root.hidden=true}));
+ const meta=metadataFields(root),note=document.createElement('p');note.className='help';note.textContent='Files are optimized before upload. GLB models must be static with supported geometry; only import files you are licensed to use.';root.append(note);
+ const b=button('Optimize & import',async()=>{b.disabled=true;try{const selected=Object.fromEntries(Object.entries(files).map(([key,input])=>[key,input.files[0]||prefilled[key]]).filter(([,v])=>v));
+ const required=selected[kind==='material'?'color':'data'];if(!required)throw Error('Choose a file first.');
+ await importItems([{kind,name:(name.value.trim()||required.name.replace(/\.[^.]+$/,'')).slice(0,100),files:selected}],owner,note,meta());
+ }catch(e){note.textContent=e.message}finally{b.disabled=false}});root.append(b,button('Close',()=>{if(!cloudBusy)root.hidden=true}));
+}
+function reviewImport(items,ignored,owner){
+ const root=$('importForm');root.hidden=false;root.replaceChildren();const title=document.createElement('h3');title.textContent='Review '+items.length+' detected assets';root.append(title);
+ const info=document.createElement('p');info.className='help';info.textContent='Only selected assets will be imported. ZIP files themselves are not uploaded. NormalGL is preferred; unsupported maps and application project files are skipped.';root.append(info);
+ const wrap=document.createElement('div');wrap.className='asset-import-review';root.append(wrap);
+ const choices=items.map(item=>{const label=document.createElement('label');label.className='asset-import-item';const check=document.createElement('input');check.type='checkbox';check.checked=true;const text=document.createElement('span');text.textContent=item.name+' · '+item.kind+' · '+Object.keys(item.files).join(', ');label.append(check,text);wrap.append(label);return {item,check}});
+ if(ignored.length){const d=document.createElement('details'),summary=document.createElement('summary');summary.textContent=ignored.length+' ignored files / maps';const p=document.createElement('p');p.className='help';p.textContent=ignored.slice(0,100).join(' · ');d.append(summary,p);root.append(d)}
+ const meta=metadataFields(root),note=document.createElement('p');note.className='help';note.setAttribute('role','status');root.append(note);
+ const b=button('Optimize & import selected',async()=>{b.disabled=true;try{const selected=choices.filter(c=>c.check.checked).map(c=>c.item);if(!selected.length)throw Error('Select at least one asset.');await importItems(selected,owner,note,meta())}catch(e){note.textContent=e.message}finally{b.disabled=false}});b.disabled=!items.length;root.append(b,button('Close',()=>{if(!cloudBusy)root.hidden=true}));
 }
 // ===== REUSABLE SHELF, PREVIEWS, DROP IMPORT AND AMBIENT ZONES =====
 function previewOptions(){
@@ -317,11 +392,12 @@ function renderShelf(){
  for(const {id,asset} of shelf){const row=document.createElement('div');row.className='asset-row';const name=document.createElement('span');name.textContent=asset.name+' · '+asset.kind;row.append(name);
  const add=button(Object.hasOwn(imported(),id)?'In project':'Use in project',()=>{try{validateAssetLibrary({...imported(),[id]:asset});change(()=>{project.campaign.assetLibrary??={};project.campaign.assetLibrary[id]=clone(asset)})}catch(e){message(e.message,true)}});add.disabled=Object.hasOwn(imported(),id);row.append(add,button('Remove',async()=>{if(!confirm('Remove from shelf? Existing project copies are unaffected.'))return;try{await shelfRemove(id);await refreshShelf()}catch(e){message(e.message,true)}},'danger'));root.append(row)}
 }
-function dropFiles(list){
- const files=[...list];if(!files.length)return;
- const kind=file=>/\.glb$/i.test(file.name)?'character':/\.(png|jpe?g|webp)$/i.test(file.name)?'material':/\.(wav|mp3|ogg)$/i.test(file.name)?'sound':null;
- const k=kind(files[0]);if(!k||files.some(f=>kind(f)!==k)||(k!=='material'&&files.length!==1)){message('Drop one GLB or sound, or a matching set of material maps.',true);return}
- const pre={};if(k==='material'){for(const f of files){const n=f.name.toLowerCase(),slot=/normal|nrm/.test(n)?'normal':/rough/.test(n)?'roughness':'color';if(pre[slot]){message('Choose only one '+slot+' map per import.',true);return}pre[slot]=f}if(!pre.color){message('A color/albedo image is required.',true);return}}else pre.data=files[0];importForm(k,pre);
+async function dropFiles(list){
+ if(!project||loading||cloudBusy)return;const files=[...list],owner=project;if(!files.length)return;
+ const root=$('importForm');root.hidden=false;root.textContent='Reading asset pack…';const entries=[],ignored=[];let archive=false;
+ try{for(const file of files){if(/\.zip$/i.test(file.name)){archive=true;const result=await unpackZip(file);entries.push(...result.entries);ignored.push(...result.ignored);if(entries.reduce((n,e)=>n+e.file.size,0)>128*1024*1024)throw Error('Combined pack contents exceed 128 MiB. Import one smaller ZIP at a time.')}else entries.push({path:file.name,file})}
+  if(project!==owner||loading)throw Error('Project changed during import.');const result=classify(entries,{archive});reviewImport(result.items,[...ignored,...result.ignored],owner);
+ }catch(e){root.textContent='Import failed: '+e.message;message(e.message,true)}
 }
 const drop=$('assetDrop');drop.onclick=()=>$('assetFiles').click();drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('assetFiles').click()}};drop.ondragover=e=>{e.preventDefault();drop.classList.add('dragging')};drop.ondragleave=()=>drop.classList.remove('dragging');drop.ondrop=e=>{e.preventDefault();drop.classList.remove('dragging');dropFiles(e.dataTransfer.files)};$('assetFiles').onchange=()=>{dropFiles($('assetFiles').files);$('assetFiles').value=''};
 function zonePanel(){
@@ -331,7 +407,7 @@ function zonePanel(){
  d.append(button('Move to selected cell',()=>{if(activeCell())upd('cell',[...activeCell()])}),button('Remove zone',()=>change(()=>f().soundZones.splice(i,1)),'danger'));root.append(d)}
 }
 $('addZone').onclick=()=>{if(!project||!activeCell()||!customOptions('sound').length)return;change(()=>{f().soundZones??=[];f().soundZones.push({cell:[...activeCell()],asset:customOptions('sound')[0].value,range:5,volume:.5,pitch:1})})};
-refreshShelf();
+refreshShelf();refreshCloud();
 $('addMaterial').onclick=()=>importForm('material');$('addCharacter').onclick=()=>importForm('character');$('addSound').onclick=()=>importForm('sound');
 getModelCatalog().then(c=>{models=c;if(project)refresh()}).catch(()=>{});
 $('orbitView').setAttribute('aria-pressed','true');$('walkView').setAttribute('aria-pressed','false');setView(viewMode);refreshProjects();refreshPrefabs();const initialProject=new URLSearchParams(location.search).get('project');if(initialProject){getProject(initialProject).then(r=>r?activateNamed(r):load(game)).catch(()=>load(game))}else load(game);

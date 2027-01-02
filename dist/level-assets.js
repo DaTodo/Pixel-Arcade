@@ -5,6 +5,13 @@ export const SURFACES=['wall','floor','ceiling','door'];
 export const EVENTS={depths:{pop:'Interaction / pickup',shoot:'Attack',hit:'Impact',door:'Door',footstep:'Player footsteps'},bell:{pop:'Interaction / pickup',door:'Door',footstep:'Player footsteps',enemyStep:'Monitor footsteps',spotted:'Spotted',caught:'Caught'}};
 export const MAX_ASSET_BYTES={material:256*1024,sound:512*1024,character:768*1024};
 export const MAX_EMBEDDED=1800000;
+// Only content-addressed same-origin paths are accepted. Private files never
+// become public automatically; reviewed release bundles use the second prefix.
+export const ASSET_SLOTS={material:['color','normal','roughness','metalness'],character:['data'],sound:['data']};
+export const cloudRef=v=>typeof v==='string'&&/^\/studio\/api\/blob\/[a-f0-9]{64}\.(webp|png|jpg|glb|ogg|wav|mp3)$/.test(v);
+export const releaseRef=v=>typeof v==='string'&&/^\/assets\/studio-releases\/[a-f0-9]{64}\.(webp|png|jpg|glb|ogg|wav|mp3)$/.test(v);
+function refKind(v,kind){const ext=v.split('.').pop();return kind==='material'?['webp','png','jpg'].includes(ext):kind==='character'?ext==='glb':['ogg','wav','mp3'].includes(ext)}
+export const hasPrivateAssets=assets=>Object.values(assets||{}).some(a=>(ASSET_SLOTS[a.kind]||[]).some(k=>cloudRef(a[k])));
 const assert=(ok,msg)=>{if(!ok)throw Error('Level assets: '+msg)};
 const object=v=>v&&typeof v==='object'&&!Array.isArray(v);
 export function validateAssetLibrary(assets={}){
@@ -12,9 +19,9 @@ export function validateAssetLibrary(assets={}){
  for(const [id,a] of Object.entries(assets)){
   assert(/^custom-[a-z0-9-]{1,64}$/.test(id)&&object(a)&&typeof a.name==='string'&&a.name.length<=100,'invalid asset '+id);
   assert(Object.hasOwn(MAX_ASSET_BYTES,a.kind),'unknown asset kind');
-  const files=a.kind==='material'?[a.color,...[a.normal,a.roughness].filter(Boolean)]:[a.data];
+  const files=a.kind==='material'?[a.color,...[a.normal,a.roughness,a.metalness].filter(Boolean)]:[a.data];
   const pattern=a.kind==='material'?/^data:image\/(png|jpeg|webp);base64,/:a.kind==='sound'?/^data:audio\/(wav|x-wav|mpeg|mp3|ogg|webm|mp4|aac|flac);base64,/:/^data:model\/gltf-binary;base64,/;
-  for(const file of files){assert(typeof file==='string'&&pattern.test(file),'unsupported file for '+id);const b=file.split(',')[1];assert(b&&/^[A-Za-z0-9+/]+={0,2}$/.test(b)&&b.length%4===0&&b.length*.75<=MAX_ASSET_BYTES[a.kind]+2,'invalid/oversized file for '+id);size+=file.length}
+  for(const file of files){if(cloudRef(file)||releaseRef(file)){assert(refKind(file,a.kind),'incorrect asset reference type');continue}assert(typeof file==='string'&&pattern.test(file),'unsupported file for '+id);const b=file.split(',')[1];assert(b&&/^[A-Za-z0-9+/]+={0,2}$/.test(b)&&b.length%4===0&&b.length*.75<=MAX_ASSET_BYTES[a.kind]+2,'invalid/oversized file for '+id);size+=file.length}
  }
  assert(size<=MAX_EMBEDDED,'embedded library is full (export and reduce file sizes)');return assets;
 }
