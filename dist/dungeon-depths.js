@@ -1,5 +1,5 @@
 import {monsterFrame} from './assets/3d/monster-sprites.js';
-import {chapters} from './dungeon-chapters.js';
+import {chapters,enemyStats} from './dungeon-chapters.js';
 import {FOV_PLANE,clamp,castRay,moveBody,lineOfSight,nextStep,cameraPoint,visibleCells,inSight,cellKey,doorHits,doorSegments,groundHeight,tileHeight,walkableTile,terrainCost,movementCost,surfaceHeight,coverBonus,pathBlockedByCover} from './raycast.js';
 import {lightProfiles,lightStrength,lightColor,lightFlicker,VOID} from './dungeon-lighting.js';
 import {getClass,deriveCharacter,describeCharacter} from './dungeon-characters.js';
@@ -9,11 +9,6 @@ export {stealthRules,enemyCanSee} from './dungeon-stealth.js';
 // ===== VIEWPORT AND RENDERING CONSTANTS =====
 const W=640,H=384,VH=300,STEP=4;
 export const combatTiming=Object.freeze({initiative:1.65,initiativeResult:1.10,attack:1.40,result:1.05,guard:.70,retreat:1.0});
-const enemyStats={
- shade:{initiative:1,movement:3.25,name:'Hollow shade',hp:11,ac:10,attack:1,damage:4,speed:1.02,xp:20,score:120,sprite:'shade'},
- sentinel:{initiative:0,movement:2.50,name:'Stone sentinel',hp:16,ac:12,attack:2,damage:5,speed:.83,xp:30,score:200,sprite:'sentinel'},
- warden:{initiative:2,movement:2.75,name:'Hollow Warden',hp:35,ac:13,attack:3,damage:7,speed:.76,xp:70,score:900,sprite:'warden'}
-};
 const palettes={
  slate:{wall:[94,101,113],ceiling:[26,32,42],floor:[48,49,55],light:'#efb86a'},
  ember:{wall:[117,78,72],ceiling:[36,25,39],floor:[55,38,44],light:'#ffac68'}
@@ -301,9 +296,9 @@ function hudLine(s,max){return s.length>max?s.slice(0,max-1)+'…':s}
 export class DungeonDepths {
  // Initialize character/class and load the first floor.
  constructor(api,rng=Math.random,options={}){
-  this.api=api;this.keys=api.keys;this.rng=rng;this.template=getClass(options?.classId);this.stats={...this.template.stats};this.inventory=new Inventory(this.template);this.derived=withEquipment(deriveCharacter(this.template,this.stats,1),this.inventory);this.light=lightProfiles[typeof options==='string'?options:this.template.light]||lightProfiles.torch;this.chapter=chapters[0];this.floorIndex=0;this.score=0;
+  this.api=api;this.keys=api.keys;this.rng=rng;this.template=getClass(options?.classId);this.stats={...this.template.stats};this.inventory=new Inventory(this.template);this.derived=withEquipment(deriveCharacter(this.template,this.stats,1),this.inventory);this.light=lightProfiles[typeof options==='string'?options:this.template.light]||lightProfiles.torch;this.enemyStats=options?.data?.enemyStats||enemyStats;this.chapter=(options?.data?.chapters||chapters)[0];this.floorIndex=0;this.score=0;
   this.level=1;this.xp=0;this.gold=0;this.maxHp=this.derived.startingHP;this.hp=this.maxHp;this.skillUses=this.template.skill.uses;this.t=0;this.swing=0;this.cool=0;this.hitFlash=0;this.over=false;this.guard=false;this.encounter=null;this.actionHeld={};this.combatEffects=[];
-  this.enterFloor(0);this.message=this.light===lightProfiles.orb?'Find the bronze sigil. Explore by orb light.':'Find the bronze sigil. Explore by torchlight.';
+  this.enterFloor(0);this.message=this.floor.goal+'. Explore by '+(this.light===lightProfiles.orb?'orb light.':'torchlight.');
  }
  // Load chapter map, enemies, lighting, doors, treasure and floor objectives from campaign data.
  enterFloor(index){
@@ -311,7 +306,7 @@ export class DungeonDepths {
   this.doors=f.doors.map(d=>{const x=Math.floor(d.x),y=Math.floor(d.y);return {...d,axis:!f.map[y][x-1]&&!f.map[y][x+1]?'x':'y',swing:1,progress:0,opening:false,open:false}});for(const d of this.doors)this.map[Math.floor(d.y)][Math.floor(d.x)]=2;
   this.chests=f.chests.map(o=>({...o,sprite:'chest',opened:false}));
   this.encounter=null;this.swing=0;this.guard=false;this.combatEffects=[];
-  this.enemies=f.enemies.map((e,index)=>({...e,...enemyStats[e.type],suspicion:0,investigate:null,searchSweep:0,patrolIndex:e.patrol.length>1?1:0,patrolWait:.8+index*.18,maxHp:enemyStats[e.type].hp,cool:0,pathTime:0,target:null,lastSeen:null,alertTime:0,awake:false,windup:0,lunge:0,hurt:0,walkPhase:0,moving:false}));
+  this.enemies=f.enemies.map((e,index)=>({...e,...this.enemyStats[e.type],suspicion:0,investigate:null,searchSweep:0,patrolIndex:e.patrol.length>1?1:0,patrolWait:.8+index*.18,maxHp:this.enemyStats[e.type].hp,cool:0,pathTime:0,target:null,lastSeen:null,alertTime:0,awake:false,windup:0,lunge:0,hurt:0,walkPhase:0,moving:false}));
   this.items=f.items.map(i=>({...i,sprite:i.type}));this.exit={...f.exit};
   this.sigil=false;this.relic=false;this.wardenDefeated=false;
   this.lastExplored=null;this.explored=new Set();this.visible=new Set();this.seenMarkers=new Set();this.playerRoll=null;this.enemyRoll=null;
@@ -653,7 +648,7 @@ export class DungeonDepths {
    case 'retreatResult':this.encounter=null;this.guard=false;break;
   }
  }
- unlocked(){return this.floorIndex===0?this.sigil:this.relic&&this.wardenDefeated}
+ unlocked(){return this.floor.required.every(flag=>this[flag]===true)}
  // Award experience and calculate level progression.
  awardXP(n){
   this.xp+=n;
@@ -723,7 +718,7 @@ export class DungeonDepths {
     if(this.floorIndex===this.chapter.floors.length-1){this.finish(true);return}
     this.score+=450;this.hp=Math.min(this.maxHp,this.hp+8);this.enterFloor(this.floorIndex+1);
     this.api.chapter?.(this.chapter.title,this.floor.name,this.floor.story+' You recover up to 8 HP at the stairwell.');
-   }else this.message=this.floorIndex===0?'The gate needs the bronze sigil.':'Escape requires the Ember Seal and the Warden defeated.';
+   }else this.message=this.floor.lockedMessage;
   }
   this.api.hud('HP '+this.hp+'/'+this.maxHp,'LV '+this.level+' · GOLD '+this.gold,'SCORE '+this.score);
  }

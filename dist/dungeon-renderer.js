@@ -151,11 +151,11 @@ export class DungeonWorld{
   this.objects.set(item,{holder:g,item:true});
  }
  makeEnemy(e){
-  const holder=new this.T.Group();this.level.add(holder);const [w,h]=ENEMY_SIZE[e.type]||ENEMY_SIZE.shade;
+  const holder=new this.T.Group();this.level.add(holder);const [w,h]=ENEMY_SIZE[e.sprite||e.type]||ENEMY_SIZE.shade;
   const mat=e.type==='shade'?this.dark:e.type==='warden'?this.wood:this.rubble;
   this.cube(holder,mat,0,h*U*.41,0,w*U*.60,h*U*.65,w*U*.40);this.ball(holder,this.pale,0,h*U*.81,0,w*U*.25,h*U*.17,w*U*.25);
   const visual={holder,rig:null};this.enemies.set(e,visual);
-  this.useAsset(holder,'monsters',IDS[e.type]||IDS.shade,w*U,h*U,w*U*.72,true,root=>{visual.rig=monsterRig(root)});
+  this.useAsset(holder,'monsters',e.model||IDS[e.type]||IDS.shade,w*U,h*U,w*U*.72,true,root=>{visual.rig=monsterRig(root)});
  }
  buildHeld(game){
   // Physical torch or arcane orb in camera space; the original class-specific

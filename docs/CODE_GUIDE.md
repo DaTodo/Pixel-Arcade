@@ -15,7 +15,8 @@ Ctrl+Shift+F across the repository).
 | `dist/after-bell-audio.js` | Adaptive tempo, player breathing, stereo footsteps, reverb and effects |
 | `dist/bell-suspense.mp3` | Original looping suspense soundtrack |
 | `dist/dungeon-depths.js` | Dungeon Depths exploration, raycasting, initiative and combat |
-| `dist/dungeon-chapters.js` | RPG rooms, campaign floors, enemy/item positions and goals |
+| `dist/dungeon-data/campaign.json` | RPG maps, campaign floors, enemy/item positions and goals |
+| `dist/dungeon-data/enemies.json` | Enemy stats and model IDs |
 | `dist/dungeon-characters.js` | RPG character classes, base ability scores and derived stats |
 | `dist/dungeon-inventory.js` | RPG equipment, items, consumables and stat bonuses |
 | `dist/dungeon-lighting.js` | Dungeon carried light, falloff and flicker |
@@ -75,7 +76,7 @@ Search in `dist/after-bell.js` for:
 
 ### Dungeon Depths
 
-- Edit class stats and weapons in `dungeon-characters.js`, rooms/floors in `dungeon-chapters.js`.
+- Edit class stats and weapons in `dungeon-characters.js`, rooms/floors in `dungeon-data/campaign.json`. See [map editing](DUNGEON_MAPS.md).
 - Change light radius in `dungeon-lighting.js`.
 - Search **INITIATIVE AND TURN-BASED COMBAT** and **COMBAT STATE MACHINE** in
   `dungeon-depths.js` to understand turn order, attack dice and movement allowances.
@@ -107,3 +108,7 @@ npm run test:seo
 The simulation tests do not validate real browser graphics or audio; test those manually
 on Chrome and on your phone. Don't change production Supabase keys, database RPCs,
 CAPTCHA, age screening or score-validation rules for a visual/gameplay experiment.
+
+## Shared 3D assets
+
+See [ASSET_LIBRARY.md](ASSET_LIBRARY.md) for the shared material textures, reusable school props, and how to use them in new games.
