@@ -12,6 +12,16 @@ import {groundHeight} from '../raycast.js';
 import {placements} from './editor-core.js';
 const THREE='https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js';
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+// Match the world-space size of a CSS pixel at the camera's orbit target.
+// Move opposite the drag in camera-right and camera-up directions so the
+// scene follows the pointer, without changing the orbit angle or zoom.
+export function panOffset(dx,dy,yaw,pitch,distance,fov,height){
+ const scale=2*distance*Math.tan(fov*Math.PI/360)/Math.max(1,height);
+ return {x:scale*(-dx*Math.cos(yaw)-dy*Math.sin(yaw)*Math.sin(pitch)),
+         y:scale*(dx*Math.sin(yaw)-dy*Math.cos(yaw)*Math.sin(pitch)),
+         height:scale*dy*Math.cos(pitch)};
+}
+const cameraHint=mode=>mode==='walk'?'WASD / arrows to walk · drag to look · click to edit':mode==='pan'?'Drag to pan · scroll to zoom · switch to Orbit to edit':'Drag to orbit · Shift + drag or middle drag to pan · scroll to zoom · click to edit';
 const DEFAULTS={depths:{wall:'dungeon-cut-stone',floor:'dungeon-flagstone',ceiling:'dungeon-cut-stone',door:'dungeon-aged-wood'},bell:{wall:'school-painted-wall',floor:'school-terrazzo',ceiling:'school-acoustic-ceiling',door:'school-varnished-wood'}};
 export class StudioViewport{
  constructor(host,status,onCell){this.host=host;this.status=status;this.onCell=onCell;this.mode='orbit';this.keys=new Set();this.active=false;this.epoch=0;this.yaw=.65;this.pitch=.75;this.distance=18;this.walkYaw=0;this.walkPitch=0;this.signature='';this.lightMode=false;this.logicOverlay=true;this.selected=null}
@@ -29,28 +39,50 @@ export class StudioViewport{
    this.fill=new T.HemisphereLight(0xd3e9ff,0x7a6252,2.0);this.scene.add(this.fill);this.sun=new T.DirectionalLight(0xffe4ca,1.5);this.sun.position.set(-12,20,9);this.scene.add(this.sun);
    this.models=new ModelLibrary(T);this.ray=new T.Raycaster();this.bind(r.domElement);this.observer=new ResizeObserver(()=>this.resize());this.observer.observe(this.host);this.resize();
    let last=0;const frame=now=>{this.raf=requestAnimationFrame(frame);if(!this.active||!this.root)return;const dt=Math.min(.05,(now-last)/1000||0);last=now;this.move(dt);this.extras?.update(now*.001);this.cameraAt();r.render(this.scene,this.camera)};this.raf=requestAnimationFrame(frame);
-   this.status.textContent='Drag to orbit · scroll to zoom · click a cell to edit';return true;
+   this.status.textContent=cameraHint(this.mode);return true;
   }catch(e){this.status.textContent='3D unavailable: '+e.message;this.dispose();return false}finally{this.opening=null}})();return this.opening;
  }
  resize(){if(!this.renderer)return;const w=this.host.clientWidth,h=this.host.clientHeight;if(w<2||h<2)return;this.renderer.setSize(w,h);this.camera.aspect=w/h;this.camera.updateProjectionMatrix()}
+ updateCursor(){const el=this.renderer?.domElement;if(el)el.style.cursor=this.drag?.moved||this.drag?.pan?'grabbing':this.mode==='pan'?'grab':'crosshair'}
+ cancelDrag(id){if(id!==undefined&&this.drag?.id!==id)return;this.drag=null;this.updateCursor()}
+ pan(dx,dy){
+  if(!this.center||!this.camera||this.mode==='walk')return;
+  const height=this.renderer?.domElement.getBoundingClientRect().height||this.host.clientHeight||1;
+  const shift=panOffset(dx,dy,this.yaw,this.pitch,this.distance,this.camera.fov,height);
+  this.center.x+=shift.x;this.center.y+=shift.y;this.center.height=(this.center.height||0)+shift.height;this.cameraAt();
+ }
  bind(el){
-  el.style.touchAction='none';
-  el.addEventListener('pointerdown',e=>{if(e.button!==0&&e.button!==2)return;el.focus();el.setPointerCapture(e.pointerId);this.drag={x:e.clientX,y:e.clientY,dist:0,button:e.button}});
-  el.addEventListener('pointermove',e=>{if(!this.drag)return;const dx=e.clientX-this.drag.x,dy=e.clientY-this.drag.y;this.drag.dist+=Math.abs(dx)+Math.abs(dy);this.drag.x=e.clientX;this.drag.y=e.clientY;if(this.mode==='orbit'){this.yaw-=dx*.009;this.pitch=clamp(this.pitch+dy*.008,.24,1.5)}else{this.walkYaw-=dx*.007;this.walkPitch=clamp(this.walkPitch-dy*.006,-1.1,1.1)}});
-  el.addEventListener('pointerup',e=>{const d=this.drag;this.drag=null;if(d&&d.dist<6&&d.button===0)this.pick(e)});
-  el.addEventListener('pointercancel',()=>this.drag=null);el.addEventListener('contextmenu',e=>e.preventDefault());
-  el.addEventListener('wheel',e=>{e.preventDefault();if(this.mode==='orbit')this.distance=clamp(this.distance*Math.exp(e.deltaY*.001),2,150)},{passive:false});
+  el.style.touchAction='none';this.updateCursor();
+  // Lock the gesture to its starting mode and pointer. Do not mistake a pan
+  // or orbit drag for a terrain edit; a regular left click still picks cells.
+  el.addEventListener('pointerdown',e=>{
+   if(this.drag||![0,1,2].includes(e.button)||(e.button===1&&this.mode==='walk'))return;
+   const pan=this.mode!=='walk'&&(this.mode==='pan'||e.shiftKey||e.button===1);
+   if(pan)e.preventDefault();el.focus();el.setPointerCapture(e.pointerId);
+   this.drag={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false,button:e.button,pan};this.updateCursor();
+  });
+  el.addEventListener('pointermove',e=>{
+   const d=this.drag;if(!d||e.pointerId!==d.id)return;
+   if(!d.moved&&Math.hypot(e.clientX-d.startX,e.clientY-d.startY)<5)return;
+   const dx=e.clientX-d.x,dy=e.clientY-d.y;d.x=e.clientX;d.y=e.clientY;d.moved=true;this.updateCursor();
+   if(d.pan)this.pan(dx,dy);
+   else if(this.mode!=='walk'){this.yaw-=dx*.009;this.pitch=clamp(this.pitch+dy*.008,.24,1.5);this.cameraAt()}
+   else{this.walkYaw-=dx*.007;this.walkPitch=clamp(this.walkPitch-dy*.006,-1.1,1.1);this.cameraAt()}
+  });
+  el.addEventListener('pointerup',e=>{const d=this.drag;if(!d||e.pointerId!==d.id)return;this.cancelDrag(e.pointerId);if(!d.moved&&!d.pan&&d.button===0&&Math.hypot(e.clientX-d.startX,e.clientY-d.startY)<5)this.pick(e)});
+  el.addEventListener('pointercancel',e=>this.cancelDrag(e.pointerId));el.addEventListener('lostpointercapture',e=>this.cancelDrag(e.pointerId));el.addEventListener('contextmenu',e=>e.preventDefault());
+  el.addEventListener('wheel',e=>{e.preventDefault();if(this.mode!=='walk'){this.distance=clamp(this.distance*Math.exp(e.deltaY*.001),2,150);this.cameraAt()}},{passive:false});
   el.addEventListener('keydown',e=>{if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){this.keys.add(e.code);e.preventDefault()}});
-  el.addEventListener('keyup',e=>this.keys.delete(e.code));el.addEventListener('blur',()=>this.keys.clear());
+  el.addEventListener('keyup',e=>this.keys.delete(e.code));el.addEventListener('blur',()=>{this.keys.clear();this.cancelDrag()});
  }
  move(dt){if(this.mode!=='walk'||!this.walk||!this.map)return;const has=(a,b)=>this.keys.has(a)||this.keys.has(b);const forward=Number(has('KeyW','ArrowUp'))-Number(has('KeyS','ArrowDown')),side=Number(has('KeyD','ArrowRight'))-Number(has('KeyA','ArrowLeft'));if(!forward&&!side)return;const dx=(Math.sin(this.walkYaw)*forward+Math.cos(this.walkYaw)*side)*dt*3,dy=(-Math.cos(this.walkYaw)*forward+Math.sin(this.walkYaw)*side)*dt*3;const allowed=(x,y)=>[0,5,6,7,8,9].includes(this.map[Math.floor(y)]?.[Math.floor(x)])&&!studioBlocked(this.map,x,y);if(allowed(this.walk.x+dx,this.walk.y))this.walk.x+=dx;if(allowed(this.walk.x,this.walk.y+dy))this.walk.y+=dy}
  nudge(direction){if(this.mode!=='walk')return;const key={forward:'KeyW',back:'KeyS',left:'KeyA',right:'KeyD'}[direction];this.keys.add(key);this.move(.15);this.keys.delete(key);this.cameraAt()}
- cameraAt(){if(!this.camera||!this.center)return;if(this.mode==='orbit'){const d=this.distance,c=Math.cos(this.pitch);this.camera.position.set(this.center.x+d*c*Math.sin(this.yaw),d*Math.sin(this.pitch),this.center.y+d*c*Math.cos(this.yaw));this.camera.lookAt(this.center.x,0,this.center.y)}else if(this.walk){const {x,y}=this.walk,g=groundHeight(this.map,x,y);this.camera.position.set(x,g+.62,y);this.camera.lookAt(x+Math.sin(this.walkYaw)*Math.cos(this.walkPitch),g+.62+Math.sin(this.walkPitch),y-Math.cos(this.walkYaw)*Math.cos(this.walkPitch))}}
- setMode(mode){this.mode=mode;this.keys.clear();if(this.roof)this.roof.visible=mode==='walk'&&this.raw?.environment!=='outdoor';this.status.textContent=mode==='walk'?'WASD / arrows to walk · drag to look · click to edit':'Drag to orbit · scroll to zoom · click a cell to edit';this.cameraAt();this.renderer?.domElement.focus()}
+ cameraAt(){if(!this.camera||!this.center)return;if(this.mode!=='walk'){const d=this.distance,c=Math.cos(this.pitch),h=this.center.height||0;this.camera.position.set(this.center.x+d*c*Math.sin(this.yaw),h+d*Math.sin(this.pitch),this.center.y+d*c*Math.cos(this.yaw));this.camera.lookAt(this.center.x,h,this.center.y)}else if(this.walk){const {x,y}=this.walk,g=groundHeight(this.map,x,y);this.camera.position.set(x,g+.62,y);this.camera.lookAt(x+Math.sin(this.walkYaw)*Math.cos(this.walkPitch),g+.62+Math.sin(this.walkPitch),y-Math.cos(this.walkYaw)*Math.cos(this.walkPitch))}}
+ setMode(mode){this.mode=mode;this.keys.clear();this.cancelDrag();if(this.roof)this.roof.visible=mode==='walk'&&this.raw?.environment!=='outdoor';this.status.textContent=cameraHint(mode);this.cameraAt();this.renderer?.domElement.focus()}
  setLighting(value){this.lightMode=value;if(this.fill){this.fill.intensity=value ? .20 : 2;this.sun.intensity=value ? 0 : 1.5}}
- resetCamera(){if(!this.map)return;this.center={x:this.map[0].length/2,y:this.map.length/2};this.distance=Math.max(this.map[0].length,this.map.length)*1.22;this.yaw=.65;this.pitch=.78;const s=this.raw?.spawn;this.walk={x:(s?.cell?.[0]??1)+.5,y:(s?.cell?.[1]??1)+.5};this.walkYaw=(s?.angle||0)+Math.PI/2;this.walkPitch=0;this.cameraAt()}
+ resetCamera(){if(!this.map)return;this.center={x:this.map[0].length/2,y:this.map.length/2,height:0};this.distance=Math.max(this.map[0].length,this.map.length)*1.22;this.yaw=.65;this.pitch=.78;const s=this.raw?.spawn;this.walk={x:(s?.cell?.[0]??1)+.5,y:(s?.cell?.[1]??1)+.5};this.walkYaw=(s?.angle||0)+Math.PI/2;this.walkPitch=0;this.cameraAt()}
  select(cell){this.selected=cell;if(!this.selectedMesh)return;this.selectedMesh.visible=!!cell;if(cell)this.selectedMesh.position.set(cell[0]+.5,groundHeight(this.map||[],cell[0]+.5,cell[1]+.5)+.035,cell[1]+.5)}
- pick(e){if(!this.root||!this.active)return;const r=this.renderer.domElement.getBoundingClientRect();this.ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},this.camera);for(const hit of this.ray.intersectObjects(this.pickables,true)){let node=hit.object;const cell=hit.instanceId!==undefined?node.userData.cells?.[hit.instanceId]:null;if(cell){this.onCell([...cell]);return}while(node&&!node.userData.cell)node=node.parent;if(node?.userData.cell){this.onCell([...node.userData.cell]);return}}}
+ pick(e){if(!this.root||!this.active)return;this.cameraAt();this.camera.updateMatrixWorld();const r=this.renderer.domElement.getBoundingClientRect();this.ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},this.camera);for(const hit of this.ray.intersectObjects(this.pickables,true)){let node=hit.object;const cell=hit.instanceId!==undefined?node.userData.cells?.[hit.instanceId]:null;if(cell){this.onCell([...cell]);return}while(node&&!node.userData.cell)node=node.parent;if(node?.userData.cell){this.onCell([...node.userData.cell]);return}}}
  clearRoot(){this.epoch++;this.extras?.dispose();this.extras=null;if(this.root){this.root.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.userData.studioLine)o.geometry.dispose()});this.root.removeFromParent()}this.root=null;for(const m of this.markMaterials||[])m.dispose();this.markMaterials=[]}
  async sync(project,raw,identity,cell){
   if(!this.active)return;const opened=await this.open();if(!opened||!this.active)return;
@@ -92,6 +124,6 @@ export class StudioViewport{
   this.pickables.push(this.extras.group);for(const l of extras.lights||[])marker(l.cell,parseInt(l.color.slice(1),16),l.height,.65);
   if(changed||!this.center)this.resetCamera();this.select(cell);this.setLighting(this.lightMode);this.resize();this.cameraAt();
  }
- hide(){this.active=false;this.keys.clear()}
+ hide(){this.active=false;this.keys.clear();this.cancelDrag()}
  dispose(){this.hide();cancelAnimationFrame(this.raf);this.observer?.disconnect();this.clearRoot();this.models?.dispose();this.materials?.dispose();this.materials=null;this.box?.dispose();this.markerGeo?.dispose();this.selectedMesh?.geometry.dispose();this.selectedMesh?.material.dispose();this.renderer?.dispose();this.renderer?.forceContextLoss();this.renderer=null;this.signature='';this.host.replaceChildren()}
 }
