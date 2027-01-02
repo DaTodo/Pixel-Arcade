@@ -4,14 +4,14 @@
 export const MARSH = Object.freeze({
     width:640,height:384,horizon:150,
     flockSize:5,
-    flightSpeed:[49,72],swimSpeed:[6,11],
-    flightHeight:[40,126],swimHeight:[190,276],
+    flightSpeed:[39,54],swimSpeed:[4,7],
+    swimHeight:[185,212],scatterAngles:[-74,-38,0,38,74],
+    flightAngleJitter:5,pondDrift:18,
     riseRate:5.8,aimSpeed:220,aimMargin:18,
     windSpeed:1.4,waterSpeed:.8,maxRenderWidth:1600,
-    roundPause:2.2,perfectBonus:250,escapeMargin:35,
+    roundPause:1.35,escapeMargin:35,
     speedGrowth:.095,maxSpeedMultiplier:3.2,
-    magazine:5,reloadSeconds:1.65,shotCooldown:.30,
-    flightPoints:150,swimPoints:100
+    magazine:5,reloadSeconds:1.65,shotCooldown:.30
 });
 // The duck's exact display position and hit area are shared by renderer and
 // game logic: a bobbing duck is hit where it appears, not at its old position.

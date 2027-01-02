@@ -11,9 +11,9 @@ and click to rise and fire, or use WASD/arrows and Shift to rise and Space
 to fire. Release the joystick/keys after a round before flushing the next
 flock. The game automatically reloads empty magazines; R reloads on desktop.
 
-Once the player rises, the flock takes flight and flies off either edge.
+Once the player rises, the flock scatters along five separate trajectories and flies off the top or either side.
 Hit at least one before they all escape to advance. Hit zero to end the
-run. Hit all five to earn a 250-point perfect-flock bonus. Every new round
+run. Every duck hit adds exactly one to the cumulative score; a perfect flock earns five, with no bonus. Old points-based records stay isolated from new duck-count records. Every new round
 starts with a full magazine. The speed multiplier increases smoothly
 toward 3.2× initial speed, with no final round.
 
@@ -32,7 +32,7 @@ toward 3.2× initial speed, with no final round.
 `beginRound()` resets the state and creates the finite flock. While the
 phase is waiting, the ducks drift within pond boundaries. The player
 can wait as long as desired. When stance passes the rise threshold,
-`flushFlock()` assigns every duck a takeoff destination and speed.
+`flushFlock()` assigns every duck a distinct two-dimensional velocity and speed.
 The shared `duckPose()` supplies both the renderer and hit test with
 the same position. Hit or escaped ducks never respawn. When the sum of
 hits and escapes equals flock size, `finishRound()` shows a brief result;
@@ -43,7 +43,7 @@ the next flock. `roundSpeed()` calculates a smoothly increasing difficulty.
 ## Tuning experiments
 
 Edit `flockSize`, `flightSpeed`, `speedGrowth`, `maxSpeedMultiplier`,
-`aimSpeed`, or `perfectBonus` in settings on the demo branch. Start
+`aimSpeed`, or `scatterAngles` in settings on the demo branch. Start
 the local server and refresh to test. No database changes are needed.
 
 ## Tests
