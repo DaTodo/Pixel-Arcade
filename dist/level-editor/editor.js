@@ -1,3 +1,5 @@
+import {groupable,furnitureInCell,groupMembers,nameGroup,ungroup,groupPivot,transformGroup,captureGroup,placeGroup} from './studio-groups.js';
+import {snappedPosition} from '../studio-collision.js';
 import {decorationBox,collisionMode,collisionWarnings,boxCorners,objectPosition} from '../studio-collision.js';
 import {tiles} from '../level-schema.js';
 import {eventActions} from '../studio-runtime.js';
@@ -17,12 +19,43 @@ import {gamePath} from '../game-pages.js';
 import {getModelCatalog} from '../assets/3d/model-library.js';
 const $=id=>document.getElementById(id),canvas=$('map'),ctx=canvas.getContext('2d');
 let viewMode=innerWidth>1000?'split':'map';
+let multi=[],stamp=null;
 let projectId=null,projectQueue=Promise.resolve(),prefabs=[],publishedSnapshot=null;
 let loading=false,project,game=new URLSearchParams(location.search).get('game')==='bell'?'bell':'depths',chapter=0,floorIndex=0,tool='select',tile='#',selection=null,zoom=32,undo=[],redo=[],stroke=null,models=[],loadEpoch=0,selectedCell=null;
 const f=()=>floorAt(project,chapter,floorIndex),current=()=>getPlacement(f(),selection);
 const same=(a,b)=>a?.group===b?.group&&a?.index===b?.index;
 const studio=new StudioViewport($('studioScene'),$('sceneStatus'),(c,hit)=>clickCell(c,hit));
 const cellEq=(a,b)=>a?.[0]===b?.[0]&&a?.[1]===b?.[1];
+// Multi-selection is transient; group membership itself is stored on furniture.
+const selectedMembers=()=>selection?multi.filter(p=>groupable(f(),p)):[];
+const isSelected=p=>same(p,selection)||selectedMembers().some(q=>same(p,q));
+function chooseMembers(refs,cell){
+ multi=refs;selection=refs[0]||null;selectedCell=cell||selection?.cell||null;tool='select';
+}
+function chooseObject(p,additive=false){
+ if(additive&&!groupable(f(),p))return;
+ if(additive&&p&&groupable(f(),p)){
+  const refs=selectedMembers().length?[...selectedMembers()]:selection&&groupable(f(),selection)?[selection]:[];
+  const i=refs.findIndex(q=>same(q,p));if(i>=0)refs.splice(i,1);else refs.push(p);
+  chooseMembers(refs,p.cell);if(i<0)selection=p;else if(refs.length)selection=refs.at(-1);
+ }else{const members=p?groupMembers(f(),p):[];multi=members.length>1?members:[];selection=p;selectedCell=p?.cell||selectedCell;tool='select'}
+}
+function cellFurniture(copy=false){
+ if(!project||loading||!selectedCell)return;
+ const refs=furnitureInCell(f(),selectedCell);if(!refs.length){message('No furniture in this cell.',true);return}
+ if(copy){stamp=captureGroup(project,f(),refs,selectedCell,'Cell furniture');setTool('stamp');message('Click a destination cell to copy '+refs.length+' furniture objects. Enable repeat placement for multiple cells.')}
+ else{chooseMembers(refs,selectedCell);refresh()}
+}
+function groupName(){const refs=selectedMembers();const o=refs.length?getPlacement(f(),refs[0]):null;return o?.studioGroupName||'Furniture group'}
+function makeGroup(){const refs=selectedMembers();if(refs.length<2)return;const name=prompt('Group name',groupName());if(!name?.trim())return;change(()=>{multi=nameGroup(f(),refs,name);selection=multi[0]})}
+function groupStamp(){const refs=selectedMembers();if(refs.length<2)return;stamp=captureGroup(project,f(),refs,selectedCell||refs[0].cell,groupName());setTool('stamp')}
+async function saveGroupPrefab(){
+ const refs=selectedMembers();if(refs.length<2)return;const name=prompt('Prefab name',groupName());if(!name?.trim())return;
+ const prefab=captureGroup(project,f(),refs,selectedCell||refs[0].cell,name.trim().slice(0,64));
+ await savePrefab({...prefab,id:crypto.randomUUID()});await refreshPrefabs();message('Furniture group saved to your private prefab shelf.');
+}
+function groupTransform(opts){change(()=>{const refs=transformGroup(f(),selectedMembers(),opts);compileProject(project);chooseMembers(refs,refs[0].cell)})}
+
 function options(el,values,selected){el.replaceChildren();for(const v of values){const o=document.createElement('option');o.value=typeof v==='string'?v:v.value;o.textContent=typeof v==='string'?v:v.label;el.append(o)}if([...el.options].some(o=>o.value===String(selected)))el.value=selected}
 function message(s,bad=false){$('validation').textContent=s;$('validation').classList.toggle('bad',bad)}
 function save(){if(!project||project.game!==game)return;
@@ -31,7 +64,7 @@ function save(){if(!project||project.game!==game)return;
 }
 async function refreshProjects(){try{await projectQueue;const records=await listProjects();options($('projectList'),[{value:'',label:'Official game draft'},...records.sort((a,b)=>b.updated-a.updated).map(r=>({value:r.id,label:r.project.title||'Untitled game'}))],projectId||$('projectList').value);$('projectStatus').textContent=records.length+' saved projects · stored in this browser'}catch(e){$('projectStatus').textContent='Project library unavailable: '+e.message}}
 function projectHeader(){$('activeProjectName').textContent=projectId?project.title||'Untitled game':GAME[game].name+' · official draft';$('renameProject').disabled=!projectId;$('reset').disabled=!!projectId;$('game').disabled=!!projectId}
-function activateNamed(record){project=normalizeProject(clone(record.project));projectId=record.id;game=project.game;const url=new URL(location.href);url.searchParams.set('project',projectId);url.searchParams.set('game',game);history.replaceState(null,'',url);$('game').value=game;chapter=Math.min(record.chapter||0,project.campaign.chapters.length-1);floorIndex=Math.min(record.floorIndex||0,project.campaign.chapters[chapter].floors.length-1);undo=[];redo=[];selection=null;selectedCell=null;tool='select';studio.signature='';studio.identity=null;assetPreview.close();previewSound.stop();loading=false;document.querySelector('.workspace').inert=false;document.querySelector('.lower').inert=false;$('playtest').disabled=false;refresh();save();refreshProjects()}
+function activateNamed(record){project=normalizeProject(clone(record.project));projectId=record.id;game=project.game;const url=new URL(location.href);url.searchParams.set('project',projectId);url.searchParams.set('game',game);history.replaceState(null,'',url);$('game').value=game;chapter=Math.min(record.chapter||0,project.campaign.chapters.length-1);floorIndex=Math.min(record.floorIndex||0,project.campaign.chapters[chapter].floors.length-1);undo=[];redo=[];selection=null;multi=[];stamp=null;selectedCell=null;tool='select';studio.signature='';studio.identity=null;assetPreview.close();previewSound.stop();loading=false;document.querySelector('.workspace').inert=false;document.querySelector('.lower').inert=false;$('playtest').disabled=false;refresh();save();refreshProjects()}
 async function openNamed(id){if(loading)return;save();await projectQueue;const record=await getProject(id);if(!record)throw Error('Saved project not found.');activateNamed(record)}
 function newNamed(blank){if(!project||loading)return;const name=prompt('Name your new game',blank?'My new game':(project.title||GAME[game].name)+' remix');if(!name?.trim())return;save();activateNamed({id:crypto.randomUUID(),project:makeProject(project,name,blank),chapter:0,floorIndex:0})}
 $('newProject').onclick=()=>newNamed(true);$('forkProject').onclick=()=>newNamed(false);
@@ -53,8 +86,8 @@ async function capturePrefab(){const obj=current();if(!obj)return;const name=pro
 
 function validateNow(){if(!project)return;const v=validate(project);message(v.message,!v.ok);$('validation').classList.toggle('warning',!!v.warnings?.length);return v.ok}
 function beginEdit(){undo.push(clone(project));if(undo.length>(Object.keys(project.campaign.assetLibrary||{}).length?15:50))undo.shift();redo=[]}
-function change(fn){if(!project||loading)return;const old=clone(project);try{fn();undo.push(old);if(undo.length>(Object.keys(project.campaign.assetLibrary||{}).length?15:50))undo.shift();redo=[];refresh();save()}catch(e){project=old;refresh();message(e.message,true)}}
-function restore(from,to){if(!from.length)return;to.push(clone(project));project=from.pop();chapter=Math.min(chapter,project.campaign.chapters.length-1);floorIndex=Math.min(floorIndex,project.campaign.chapters[chapter].floors.length-1);selection=null;selectedCell=null;refresh();save()}
+function change(fn){if(!project||loading)return;const old=clone(project),oldSelection=selection,oldMulti=multi,oldCell=selectedCell,oldTool=tool;try{fn();undo.push(old);if(undo.length>(Object.keys(project.campaign.assetLibrary||{}).length?15:50))undo.shift();redo=[];refresh();save()}catch(e){project=old;selection=oldSelection;multi=oldMulti;selectedCell=oldCell;tool=oldTool;refresh();message(e.message,true)}}
+function restore(from,to){if(!from.length)return;to.push(clone(project));project=from.pop();chapter=Math.min(chapter,project.campaign.chapters.length-1);floorIndex=Math.min(floorIndex,project.campaign.chapters[chapter].floors.length-1);selection=null;multi=[];stamp=null;selectedCell=null;refresh();save()}
 async function load(gameId,force=false){
  projectId=null;const url=new URL(location.href);url.searchParams.delete('project');url.searchParams.set('game',gameId);history.replaceState(null,'',url);
  assetPreview.close();previewSound.stop();studio.signature='';studio.identity=null;
@@ -64,17 +97,18 @@ async function load(gameId,force=false){
   if(draft?.project?.game===game){project=normalizeProject(draft.project);chapter=Math.min(draft.chapter||0,project.campaign.chapters.length-1);floorIndex=Math.min(draft.floorIndex||0,project.campaign.chapters[chapter].floors.length-1)}
   else{const get=async name=>{const r=await fetch('../'+GAME[gameId].folder+'/'+name+'.json',{cache:'no-cache'});if(!r.ok)throw Error(name+' HTTP '+r.status);return r.json()};const [campaign,enemies]=await Promise.all([get('campaign'),get('enemies')]);if(token!==loadEpoch)return;project=normalizeProject({game:gameId,campaign,enemies});compileProject(project);chapter=floorIndex=0}
   if(token!==loadEpoch)return;
-  selection=null;selectedCell=null;tool='select';undo=[];redo=[];refresh();save();$('playtest').disabled=false;loading=false;document.querySelector('.workspace').inert=false;document.querySelector('.lower').inert=false;
+  selection=null;multi=[];stamp=null;selectedCell=null;tool='select';undo=[];redo=[];refresh();save();$('playtest').disabled=false;loading=false;document.querySelector('.workspace').inert=false;document.querySelector('.lower').inert=false;
  }catch(e){if(token!==loadEpoch)return;loading=false;project=null;message('Could not load level: '+e.message,true);$('saveStatus').textContent='Load failed. Import a project or reload.'}
 }
 function button(label,fn,cls=''){const b=document.createElement('button');b.type='button';b.textContent=label;b.className=cls;b.onclick=fn;return b}
-function setTool(t){if(!project||loading)return;tool=t;renderTools();draw()}
+function setTool(t){if(!project||loading)return;if(t!=='stamp')stamp=null;tool=t;renderTools();draw()}
 function renderTools(){
- studio.selectedObject=selection;studio.snap=+$('placementSnap').value;studio.objectMove=tool==='move'&&selection?.group==='decorations';studio.groundPick=studio.objectMove||tool==='decorations'||tool==='duplicate'||tool==='prefab';
+ $('duplicateCell').disabled=$('selectCellFurniture').disabled=!selectedCell||!furnitureInCell(f(),selectedCell).length;
+ studio.selectedObject=selection;studio.selectedObjects=selectedMembers();studio.snap=+$('placementSnap').value;studio.objectMove=tool==='move'&&selection?.group==='decorations';studio.groundPick=studio.objectMove||tool==='decorations'||tool==='duplicate'||tool==='prefab'||tool==='stamp'||tool==='groupMove';
  $('selectTool').setAttribute('aria-pressed',String(tool==='select'));$('panTool').setAttribute('aria-pressed',String(tool==='pan'));canvas.style.touchAction=tool==='pan'?'pan-x pan-y':'none';canvas.style.cursor=tool==='pan'?'grab':'crosshair';$('terrain').replaceChildren();for(const symbol of GAME[game].tiles){const b=button(TILE[symbol][0],()=>{tile=symbol;setTool('paint')},'tool');const sw=document.createElement('span');sw.className='swatch';sw.style.background=TILE[symbol][1];sw.textContent=symbol;b.prepend(sw);b.setAttribute('aria-pressed',String(tool==='paint'&&tile===symbol));$('terrain').append(b)}
  $('objects').replaceChildren();const group=[['spawn','Player spawn'],['exit','Exit'],['enemies','Enemy'],['items','Item'],['decorations','Decoration'],['lights','Point light'],['triggers','Event trigger'],...(game==='bell'?[['props','School prop']]:[['chests','Treasure chest']])];for(const [key,label] of group){const b=button(label,()=>setTool(key),'tool');b.setAttribute('aria-pressed',String(tool===key));$('objects').append(b)}
  const types=tool==='enemies'?Object.keys(project.enemies):tool==='items'?GAME[game].items:tool==='props'?PROPS:tool==='decorations'?decorationOptions():[];$('typeLabel').hidden=!types.length;if(types.length)options($('type'),types,$('type').value);
- $('activeTool').textContent=tool==='paint'?TILE[tile][0]:tool==='patrol'?'Add patrol point':tool==='alternate'?'Add pickup location':tool==='move'?'Click / drag to move · Alt+drag height (3D)':tool==='duplicate'?'Click destination to duplicate':tool==='targetDoor'?'Click target door':tool==='prefab'?'Click to place prefab':tool==='select'?'Select':tool;
+ $('activeTool').textContent=tool==='paint'?TILE[tile][0]:tool==='patrol'?'Add patrol point':tool==='alternate'?'Add pickup location':tool==='move'?'Click / drag to move · Alt+drag height (3D)':tool==='stamp'?'Click cell to stamp all furniture':tool==='groupMove'?'Click destination to move group':tool==='duplicate'?'Click destination to duplicate':tool==='targetDoor'?'Click target door':tool==='prefab'?'Click to place prefab':tool==='select'?'Select':tool;
 }
 function field(parent,label,value,commit,{type='text',values,min,max,step}={}){
  const wrapper=document.createElement('label');wrapper.textContent=label;const input=document.createElement(values?'select':type==='textarea'?'textarea':'input');if(values)options(input,values,value);else{if(type!=='textarea')input.type=type;input.value=value??'';if(min!==undefined)input.min=min;if(max!==undefined)input.max=max;if(step!==undefined)input.step=step}
@@ -90,9 +124,23 @@ async function fitSelectedCollision(){
  }catch(e){if(project===capturedProject&&current()===captured)message('Cannot measure model: '+e.message+'. Choose a custom box instead.',true)}
 }
 function selectedPanel(){
- const root=$('selected');root.replaceChildren();const obj=current();
+ const root=$('selected');root.replaceChildren();const obj=current(),refs=selectedMembers();
+ if(refs.length>1){
+  const title=document.createElement('strong');title.textContent=groupName()+' · '+refs.length+' objects';root.append(title);
+  const actions=document.createElement('div');actions.className='subactions group-actions';root.append(actions);
+  actions.append(button('Group / rename',makeGroup),button('Duplicate group',groupStamp),button('Move group',()=>setTool('groupMove')),button('Save group prefab',()=>saveGroupPrefab().catch(e=>message(e.message,true))),button('Ungroup',()=>change(()=>ungroup(f(),refs))));
+  const pivot=groupPivot(f(),refs),fields=document.createElement('div');fields.className='fields two';root.append(fields);
+  field(fields,'Group center X',+pivot.x.toFixed(4),v=>groupTransform({dx:v-pivot.x}),{type:'number',step:.05});
+  field(fields,'Group center Z',+pivot.y.toFixed(4),v=>groupTransform({dy:v-pivot.y}),{type:'number',step:.05});
+  field(fields,'Rotate group ° (relative)',0,v=>groupTransform({rotation:v}),{type:'number',step:5,min:-360,max:360});
+  actions.append(button('Rotate −90°',()=>groupTransform({rotation:-90})),button('Rotate +90°',()=>groupTransform({rotation:90})));
+  const note=document.createElement('p');note.className='help';note.textContent='Edit an individual member without breaking its group:';root.append(note);
+  for(const p of refs){const o=getPlacement(f(),p);root.append(button(o.name||o.model||o.type||p.group,()=>{multi=[];selection=p;selectedCell=o.cell;tool='select';refresh()},'tool'))}
+  return;
+ }
  if(!obj){const p=document.createElement('p');p.className='help';p.textContent='Select a cell or object in either view.';root.append(p);return}
  const heading=document.createElement('strong');heading.textContent=placements(f()).find(p=>same(p,selection))?.name||'Object';root.append(heading);
+ if(groupMembers(f(),selection).length>1)root.append(button('Select entire group',()=>{chooseMembers(groupMembers(f(),selection),obj.cell);refresh()}));
  const fields=document.createElement('div');fields.className='fields two';root.append(fields);
  const update=(key,v)=>change(()=>{if(selection.group==='exit'){if(key==='cell')f().exit=v;else if(key==='offset')f().exitOffset=v}else if(selection.group==='doors'){moveDoor(f(),selection.index,v)}else current()[key]=v});
  for(let i=0;i<2;i++)field(fields,i===0?'X':'Y',obj.cell[i],v=>{const c=[...obj.cell];c[i]=v;update('cell',c)},{type:'number',min:0,max:79,step:1});
@@ -183,7 +231,7 @@ function selectedPanel(){
  const actions=document.createElement('div');actions.className='subactions';root.append(actions);actions.append(button(selection.group==='decorations'?'Move freely (2D / 3D)':'Move on map',()=>setTool('move')));
  if(['decorations','lights','chests'].includes(selection.group))actions.append(button('Save prefab',()=>capturePrefab().catch(e=>message(e.message,true))));
  if(['decorations','lights','triggers','chests'].includes(selection.group))actions.append(button('Duplicate',()=>setTool('duplicate')));
- if(!['spawn','exit'].includes(selection.group))actions.append(button('Delete',()=>change(()=>{remove(f(),selection);selection=null;selectedCell=null;tool='select'}),'danger'));
+ if(!['spawn','exit'].includes(selection.group))actions.append(button('Delete',()=>change(()=>{remove(f(),selection);selection=null;multi=[];stamp=null;selectedCell=null;tool='select'}),'danger'));
  const array=selection.group==='enemies'?'patrol':selection.group==='items'&&game==='bell'?'alternates':null;
  if(array){actions.append(button(array==='patrol'?'+ Patrol point':'+ Alternate location',()=>setTool(array==='patrol'?'patrol':'alternate')));const p=document.createElement('p');p.className='help';p.textContent=array==='patrol'?'Patrol loops through these points:':'One pickup location is chosen per run:';root.append(p);for(const [i,c] of (obj[array]||[]).entries()){const b=button((i+1)+'. ['+c.join(', ')+'] ×',()=>change(()=>current()[array].splice(i,1)));b.className='tool';root.append(b)}}
 }
@@ -206,15 +254,15 @@ function enemyFields(){
 function renderHierarchy(){
  if(!project)return;const list=$('placements'),query=$('objectSearch').value.trim().toLowerCase(),filter=$('objectFilter').value;list.replaceChildren();
  for(const p of placements(f()).filter(p=>(!filter||p.group===filter)&&(!query||(p.name+' '+p.group+' '+p.cell.join(',')).toLowerCase().includes(query)))){
-  const b=button(marker[p.group]?.[0]+' · '+p.name,()=>{selection=p;selectedCell=p.cell;tool='select';refresh()});
-  const pos=document.createElement('span');pos.textContent=p.cell.join(', ');b.append(pos);b.setAttribute('aria-pressed',String(same(p,selection)));list.append(b)
+  const b=button(marker[p.group]?.[0]+' · '+p.name,e=>{chooseObject(p,e.ctrlKey||e.metaKey||$('multiSelect').checked);refresh()});
+  const pos=document.createElement('span');pos.textContent=p.cell.join(', ');b.append(pos);b.setAttribute('aria-pressed',String(isSelected(p)));list.append(b)
  }
  if(!list.children.length)list.textContent='No matching objects';
 }
 $('objectSearch').oninput=renderHierarchy;$('objectFilter').onchange=renderHierarchy;
 function refresh(){
  if(!project)return;projectHeader();const floor=f();options($('chapter'),project.campaign.chapters.map((c,i)=>({value:i,label:c.title})),chapter);options($('floor'),project.campaign.chapters[chapter].floors.map((f,i)=>({value:i,label:f.name})),floorIndex);$('addFloor').hidden=game==='bell';$('deleteFloor').hidden=game==='bell';$('deleteFloor').disabled=project.campaign.chapters[chapter].floors.length===1;$('width').value=floor.map[0].length;$('height').value=floor.map.length;$('mapTitle').textContent=floor.name;$('dimensions').textContent=floor.map[0].length+' × '+floor.map.length+' cells';
- if(selection&&!current())selection=null;if(selectedCell&&!floor.map[selectedCell[1]]?.[selectedCell[0]])selectedCell=null;renderTools();selectedPanel();renderHierarchy();
+ if(selection&&!current()){selection=null;multi=[]}if(selectedCell&&!floor.map[selectedCell[1]]?.[selectedCell[0]])selectedCell=null;renderTools();selectedPanel();renderHierarchy();
  floorFields();assetPanel();options($('enemyType'),Object.keys(project.enemies),$('enemyType').value);enemyFields();$('jsonPreview').textContent=JSON.stringify(project.campaign,(k,v)=>typeof v==='string'&&v.startsWith('data:')?'[embedded file — included in export]':v,2);$('undo').disabled=!undo.length;$('redo').disabled=!redo.length;draw();validateNow();refreshStudio();
 }
 const marker={spawn:['S','#d1fa64'],exit:['X','#ffcf5b'],enemies:['E','#ef7779'],items:['I','#70b9f5'],props:['P','#c7a3ed'],chests:['C','#e9ad62'],decorations:['D','#9dbcee'],lights:['L','#ffe680'],triggers:['T','#63e1cd']};
@@ -234,6 +282,7 @@ function draw(){
  for(const i of floor.items)for(const c of i.alternates||[]){ctx.strokeStyle='#70b9f5';ctx.lineWidth=2;ctx.strokeRect((c[0]+.2)*zoom,(c[1]+.2)*zoom,.6*zoom,.6*zoom)}
  for(const z of floor.soundZones||[]){ctx.strokeStyle='#75d9ed88';ctx.lineWidth=1.5;ctx.setLineDash([4,4]);ctx.beginPath();ctx.arc((z.cell[0]+.5)*zoom,(z.cell[1]+.5)*zoom,z.range*zoom,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#75d9ed';ctx.beginPath();ctx.arc((z.cell[0]+.5)*zoom,(z.cell[1]+.5)*zoom,4,0,Math.PI*2);ctx.fill()}
  if(selection?.group==='lights'&&current()){const l=current();ctx.strokeStyle=l.color+'a0';ctx.setLineDash([4,4]);ctx.beginPath();ctx.arc((l.cell[0]+.5)*zoom,(l.cell[1]+.5)*zoom,(l.range||4)*zoom,0,Math.PI*2);ctx.stroke();ctx.setLineDash([])}
+ for(const p of selectedMembers()){const o=getPlacement(f(),p),pos=objectPosition(o);ctx.strokeStyle='#d1fa64';ctx.lineWidth=2;ctx.beginPath();ctx.arc(pos.x*zoom,pos.y*zoom,Math.max(4,zoom*.14),0,Math.PI*2);ctx.stroke()}
  const obj=current()||(selectedCell?{cell:selectedCell}:null);if(obj){ctx.strokeStyle='#e8ffab';ctx.lineWidth=3;ctx.strokeRect(obj.cell[0]*zoom+1,obj.cell[1]*zoom+1,zoom-3,zoom-3)}
 }
 function coords(e){const r=canvas.getBoundingClientRect();return [Math.floor((e.clientX-r.left)/zoom),Math.floor((e.clientY-r.top)/zoom)]}
@@ -242,26 +291,28 @@ function clickCell(c,hit){
  if(hit?.liftDelta!==undefined&&tool==='move'&&selection?.group==='decorations'){change(()=>{const d=current();d.lift=Math.max(-.25,Math.min(2,Math.round(((d.lift||0)+hit.liftDelta)*100)/100));tool='select'});return}
  if(!project||loading||!f().map[c[1]]?.[c[0]]||tool==='pan')return;
  if(tool==='paint'){change(()=>paintBrush(c));return;}
- if(tool==='select'){selectedCell=c;const list=placements(f()).filter(p=>cellEq(p.cell,c));selection=hit?.placement?placements(f()).find(p=>same(p,hit.placement)):list[(list.findIndex(p=>same(p,selection))+1)%list.length]||null;refresh();return}
+ if(tool==='select'){selectedCell=c;const additive=hit?.additive||$('multiSelect').checked;const list=placements(f()).filter(p=>cellEq(p.cell,c)&&(!additive||groupable(f(),p)));const p=hit?.placement?placements(f()).find(p=>same(p,hit.placement)):list[(list.findIndex(p=>same(p,selection))+1)%list.length]||null;chooseObject(p,additive);refresh();return}
  if(tool==='targetDoor'){if(!f().doors.some(d=>cellEq(d,c))){message('Choose a door cell.',true);return}change(()=>{current().target=c;tool='select'});return}
+ if(tool==='stamp'){change(()=>{const refs=placeGroup(project,f(),stamp,c);compileProject(project);chooseMembers(refs,c);if($('repeatPlacement').checked)tool='stamp'});return}
+ if(tool==='groupMove'){const refs=selectedMembers(),pivot=groupPivot(f(),refs),pos=objectPosition(snappedPosition(hit?.x??c[0]+.5,hit?.y??c[1]+.5,+$('placementSnap').value));groupTransform({dx:pos.x-pivot.x,dy:pos.y-pivot.y});return}
  const precise=()=>{const d=current();if(selection.group==='decorations'&&hit&&Number.isFinite(hit.x)&&Number.isFinite(hit.y))selectedCell=moveDecoration(f(),d,hit.x,hit.y,+$('placementSnap').value)};
  const repeat=$('repeatPlacement').checked;
- if(tool==='prefab'){change(()=>{const p=prefabs.find(v=>v.id===$('prefabList').value);if(!p)throw Error('Choose a prefab.');selection=applyPrefab(project,f(),p,c,hit&&{...hit,snap:+$('placementSnap').value});selectedCell=c;precise();if(!repeat)tool='select'});return}
- if(tool==='duplicate'){change(()=>{selection=duplicateObject(f(),selection,c);selectedCell=c;precise();if(!repeat)tool='select'});return}
+ if(tool==='prefab'){change(()=>{const p=prefabs.find(v=>v.id===$('prefabList').value);if(!p)throw Error('Choose a prefab.');if(p.group==='assembly'){chooseMembers(placeGroup(project,f(),p,c,{validate:true}),c);if(repeat)tool='prefab'}else{multi=[];selection=applyPrefab(project,f(),p,c,hit&&{...hit,snap:+$('placementSnap').value});selectedCell=c;precise();if(!repeat)tool='select'}});return}
+ if(tool==='duplicate'){change(()=>{multi=[];selection=duplicateObject(f(),selection,c);selectedCell=c;precise();if(!repeat)tool='select'});return}
  if(tool==='move'||tool==='patrol'||tool==='alternate'){
   if(!current())return;change(()=>{if(!'.123RW'.includes(f().map[c[1]][c[0]]))throw Error('Choose a walkable cell.');if(tool==='move'){if(selection.group==='exit')f().exit=c;else if(selection.group==='doors'){if(f().map[c[1]][c[0]]!=='.')throw Error('Door needs floor.');moveDoor(f(),selection.index,c)}else if(selection.group==='decorations'){selectedCell=c;precise();if(!hit)current().cell=c}else current().cell=c;tool='select'}else{const k=tool==='patrol'?'patrol':'alternates';current()[k]??=[];current()[k].push(c)}});return
  }
- change(()=>{selection=place(f(),game,tool,c,$('type').value);selectedCell=c;precise();if(!repeat||!['decorations','lights','props','chests'].includes(tool))tool='select'});
+ change(()=>{multi=[];selection=place(f(),game,tool,c,$('type').value);selectedCell=c;precise();if(!repeat||!['decorations','lights','props','chests'].includes(tool))tool='select'});
 }
-canvas.addEventListener('pointerdown',e=>{if(!project||loading||e.button!==0||tool==='pan')return;e.preventDefault();const c=coords(e);if(tool==='paint'){canvas.setPointerCapture(e.pointerId);stroke={id:e.pointerId,last:c,old:clone(project),changed:paintBrush(c)};draw()}else{const r=canvas.getBoundingClientRect();clickCell(c,{x:(e.clientX-r.left)/zoom,y:(e.clientY-r.top)/zoom})}});
+canvas.addEventListener('pointerdown',e=>{if(!project||loading||e.button!==0||tool==='pan')return;e.preventDefault();const c=coords(e);if(tool==='paint'){canvas.setPointerCapture(e.pointerId);stroke={id:e.pointerId,last:c,old:clone(project),changed:paintBrush(c)};draw()}else{const r=canvas.getBoundingClientRect();clickCell(c,{x:(e.clientX-r.left)/zoom,y:(e.clientY-r.top)/zoom,additive:e.ctrlKey||e.metaKey})}});
 canvas.addEventListener('pointermove',e=>{if(!project)return;const c=coords(e);$('cursor').textContent='Cell ['+c.join(', ')+']';if(stroke?.id!==e.pointerId)return;const [x,y]=stroke.last,dx=c[0]-x,dy=c[1]-y,n=Math.max(Math.abs(dx),Math.abs(dy),1);for(let j=1;j<=n;j++)stroke.changed=paintBrush([Math.round(x+dx*j/n),Math.round(y+dy*j/n)])||stroke.changed;stroke.last=c;draw()});
 function endStroke(e){if(stroke?.id!==e.pointerId)return;if(stroke.changed){undo.push(stroke.old);if(undo.length>(Object.keys(project.campaign.assetLibrary||{}).length?15:50))undo.shift();redo=[];refresh();save()}stroke=null}
 for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,endStroke);
-$('selectTool').onclick=()=>setTool('select');$('panTool').onclick=()=>setTool('pan');$('game').onchange=()=>{save();load($('game').value)};$('chapter').onchange=()=>{chapter=+$('chapter').value;floorIndex=0;selection=null;selectedCell=null;refresh();save()};$('floor').onchange=()=>{floorIndex=+$('floor').value;selection=null;selectedCell=null;refresh();save()};
-$('addChapter').onclick=()=>change(()=>{const title=prompt('Chapter title','New chapter');if(!title?.trim())return;const map=blankFloor(game);if(game==='bell'&&!project.enemies['hall-monitor'])map.enemies[0].type=Object.keys(project.enemies)[0];project.campaign.chapters.push({id:'chapter-'+crypto.randomUUID().slice(0,8),title:title.trim().slice(0,80),opening:'Explore the chapter.',ending:'Chapter complete.',floors:[map]});chapter=project.campaign.chapters.length-1;floorIndex=0;selection=null;selectedCell=null;tool='select'});
-$('addFloor').onclick=()=>change(()=>{const a=project.campaign.chapters[chapter].floors;a.push(blankFloor(game));floorIndex=a.length-1;selection=null;selectedCell=null;tool='select'});
-$('deleteFloor').onclick=()=>{if(!project||game==='bell'||project.campaign.chapters[chapter].floors.length<=1)return;if(confirm('Delete this floor? You can undo this.'))change(()=>{project.campaign.chapters[chapter].floors.splice(floorIndex,1);floorIndex=Math.max(0,floorIndex-1);selection=null;selectedCell=null;tool='select'})};
-$('newFloor').onclick=()=>{if(confirm('Replace the selected floor with a blank one? You can undo this.'))change(()=>{const a=project.campaign.chapters[chapter].floors;a[floorIndex]=blankFloor(game);if(game==='bell'&&!project.enemies['hall-monitor'])a[floorIndex].enemies[0].type=Object.keys(project.enemies)[0];selection=null;selectedCell=null;tool='select'})};
+$('selectCellFurniture').onclick=()=>cellFurniture();$('duplicateCell').onclick=()=>cellFurniture(true);$('selectTool').onclick=()=>setTool('select');$('panTool').onclick=()=>setTool('pan');$('game').onchange=()=>{save();load($('game').value)};$('chapter').onchange=()=>{chapter=+$('chapter').value;floorIndex=0;selection=null;multi=[];stamp=null;selectedCell=null;refresh();save()};$('floor').onchange=()=>{floorIndex=+$('floor').value;selection=null;multi=[];stamp=null;selectedCell=null;refresh();save()};
+$('addChapter').onclick=()=>change(()=>{const title=prompt('Chapter title','New chapter');if(!title?.trim())return;const map=blankFloor(game);if(game==='bell'&&!project.enemies['hall-monitor'])map.enemies[0].type=Object.keys(project.enemies)[0];project.campaign.chapters.push({id:'chapter-'+crypto.randomUUID().slice(0,8),title:title.trim().slice(0,80),opening:'Explore the chapter.',ending:'Chapter complete.',floors:[map]});chapter=project.campaign.chapters.length-1;floorIndex=0;selection=null;multi=[];stamp=null;selectedCell=null;tool='select'});
+$('addFloor').onclick=()=>change(()=>{const a=project.campaign.chapters[chapter].floors;a.push(blankFloor(game));floorIndex=a.length-1;selection=null;multi=[];stamp=null;selectedCell=null;tool='select'});
+$('deleteFloor').onclick=()=>{if(!project||game==='bell'||project.campaign.chapters[chapter].floors.length<=1)return;if(confirm('Delete this floor? You can undo this.'))change(()=>{project.campaign.chapters[chapter].floors.splice(floorIndex,1);floorIndex=Math.max(0,floorIndex-1);selection=null;multi=[];stamp=null;selectedCell=null;tool='select'})};
+$('newFloor').onclick=()=>{if(confirm('Replace the selected floor with a blank one? You can undo this.'))change(()=>{const a=project.campaign.chapters[chapter].floors;a[floorIndex]=blankFloor(game);if(game==='bell'&&!project.enemies['hall-monitor'])a[floorIndex].enemies[0].type=Object.keys(project.enemies)[0];selection=null;multi=[];stamp=null;selectedCell=null;tool='select'})};
 $('reset').onclick=()=>{if(confirm('Discard this browser draft and reload the published JSON?'))load(game,true)};
 $('resize').onclick=()=>change(()=>resize(f(),+$('width').value,+$('height').value));$('undo').onclick=()=>restore(undo,redo);$('redo').onclick=()=>restore(redo,undo);$('zoomIn').onclick=()=>{zoom=Math.min(72,zoom+8);draw()};$('zoomOut').onclick=()=>{zoom=Math.max(12,zoom-8);draw()};$('enemyType').onchange=enemyFields;$('copyEnemy').onclick=()=>{if(!project)return;const id=$('enemyType').value,newId=prompt('New enemy ID (lowercase letters, digits, hyphens):',id+'-variant');if(!newId)return;if(!/^[a-z][a-z0-9-]*$/.test(newId)||Object.hasOwn(project.enemies,newId)){message('Choose a unique lowercase enemy ID.',true);return}change(()=>{project.enemies[newId]=clone(project.enemies[id]);project.enemies[newId].name+=' variant'});$('enemyType').value=newId;enemyFields()};$('validate').onclick=validateNow;
 function saveBlob(name,blob){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
@@ -280,9 +331,9 @@ async function releaseZip(snapshot){
 }
 $('export').onclick=()=>{if(project&&!loading)download(game+'-project.json',project)};$('exportCampaign').onclick=()=>{if(project&&!loading)download('campaign.json',project.campaign)};$('exportEnemies').onclick=()=>{if(project&&!loading)download('enemies.json',project.enemies)};$('import').onclick=()=>$('file').click();
 $('file').onchange=async()=>{try{if(loading)throw Error('Wait for the current game to load.');const file=$('file').files[0];if(!file)return;const data=JSON.parse(await file.text());let next;
- if(data.game&&data.campaign&&data.enemies){checkProject(data);if(confirm('Import this file as a new independent project?')){save();activateNamed({id:crypto.randomUUID(),project:{...data,title:data.title||file.name.replace(/\.json$/i,'')},chapter:0,floorIndex:0})}return}else if(!project)throw Error('Import a complete project when the published files cannot load.');else if(data.chapters){next={...clone(project),campaign:data}}else next={...clone(project),enemies:data};compileProject(next);normalizeProject(next);if(!confirm('Replace the current draft with the imported file?'))return;if(next.game!==game){save();game=next.game;$('game').value=game;undo=[];redo=[]}else if(project)beginEdit();project=next;chapter=floorIndex=0;selection=null;selectedCell=null;tool='select';document.querySelector('.workspace').inert=false;document.querySelector('.lower').inert=false;$('playtest').disabled=false;refresh();save()}catch(e){message('Import failed: '+e.message,true)}finally{$('file').value=''}};
+ if(data.game&&data.campaign&&data.enemies){checkProject(data);if(confirm('Import this file as a new independent project?')){save();activateNamed({id:crypto.randomUUID(),project:{...data,title:data.title||file.name.replace(/\.json$/i,'')},chapter:0,floorIndex:0})}return}else if(!project)throw Error('Import a complete project when the published files cannot load.');else if(data.chapters){next={...clone(project),campaign:data}}else next={...clone(project),enemies:data};compileProject(next);normalizeProject(next);if(!confirm('Replace the current draft with the imported file?'))return;if(next.game!==game){save();game=next.game;$('game').value=game;undo=[];redo=[]}else if(project)beginEdit();project=next;chapter=floorIndex=0;selection=null;multi=[];stamp=null;selectedCell=null;tool='select';document.querySelector('.workspace').inert=false;document.querySelector('.lower').inert=false;$('playtest').disabled=false;refresh();save()}catch(e){message('Import failed: '+e.message,true)}finally{$('file').value=''}};
 $('playtest').onclick=async()=>{try{const p=previewProject(project,chapter,floorIndex);save();await projectQueue;sessionStorage.setItem(playtestKey,JSON.stringify(p));location.assign(gamePath(game)+'?playtest=1'+(projectId?'&project='+encodeURIComponent(projectId):''))}catch(e){message('Cannot playtest: '+e.message,true)}};
-window.addEventListener('keydown',e=>{if(!project||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?restore(redo,undo):restore(undo,redo)}});
+window.addEventListener('keydown',e=>{if(!project||loading||document.querySelector('dialog[open]')||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='g'&&selectedMembers().length>1){e.preventDefault();makeGroup();return}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='d'&&selectedMembers().length>1){e.preventDefault();groupStamp();return}if(e.key==='Escape'){multi=[];$('multiSelect').checked=false;setTool('select');refresh();return}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?restore(redo,undo):restore(undo,redo)}});
 // ===== ASSET IMPORT AND INDIVIDUAL ASSIGNMENT =====
 function decorationOptions(){return [...models.map(m=>({value:m.pack+':'+m.id,label:m.name||m.id})),...Object.entries(project?.campaign.assetLibrary||{}).filter(([,a])=>a.kind==='character').map(([id,a])=>({value:'outdoor:'+id,label:a.name+' (imported)'}))]}
 function refreshStudio(){if(!project||viewMode==='map')return;studio.sync(project,f(),game+':'+chapter+':'+floorIndex,current()?.cell||selectedCell).catch(e=>{$('sceneStatus').textContent='3D design preview: '+e.message})}
