@@ -1,8 +1,11 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const mod=fs.readFileSync(new URL('../dist/cloud.js',import.meta.url),'utf8').replace("import {cloudConfig} from './cloud-config.js';","const cloudConfig={url:'',publishableKey:''};");
-const {ArcadeCloud,cloudConfigured,connectCloud}=await import('data:text/javascript;base64,'+Buffer.from(mod).toString('base64'));
+const {ArcadeCloud,cloudConfigured,connectCloud,signupMetadata}=await import('data:text/javascript;base64,'+Buffer.from(mod).toString('base64'));
 assert.equal(cloudConfigured,false);
+assert.deepEqual(signupMetadata(' Player_123 ','test-ticket'),{arcade_age_ticket:'test-ticket',arcade_username:'Player_123'});
+for(const name of ['', 'ab', 'a b', 'email@example.com', '<name>', 'a'.repeat(21)])assert.throws(()=>signupMetadata(name,'ticket'),/3–20/);
+assert.throws(()=>signupMetadata('GoodName',null),/eligibility/);
 assert.equal(await connectCloud(),null);
 const session={user:{id:'player-one'}};
 let username='TestPlayer',rows=[],calls=[],avatar='pilot',runs=0,upgrade=true,rejectScore=false,currentGame='coop';

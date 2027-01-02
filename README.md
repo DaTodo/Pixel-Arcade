@@ -25,6 +25,7 @@ Start with the [annotated code tour](docs/CODE_GUIDE.md). Use the separate [demo
 After editing the template or game metadata, run `npm run build:seo` and commit the generated files in dist. Run `npm run test:seo` to check their metadata and links. See [SEO setup](docs/SEO_SETUP.md).
 
 ## Online accounts and scores
+New registrations require a unique username (3–20 letters, numbers or underscores). The age-screening hook validates the username and a database trigger creates the player profile when the Auth account is inserted. Existing accounts without profiles can still choose a name after signing in. Email confirmation remains required.
 See SUPABASE_SETUP.md and the ordered migrations under supabase/migrations. Never rerun already applied migrations. Run `node tests/cloud.mjs` for the mocked cloud client checks.
 
 ## Dungeon Depths

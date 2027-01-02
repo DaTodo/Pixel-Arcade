@@ -10,7 +10,7 @@ import {gamePath} from './game-pages.js';
 import {ageEligibility,guestBlocked,blockGuestSignup} from './age-screen.js';
 import {CaptchaGate,createTurnstileLoader,captchaOptions} from './turnstile.js';
 import {turnstileSiteKey} from './turnstile-config.js';
-import {connectCloud,ArcadeCloud,cloudConfigured} from './cloud.js';
+import {connectCloud,ArcadeCloud,cloudConfigured,signupMetadata} from './cloud.js';
 // ===== SHARED GAME STATE AND CANVAS =====
 // $ is a shorthand for finding HTML elements by id; ctx is the shared 2D drawing context.
 const $=id=>document.getElementById(id), canvas=$('playfield'), ctx=canvas.getContext('2d');
@@ -159,7 +159,7 @@ $('ageForm').onsubmit=async e=>{
   if(!ticket){blockGuestSignup();showAgeStep();return}
   ageTicket=ticket;ageTicketUntil=Date.now()+14*60*1000;
   $('ageForm').hidden=true;$('ageGuest').hidden=true;$('authForm').hidden=false;
-  $('email').focus();
+  $('signupUsername').focus();
  }catch(e){if(request===ageRequest)$('ageStatus').textContent='Account registration is temporarily unavailable. Please try again or continue as a guest.'}
  finally{if(request===ageRequest)$('ageSubmit').disabled=false}
 };
@@ -169,6 +169,9 @@ function selectAuth(mode){
  $('loginTab').classList.toggle('activeTab',!signup);$('signupTab').classList.toggle('activeTab',signup);
  $('authSubmit').textContent=signup?'Create account':'Sign in';
  $('password').autocomplete=signup?'new-password':'current-password';
+ $('signupUsernameField').hidden=!signup;
+ $('signupUsername').disabled=!signup;$('signupUsername').required=signup;
+ $('signupUsername').value='';
  $('confirmPasswordField').hidden=!signup;
  $('confirmPassword').disabled=!signup;$('confirmPassword').required=signup;
  $('confirmPassword').value='';clearPasswordMismatch();hidePasswords();
@@ -186,6 +189,8 @@ $('authForm').onsubmit=async e=>{
  e.preventDefault();if(!cloud||$('authSubmit').disabled)return;
  const email=$('email').value.trim(),password=$('password').value,signup=authMode==='signup';
  if(signup&&(!ageTicket||Date.now()>=ageTicketUntil||guestBlocked())){showAgeStep();return}
+ let metadata;
+ if(signup){try{metadata=signupMetadata($('signupUsername').value,ageTicket)}catch(e){$('authStatus').textContent=e.message;$('signupUsername').focus();return}}
  clearPasswordMismatch();
  if(signup&&password!==$('confirmPassword').value){
   $('confirmPassword').setAttribute('aria-invalid','true');
@@ -197,12 +202,12 @@ $('authForm').onsubmit=async e=>{
  for(const control of controls)control.disabled=true;
  $('authStatus').textContent='Connecting…';
  try{
-  const result=signup?await cloud.client.auth.signUp({email,password,options:{emailRedirectTo:redirectUrl(),data:{arcade_age_ticket:ageTicket},...captchaOptions(captchaToken)}}):await cloud.client.auth.signInWithPassword({email,password,options:captchaOptions(captchaToken)});
+  const result=signup?await cloud.client.auth.signUp({email,password,options:{emailRedirectTo:redirectUrl(),data:metadata,...captchaOptions(captchaToken)}}):await cloud.client.auth.signInWithPassword({email,password,options:captchaOptions(captchaToken)});
   if(result.error)throw result.error;
   if(signup)selectAuth('login');
   $('password').value='';$('confirmPassword').value='';hidePasswords();
   $('authStatus').textContent=result.data.session?'Signed in.':'Check your email to confirm your account, then return to sign in.';
- }catch(e){if(signup){showAgeStep();$('ageStatus').textContent='Account registration did not complete. Check your details and complete the eligibility step again.';$('authStatus').textContent=e.message}else $('authStatus').textContent=e.message}finally{authCaptcha.reset();for(const control of controls)control.disabled=false}
+ }catch(e){if(signup){showAgeStep();$('ageStatus').textContent=(e.message||'Account registration did not complete.')+' Complete the eligibility step again to retry.'}else $('authStatus').textContent=e.message}finally{authCaptcha.reset();for(const control of controls)control.disabled=false}
 };
 $('resetButton').onclick=async()=>{
  if(!cloud||$('resetButton').disabled)return;
