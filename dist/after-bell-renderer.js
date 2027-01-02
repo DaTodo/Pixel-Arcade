@@ -1,3 +1,4 @@
+import {surfaceId} from './level-assets.js';
 // Three.js is loaded only when this optional 3D game is started.
 // Pinned MIT-licensed release; no other arcade game requires this CDN.
 import {UNIT,doorLeaf} from './after-bell.js';
@@ -11,6 +12,7 @@ export async function loadThree(){return import(THREE_URL)}
 const rand=(seed)=>()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
 // ===== THREE.JS SCENE =====
 // Rendering reads the model; it does not decide gameplay, movement or collisions.
+const surface=(renderer,key,x,y,fallback)=>{const id=surfaceId(renderer.model.floor,key,x,y);return id?renderer.assets.material(id):fallback};
 export class BellRenderer{
  // Create camera, GPU renderer, lighting, materials, scene and reusable meshes.
  constructor(T,host,model){
@@ -19,7 +21,7 @@ export class BellRenderer{
   this.renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});this.renderer.domElement.id='bellScene';this.renderer.domElement.dataset.monitorModel='fallback';this.renderer.domElement.setAttribute('aria-hidden','true');this.renderer.outputColorSpace=T.SRGBColorSpace;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.2;
   this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFSoftShadowMap;
   host.prepend(this.renderer.domElement);this.materials=[];this.textures=[];this.geometries=[];this.batches=new Map();this.unitGeometry=new T.BoxGeometry(1,1,1);this.geometries.push(this.unitGeometry);
-  this.assets=new MaterialLibrary(T,this.renderer.capabilities.getMaxAnisotropy());
+  this.assets=new MaterialLibrary(T,this.renderer.capabilities.getMaxAnisotropy(),model.floor?.assetLibrary);
   this.models=new ModelLibrary(T);this.disposed=false;
   this.scene.add(new T.HemisphereLight(0x7999ac,0x453c32,.46));
   this.flashlight=new T.SpotLight(0xffefd3,125,20,.50,.72,2);this.flashlight.castShadow=true;this.flashlight.shadow.mapSize.set(512,512);this.flashlight.shadow.bias=-.00045;this.flashlight.shadow.normalBias=.025;this.scene.add(this.flashlight,this.flashlight.target);
@@ -56,8 +58,8 @@ export class BellRenderer{
  // For each open cell, create floor/ceiling and only walls adjacent to solid cells.
  build(map){
   const U=UNIT,wall=this.assets.material('school-painted-wall',{fallbackMap:this.texture('wall')}),floor=this.assets.material('school-terrazzo',{fallbackMap:this.texture('floor')}),ceil=this.assets.material('school-acoustic-ceiling',{fallbackMap:this.texture('ceiling')}),trim=this.mat(0x394749),metal=this.assets.material('school-painted-steel'),dark=this.mat(0x27353a),wood=this.assets.material('school-varnished-wood'),paper=this.mat(0xbcc0b0),lamp=this.mat(0xacc6bc,{emissive:0x7eaaa2,emissiveIntensity:1.1});
-  for(let y=0;y<map.length;y++)for(let x=0;x<map[y].length;x++){if(map[y][x])continue;const X=(x+.5)*U,Z=(y+.5)*U;this.put(floor,X,-.08,Z,U,.16,U,0,false);this.put(ceil,X,3.18,Z,U,.13,U,0,false);
-   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]])if(map[y+dy]?.[x+dx]!==0){const wx=X+dx*U/2,wz=Z+dy*U/2;this.put(wall,wx,1.56,wz,U,3.12,.14,dx?Math.PI/2:0);this.put(trim,wx,.09,wz,U,.13,.18,dx?Math.PI/2:0)}
+  for(let y=0;y<map.length;y++)for(let x=0;x<map[y].length;x++){if(map[y][x])continue;const X=(x+.5)*U,Z=(y+.5)*U;this.put(surface(this,'floor',x,y,floor),X,-.08,Z,U,.16,U,0,false);this.put(surface(this,'ceiling',x,y,ceil),X,3.18,Z,U,.13,U,0,false);
+   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]])if(map[y+dy]?.[x+dx]!==0){const wx=X+dx*U/2,wz=Z+dy*U/2;this.put(surface(this,'wall',x+dx,y+dy,wall),wx,1.56,wz,U,3.12,.14,dx?Math.PI/2:0);this.put(trim,wx,.09,wz,U,.13,.18,dx?Math.PI/2:0)}
   }
   for(const {x,y} of this.model.props.filter(p=>p.type==='light')){
    const X=x*U,Z=y*U;this.put(dark,X,3.05,Z,1.3,.14,.38);this.put(lamp,X,2.97,Z,1.13,.045,.24,0,false);
@@ -79,7 +81,7 @@ export class BellRenderer{
   for(const d of model.doors){
    const [h]=doorLeaf(d,0),g=new T.Group();g.position.set(h.x*U,0,h.y*U);this.scene.add(g);
    const width=.68*U;
-   this.mesh(new T.BoxGeometry(width,2.45,.10),wood,g,width/2,1.225,0);
+   this.mesh(new T.BoxGeometry(width,2.45,.10),surface(this,'door',d.x,d.y,wood),g,width/2,1.225,0);
    this.mesh(new T.BoxGeometry(.35,.58,.112),windowMat,g,width*.72,1.75,0);
    for(const z of [-.085,.085])this.mesh(new T.BoxGeometry(.19,.06,.10),plate,g,width*.86,1.08,z);
    this.doorMeshes.push(g);
@@ -105,9 +107,16 @@ export class BellRenderer{
  // visible until all five animation pivots are available; no gameplay changes.
  async loadMonitorModel(){
   try{
-   const root=await this.models.create('characters',this.model.enemy.stats.model);
+   const root=await this.models.create('characters',this.model.enemy.stats.model,this.model.floor.assetLibrary);
    if(this.disposed)return;
-   const rig=monitorRig(root);
+   const custom=this.model.enemy.stats.model.startsWith('custom-');
+   let rig=monitorRig(root);
+   if(custom){ // Normalize imported static models to the default monitor height.
+    const box=new this.T.Box3().setFromObject(root),size=box.getSize(new this.T.Vector3()),center=box.getCenter(new this.T.Vector3());
+    if(!Number.isFinite(size.y)||size.y<=0)throw Error('Empty character');
+    const scale=2.35/size.y;root.scale.setScalar(scale);root.position.set(-center.x*scale,-box.min.y*scale,-center.z*scale);const holder=new this.T.Group();holder.add(root);root.name=this.model.enemy.stats.model;
+    holder.position.copy(this.enemy.position);holder.rotation.copy(this.enemy.rotation);this.scene.remove(this.enemy);this.scene.add(holder);this.enemy=holder;this.monitorRig=null;this.renderer.domElement.dataset.monitorModel=root.name;return;
+   }
    if(!rig)throw new Error('Hall monitor is missing animation pivots');
    root.position.copy(this.enemy.position);root.rotation.copy(this.enemy.rotation);root.rotation.x=0;
    this.scene.remove(this.enemy);this.scene.add(root);this.enemy=root;this.monitorRig=rig;this.head=rig.head;this.arms=rig.arms;this.legs=rig.legs;this.renderer.domElement.dataset.monitorModel=root.name;
@@ -150,6 +159,7 @@ export class BellRenderer{
   // Distance-driven stride plus eased articulated poses. Navigation, collisions
   // and enemy state are still calculated entirely by AfterBell.enemyStep().
   const e=model.enemy,dt=Math.max(0,Math.min(.1,t-this.lastMonitorTime));this.lastMonitorTime=t;
+  if(!this.monitorRig)this.enemy.rotation.y=Math.PI/2-e.angle;
   const height=poseMonitor(this.monitorRig,{time:t,distance:e.walk,moving:e.moving,state:e.state,look:e.look,caught:!!model.caught,heading:Math.PI/2-e.angle},dt);
   this.enemy.position.set(e.x*U,height,e.y*U);
   for(const i of model.items){const g=this.items.get(i.id);g.visible=!i.taken;g.rotation.y=t*.8;g.position.y=.62+Math.sin(t*1.6)*.05}

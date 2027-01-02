@@ -1,3 +1,4 @@
+import {validateAssetLibrary,compileAppearance,modelId} from './level-assets.js';
 // Convert human-editable JSON into the simulation's numeric tile grid and centered coordinates.
 // No DOM or network dependencies: the same validation runs in the browser and Node.
 import {check,str,list,num,own,compileGrid,compileChapters} from './level-schema.js';
@@ -13,15 +14,17 @@ export function compileDungeonData(campaign,definitions){
   for(const k of ['hp','ac','damage','movement','speed','xp','score'])stat[k]=num(e[k],id+' '+k,k==='xp'||k==='score'?0:.01,100000);
   enemyStats[id]=stat;
  }
+ const assets=validateAssetLibrary(campaign.assetLibrary);
+ for(const stat of Object.values(enemyStats))modelId(stat.model,assets);
  const chapters=compileChapters(campaign,(f,at)=>{
    const {map,point,doors}=compileGrid(f,at);
    const required=list(f.required??[],at+' required');check(required.every(k=>['sigil','relic','wardenDefeated'].includes(k)),at+' unknown exit requirement');
    const items=list(f.items??[],at+' items').map(e=>{check(['potion','coins','sigil','relic'].includes(e.type),at+' unknown item '+e.type);return {type:e.type,...point(e.cell,'item')}});
-   const enemies=list(f.enemies??[],at+' enemies').map(e=>{check(own(enemyStats,e.type),at+' unknown enemy '+e.type);const p=point(e.cell,'enemy');return {type:e.type,...p,angle:num(e.angle??0,at+' enemy angle'),patrol:[p,...list(e.patrol??[],at+' patrol').map(c=>point(c,'patrol'))]}});
+   const enemies=list(f.enemies??[],at+' enemies').map(e=>{check(own(enemyStats,e.type),at+' unknown enemy '+e.type);const p=point(e.cell,'enemy');return {type:e.type,...p,...(e.model?{model:modelId(e.model,assets)}:{}),angle:num(e.angle??0,at+' enemy angle'),patrol:[p,...list(e.patrol??[],at+' patrol').map(c=>point(c,'patrol'))]}});
    for(const k of ['sigil','relic'])if(required.includes(k))check(items.some(e=>e.type===k),at+' missing required '+k);
    if(required.includes('wardenDefeated'))check(enemies.some(e=>e.type==='warden'),at+' missing required warden');
    check(['slate','ember'].includes(f.theme),at+' unknown theme');
-   return {name:str(f.name,at+' name'),story:str(f.story,at+' story'),map,spawn:{...point(f.spawn?.cell,'spawn'),angle:num(f.spawn?.angle??0,at+' spawn angle')},enemies,items,doors,chests:list(f.chests??[],at+' chests').map(e=>({...point(e.cell,'chest'),gold:num(e.gold??0,at+' chest gold',0),heal:num(e.heal??0,at+' chest heal',0),loot:e.loot??null})),exit:point(f.exit,'exit'),theme:f.theme,goal:str(f.goal,at+' goal'),required,lockedMessage:f.lockedMessage??'Complete the floor objective to unlock the exit.'};
+   return {...compileAppearance(f,map,assets,'depths'),name:str(f.name,at+' name'),story:str(f.story,at+' story'),map,spawn:{...point(f.spawn?.cell,'spawn'),angle:num(f.spawn?.angle??0,at+' spawn angle')},enemies,items,doors,chests:list(f.chests??[],at+' chests').map(e=>({...point(e.cell,'chest'),gold:num(e.gold??0,at+' chest gold',0),heal:num(e.heal??0,at+' chest heal',0),loot:e.loot??null})),exit:point(f.exit,'exit'),theme:f.theme,goal:str(f.goal,at+' goal'),required,lockedMessage:f.lockedMessage??'Complete the floor objective to unlock the exit.'};
  });
  return {chapters,enemyStats};
 }

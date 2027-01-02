@@ -13,26 +13,27 @@ const browserFetch=(...args)=>globalThis.fetch(...args);
 export async function getModelCatalog(fetcher=browserFetch){
  const response=await fetcher(new URL('catalog.json',BASE));if(!response.ok)throw new Error('Model catalog unavailable');return response.json();
 }
-export function decodePack(buffer,T){
+export function decodePack(buffer,T,{staticOnly=false}={}){
  const v=new DataView(buffer);
  if(v.byteLength<28||v.getUint32(0,true)!==0x46546c67||v.getUint32(4,true)!==2||v.getUint32(8,true)!==buffer.byteLength)throw new Error('Invalid GLB header');
  const jsonLength=v.getUint32(12,true),binHeader=20+jsonLength;
  if(v.getUint32(16,true)!==0x4e4f534a||binHeader+8>v.byteLength||v.getUint32(binHeader+4,true)!==0x004e4942)throw new Error('Invalid GLB chunks');
  const doc=JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,20,jsonLength))),binStart=binHeader+8,binLength=v.getUint32(binHeader,true);
  if(binStart+binLength!==buffer.byteLength)throw new Error('Invalid GLB binary size');
+ if(staticOnly&&(doc.skins?.length||doc.animations?.length||doc.extensionsRequired?.length||doc.nodes?.some(n=>n.matrix||n.skin!==undefined||n.weights)||doc.meshes?.some(m=>m.primitives.some(p=>p.targets))))throw Error('Only unanimated GLB meshes with simple transforms are supported');
  const geometries=new Set(),materials=new Set(),textures=new Set(),root=new T.Group();let disposed=false;
  try{
   // GLB images are original embedded PNGs. No external URLs are loaded.
   // Node tests can decode the geometry without a DOM/image loader.
   const texs=(doc.textures||[]).map(d=>{
-   const uri=doc.images?.[d.source]?.uri;
-   if(typeof uri!=='string'||!uri.startsWith('data:image/png;base64,'))throw new Error('Unsupported pack image');
+   const img=doc.images?.[d.source];let uri=img?.uri;if(!uri&&img?.bufferView!==undefined){const b=doc.bufferViews[img.bufferView],arr=new Uint8Array(buffer,binStart+(b.byteOffset||0),b.byteLength);if(['image/png','image/jpeg'].includes(img.mimeType))uri='data:'+img.mimeType+';base64,'+btoa(Array.from(arr,c=>String.fromCharCode(c)).join(''))}
+   if(typeof uri!=='string'||!/^data:image\/(png|jpeg);base64,/.test(uri))throw new Error('Unsupported pack image');
    if(typeof document==='undefined')return null;
    const texture=new T.TextureLoader().load(uri,loaded=>{if(disposed)loaded.dispose()},undefined,()=>{});
    texture.colorSpace=T.SRGBColorSpace;texture.flipY=false;texture.wrapS=texture.wrapT=T.RepeatWrapping;texture.anisotropy=2;textures.add(texture);return texture;
   });
-  const mats=doc.materials.map(d=>{
-   const p=d.pbrMetallicRoughness;const m=new T.MeshStandardMaterial({color:new T.Color(...p.baseColorFactor.slice(0,3)),roughness:p.roughnessFactor,metalness:p.metallicFactor,map:texs[p.baseColorTexture?.index]||null});
+  const mats=(doc.materials||[]).map(d=>{
+   const p=d.pbrMetallicRoughness||{};const m=new T.MeshStandardMaterial({color:new T.Color(...(p.baseColorFactor||[1,1,1,1]).slice(0,3)),roughness:p.roughnessFactor??1,metalness:p.metallicFactor??0,map:texs[p.baseColorTexture?.index]||null});
    if(d.emissiveFactor)m.emissive.setRGB(...d.emissiveFactor);
    materials.add(m);return m;
   });
@@ -40,20 +41,22 @@ export function decodePack(buffer,T){
   function getAttr(i){
    if(attrs.has(i))return attrs.get(i);
    const a=doc.accessors[i],view=doc.bufferViews[a.bufferView],offset=(view.byteOffset||0)+(a.byteOffset||0);
-   const width={SCALAR:1,VEC2:2,VEC3:3}[a.type],ArrayType={5126:Float32Array,5123:Uint16Array}[a.componentType],bytes=a.count*width*(ArrayType?.BYTES_PER_ELEMENT||0);
+   const width={SCALAR:1,VEC2:2,VEC3:3}[a.type],ArrayType={5126:Float32Array,5123:Uint16Array,5125:Uint32Array,5121:Uint8Array}[a.componentType],bytes=a.count*width*(ArrayType?.BYTES_PER_ELEMENT||0);
    if(!width||!ArrayType||view.buffer!==0||view.byteStride||offset%ArrayType.BYTES_PER_ELEMENT||offset+bytes>binLength||bytes+(a.byteOffset||0)>view.byteLength)throw new Error('Unsupported pack attribute');
    const attr=new T.BufferAttribute(new ArrayType(buffer,binStart+offset,a.count*width),width);attrs.set(i,attr);return attr;
   }
+  const defaultMat=new T.MeshStandardMaterial({color:0xffffff});materials.add(defaultMat);
   const meshes=doc.meshes.map(mesh=>mesh.primitives.map(p=>{
    if(p.mode!==undefined&&p.mode!==4)throw new Error('Unsupported pack primitive');
-   const g=new T.BufferGeometry();geometries.add(g);g.setAttribute('position',getAttr(p.attributes.POSITION));g.setAttribute('normal',getAttr(p.attributes.NORMAL));if(p.attributes.TEXCOORD_0!==undefined)g.setAttribute('uv',getAttr(p.attributes.TEXCOORD_0));if(p.indices!==undefined)g.setIndex(getAttr(p.indices));g.computeBoundingSphere();
-   return {geometry:g,material:mats[p.material]};
+   const g=new T.BufferGeometry();geometries.add(g);g.setAttribute('position',getAttr(p.attributes.POSITION));if(p.attributes.NORMAL!==undefined)g.setAttribute('normal',getAttr(p.attributes.NORMAL));if(p.attributes.TEXCOORD_0!==undefined)g.setAttribute('uv',getAttr(p.attributes.TEXCOORD_0));if(p.indices!==undefined)g.setIndex(getAttr(p.indices));if(p.attributes.NORMAL===undefined)g.computeVertexNormals();g.computeBoundingSphere();
+   return {geometry:g,material:mats[p.material]||defaultMat};
   }));
-  function node(i){
+  function node(i,ancestors=[]){
+   if(ancestors.includes(i)||ancestors.length>64)throw Error('Invalid model hierarchy');
    const d=doc.nodes[i],g=new T.Group();g.name=d.name||'';
    if(d.translation)g.position.fromArray(d.translation);if(d.rotation)g.quaternion.fromArray(d.rotation);if(d.scale)g.scale.fromArray(d.scale);
    if(d.mesh!==undefined)for(const p of meshes[d.mesh]){const m=new T.Mesh(p.geometry,p.material);m.castShadow=true;m.receiveShadow=true;g.add(m)}
-   for(const child of d.children||[])g.add(node(child));return g;
+   for(const child of d.children||[])g.add(node(child,[...ancestors,i]));return g;
   }
   for(const index of doc.scenes[doc.scene||0].nodes)root.add(node(index));
   return {root,dispose(){disposed=true;for(const g of geometries)g.dispose();for(const m of materials)m.dispose();for(const t of textures)t.dispose()}};
@@ -72,7 +75,11 @@ export class ModelLibrary{
   }
   return this.packs.get(pack);
  }
- async create(pack,id){
+ async create(pack,id,custom){
+  if(custom?.[id]?.kind==='character'){
+   if(this.disposed)throw Error('Model library disposed');
+   const key='custom:'+id;if(!this.packs.has(key)){const bytes=Uint8Array.from(atob(custom[id].data.split(',')[1]),c=>c.charCodeAt(0));const decoded=decodePack(bytes.buffer,this.T,{staticOnly:true});this.loaded.add(decoded);this.packs.set(key,Promise.resolve(decoded))}return (await this.packs.get(key)).root.clone(true);
+  }
   const {root}=await this.loadPack(pack);if(this.disposed)throw new Error('Model library disposed');
   const model=root.children.find(n=>n.name===id);if(!model)throw new Error('Unknown model: '+id);
   return model.clone(true); // new transforms; shared geometry and materials

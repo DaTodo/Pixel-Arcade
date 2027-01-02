@@ -1,3 +1,5 @@
+import {surfaceId} from './level-assets.js';
+import {MaterialLibrary} from './assets/3d/material-library.js';
 // Real-time Three.js environment for Dungeon Depths. The existing RPG model
 // remains authoritative for collisions, doors, elevation, stealth and combat.
 import {FOV_PLANE,groundHeight,walkableTile,surfaceHeight,doorSegments,clamp} from './raycast.js';
@@ -86,7 +88,7 @@ export class DungeonWorld{
  }
  useAsset(holder,pack,id,w,h,d,uniform=false,onReady=null){
   const epoch=this.epoch;
-  const job=this.models.create(pack,id).then(root=>{
+  const job=this.models.create(pack,id,this.assetLibrary).then(root=>{
    if(this.disposed||epoch!==this.epoch)return false;
    const fitted=this.fit(root,w,h,d,uniform);holder.clear();holder.add(fitted);if(onReady)onReady(root);return true;
   }).catch(()=>false);this.pending.push(job);
@@ -95,28 +97,30 @@ export class DungeonWorld{
   const holder=new this.T.Group();holder.position.set(x,y,z);this.level.add(holder);this.cube(holder,fallback,0,h/2,0,w,h,d);this.useAsset(holder,'dungeon',id,w,h,d,uniform);return holder;
  }
  loadFloor(game){
-  this.epoch++;this.floorMap=game.map;if(this.level)this.scene.remove(this.level);this.level=new this.T.Group();this.scene.add(this.level);this.objects.clear();this.enemies.clear();this.doors=[];this.pending=[];this.batches.clear();
+  this.epoch++;this.floorMap=game.map;this.assetLibrary=game.floor?.assetLibrary;this.surfaceLibrary?.dispose();this.surfaceLibrary=null;
+  const surf=(key,x,y,fallback)=>{const id=surfaceId(game.floor,key,x,y);if(!id)return fallback;this.surfaceLibrary??=new MaterialLibrary(this.T,4,this.assetLibrary);return this.surfaceLibrary.material(id)};
+  if(this.level)this.scene.remove(this.level);this.level=new this.T.Group();this.scene.add(this.level);this.objects.clear();this.enemies.clear();this.doors=[];this.pending=[];this.batches.clear();
   const map=game.map,open=(x,y)=>walkableTile(map[y]?.[x])||[2,10].includes(map[y]?.[x]);
   // Draw solid wall cells only when adjacent to reachable space. Floor risers
   // follow groundHeight() and barricades follow surfaceHeight().
   for(let y=0;y<map.length;y++)for(let x=0;x<map[y].length;x++){
    const tile=map[y][x],X=(x+.5)*U,Z=(y+.5)*U,e=groundHeight(map,x+.5,y+.5)*U;
    if(open(x,y)){
-    this.batch(this.floorMat,X,e-.075,Z,U,.15,U,false);this.batch(this.ceiling,X,U+.075,Z,U,.15,U,false);
-    if(e>0)this.batch(this.stone,X,e/2-.035,Z,U,e+.07,U);
+    this.batch(surf('floor',x,y,this.floorMat),X,e-.075,Z,U,.15,U,false);this.batch(surf('ceiling',x,y,this.ceiling),X,U+.075,Z,U,.15,U,false);
+    if(e>0)this.batch(surf('wall',x,y,this.stone),X,e/2-.035,Z,U,e+.07,U);
     if(tile===8)this.prop('stone-rubble',X,Z,.015,U*.78,U*.16,U*.76,this.rubble,true);
     if(tile===9)this.batch(this.water,X,.015,Z,U*.98,.03,U*.98,false);
     if(tile===10)this.prop('dungeon-crate',X,Z,0,U*.98,surfaceHeight(map,x+.5,y+.5)*U,U*.98,this.wood);
    }else if([3,4].includes(tile)){
     this.prop(tile===3?'stone-pillar':'dungeon-crate',X,Z,0,U,U,U,tile===3?this.stone:this.wood);
-    this.batch(this.ceiling,X,U+.075,Z,U,.15,U,false);
-   }else if(tile===1&&[[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>open(x+dx,y+dy)))this.batch(this.stone,X,U*.5,Z,U,U,U);
+    this.batch(surf('ceiling',x,y,this.ceiling),X,U+.075,Z,U,.15,U,false);
+   }else if(tile===1&&[[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>open(x+dx,y+dy)))this.batch(surf('wall',x,y,this.stone),X,U*.5,Z,U,U,U);
   }
   this.flush();
   for(const d of game.doors){
    const group=new this.T.Group();this.level.add(group);
    const segments=doorVisual(d).map(seg=>{
-    const box=this.cube(group,seg.kind==='panel'?this.wood:this.stone,seg.x,seg.y,seg.z,seg.length,seg.height,seg.kind==='panel'?.045*U:.16*U,seg.yaw);
+    const box=this.cube(group,seg.kind==='panel'?surf('door',d.x,d.y,this.wood):this.stone,seg.x,seg.y,seg.z,seg.length,seg.height,seg.kind==='panel'?.045*U:.16*U,seg.yaw);
     if(seg.kind==='panel'){for(const v of [-.10,.15])this.cube(box,this.iron,0,v,.58,.92,.055,.22,0,false);this.ball(box,this.gold,.34,.01,.75,.04,.04,.24)}
     return box;
    });this.doors.push({model:d,segments});
@@ -182,7 +186,7 @@ export class DungeonWorld{
   return true;
  }
  dispose(){
-  if(this.disposed)return;this.disposed=true;this.epoch++;this.models.dispose();for(const m of this.materials)m.dispose();for(const g of this.geometries)g.dispose();for(const t of this.textures)t.dispose();this.scene.clear();this.objects.clear();this.enemies.clear();
+  if(this.disposed)return;this.disposed=true;this.epoch++;this.models.dispose();this.surfaceLibrary?.dispose();for(const m of this.materials)m.dispose();for(const g of this.geometries)g.dispose();for(const t of this.textures)t.dispose();this.scene.clear();this.objects.clear();this.enemies.clear();
  }
 }
 // Own the WebGL canvas and its lifetime. The 640×384 HUD stays on its original
