@@ -78,7 +78,7 @@ export class ModelLibrary{
  async create(pack,id,custom){
   if(custom?.[id]?.kind==='character'){
    if(this.disposed)throw Error('Model library disposed');
-   const key='custom:'+id;if(!this.packs.has(key)){const bytes=Uint8Array.from(atob(custom[id].data.split(',')[1]),c=>c.charCodeAt(0));const decoded=decodePack(bytes.buffer,this.T,{staticOnly:true});this.loaded.add(decoded);this.packs.set(key,Promise.resolve(decoded))}return (await this.packs.get(key)).root.clone(true);
+   const key='custom:'+id;if(!this.packs.has(key)){const promise=(async()=>{const data=custom[id].data;let bytes;if(data.startsWith('data:'))bytes=Uint8Array.from(atob(data.split(',')[1]),c=>c.charCodeAt(0)).buffer;else{if(!/^\/(?:studio\/api\/blob|assets\/studio-releases)\/[a-f0-9]{64}\.glb$/.test(data))throw Error('Invalid model URL');const r=await this.fetcher(data);if(!r.ok)throw Error('Model asset unavailable: '+id);bytes=await r.arrayBuffer()}if(this.disposed)throw Error('Model library disposed');const decoded=decodePack(bytes,this.T,{staticOnly:true});this.loaded.add(decoded);return decoded})();this.packs.set(key,promise);promise.catch(()=>{if(this.packs.get(key)===promise)this.packs.delete(key)})}return (await this.packs.get(key)).root.clone(true);
   }
   const {root}=await this.loadPack(pack);if(this.disposed)throw new Error('Model library disposed');
   const model=root.children.find(n=>n.name===id);if(!model)throw new Error('Unknown model: '+id);

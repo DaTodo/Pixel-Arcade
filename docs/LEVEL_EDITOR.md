@@ -260,3 +260,58 @@ write credential and no public user-creation/share-link platform.
 - `dist/assets/3d/studio-animation.js`: per-character animation overrides.
 - `src/studio-access.js`, `src/worker.js`, `wrangler.jsonc`: server-side owner access.
 - `tests/studio-phase8.mjs`, `tests/studio-access.mjs`: feature and authorization tests.
+
+## Private R2 asset manager
+
+1. In the Cloudflare dashboard, open **R2 Object Storage**. Activate R2 only
+   after reviewing the billing terms/free allowances.
+2. Create a **Standard** bucket called `retroplayforge-studio`. Leave public
+   access and the public development URL disabled. Do not generate API keys.
+3. Bind it to the existing `retroplayforge` Worker under variable
+   `STUDIO_ASSETS`, type **R2 bucket**. The durable Wrangler configuration is:
+   
+   ```json
+   "r2_buckets": [
+     { "binding": "STUDIO_ASSETS", "bucket_name": "retroplayforge-studio" }
+   ]
+   ```
+
+   Add the binding to `wrangler.jsonc` after the bucket exists; a redeployment
+   then preserves it. Until the binding is present, the Worker returns a clear
+   unavailable status and Studio supports its previous local embedded mode.
+4. Sign in as the arcade owner and open Studio. Choose **Private cloud library**.
+   Download the 1K ZIP from your asset source and drag it into the importer.
+   Review detected assets, set source/creator and license, then optimize/import.
+   The catalog is stored as small R2 JSON manifests, so no database migration
+   or extra Supabase storage is required. Project drafts remain local.
+
+Optimization: economy mode caps color/NormalGL at 1024px and roughness/metalness
+at 512px, target sizes 180/220/80 KiB respectively; it chooses WebP with adaptive
+quality/downscaling or retains a smaller suitable original. Detail mode allows
+up to 2048px. The actual optimized byte sizes are shown after import; target
+sizes are not guaranteed. ZIP archive files are never stored. Preview images,
+unsupported application files, AO, height/displacement and DirectX normals
+are skipped for named PBR sets. The runtime supports color, NormalGL,
+roughness and metalness. Import static compatible GLBs as-is; arbitrary
+animations, Draco/meshopt, rigged GLBs and mesh simplification are not supported.
+OGG/MP3 are retained; WAV can be downsampled to 24 kHz PCM, retaining up to two
+channels. Convert large sounds to OGG/MP3 offline for more substantial savings.
+
+R2 keys contain SHA-256 hashes, so identical optimized bytes are stored once,
+even across projects. The Studio displays current bucket occupancy, with an
+8 GB upload target and 12 MiB per-file / 24 MiB per-request limits. The target
+is an app-level check, not a Cloudflare billing cap or account-wide meter;
+concurrent writes, other buckets, operation usage and peak monthly occupancy
+can affect the bill. Only authorized owner requests can list, upload or read
+the files; use the Cloudflare dashboard to monitor actual account usage.
+The library deliberately has no destructive delete action to avoid breaking
+saved projects; removing an asset from a project does not delete its blob.
+Use the explicit **Prepare release** workflow to download a ZIP containing
+cloud files under `dist/assets/studio-releases/` and reviewed JSON referencing
+those paths. This is a manual release package, not direct public publishing.
+Keep private draft JSON backups and the R2 bucket; raw project JSON containing
+private references is not a standalone backup of the binaries.
+
+Code: `dist/level-editor/asset-import.js` (ZIP parsing and optimization),
+`cloud-assets.js` (owner-only API client), `src/studio-storage.js`
+(R2 upload/catalog/usage), `tests/asset-import.mjs`, `tests/studio-storage.mjs`.

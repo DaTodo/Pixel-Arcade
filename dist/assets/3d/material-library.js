@@ -24,13 +24,13 @@ export class MaterialLibrary{
   const T=this.T,c=this.custom[id],d=MATERIALS[id]||(c?.kind==='material'?{color:0xffffff,roughness:.85,metalness:0,normalStrength:1}:null);if(!d)throw new Error('Unknown material: '+id);
   const m=new T.MeshStandardMaterial({color:fallbackMap?0xffffff:d.color,map:fallbackMap,roughness:d.roughness,metalness:d.metalness,normalScale:new T.Vector2(d.normalStrength,d.normalStrength)});
   this.materials.set(id,m);
-  for(const [file,slot] of [['color','map'],['normal','normalMap'],['roughness','roughnessMap']]){
-   const url=c?.kind==='material'?c[file]:new URL('./materials/'+id+'/'+file+'.webp',import.meta.url).href;if(!url)continue;
+  for(const [file,slot] of [['color','map'],['normal','normalMap'],['roughness','roughnessMap'],['metalness','metalnessMap']]){
+   if(file==='metalness'&&!c)continue;const url=c?.kind==='material'?c[file]:new URL('./materials/'+id+'/'+file+'.webp',import.meta.url).href;if(!url)continue;if(c?.kind==='material'&&!/^data:image\/(png|jpeg|webp);base64,/.test(url)&&!/^\/(?:studio\/api\/blob|assets\/studio-releases)\/[a-f0-9]{64}\.(webp|png|jpg)$/.test(url))continue;
    const tex=this.loader.load(url,loaded=>{
     if(this.disposed)return;
     loaded.colorSpace=file==='color'?T.SRGBColorSpace:T.NoColorSpace;
     loaded.wrapS=loaded.wrapT=T.RepeatWrapping;loaded.anisotropy=this.anisotropy;loaded.needsUpdate=true;
-    m[slot]=loaded;if(file==='color')m.color.set(0xffffff);if(file==='roughness')m.roughness=1;m.needsUpdate=true;
+    m[slot]=loaded;if(file==='color')m.color.set(0xffffff);if(file==='roughness')m.roughness=1;if(file==='metalness')m.metalness=1;m.needsUpdate=true;
    },undefined,()=>{/* Retain the original fallback when an asset fails. */});
    this.textures.add(tex);
   }
