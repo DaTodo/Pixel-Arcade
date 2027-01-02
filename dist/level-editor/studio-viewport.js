@@ -94,7 +94,12 @@ export class StudioViewport{
  setMode(mode){this.mode=mode;this.keys.clear();this.cancelDrag();if(this.roof)this.roof.visible=mode==='walk'&&this.raw?.environment!=='outdoor';this.status.textContent=cameraHint(mode);this.cameraAt();this.renderer?.domElement.focus()}
  setLighting(value){this.lightMode=value;if(this.fill){this.fill.intensity=value ? .20 : 2;this.sun.intensity=value ? 0 : 1.5}}
  resetCamera(){if(!this.map)return;this.center={x:this.map[0].length/2,y:this.map.length/2,height:0};this.distance=Math.max(this.map[0].length,this.map.length)*1.22;this.yaw=.65;this.pitch=.78;const s=this.raw?.spawn;this.walk={x:(s?.cell?.[0]??1)+.5,y:(s?.cell?.[1]??1)+.5};this.walkYaw=(s?.angle||0)+Math.PI/2;this.walkPitch=0;this.cameraAt()}
- select(cell){this.selected=cell;if(!this.selectedMesh)return;this.selectedMesh.visible=!!cell;if(cell)this.selectedMesh.position.set(cell[0]+.5,groundHeight(this.map||[],cell[0]+.5,cell[1]+.5)+.035,cell[1]+.5)}
+ select(cell){
+  this.selected=cell;if(!this.selectedMesh)return;
+  this.selectedMesh.visible=!!cell;if(cell)this.selectedMesh.position.set(cell[0]+.5,groundHeight(this.map||[],cell[0]+.5,cell[1]+.5)+.035,cell[1]+.5);
+  for(const m of this.groupMarkers||[])m.removeFromParent();this.groupMarkers=[];
+  for(const p of this.selectedObjects||[]){const o=this.raw?.[p.group]?.[p.index];if(!o?.cell)continue;const v=objectPosition(o),m=new this.T.Mesh(this.selectedMesh.geometry,this.selectedMesh.material);m.scale.set(.25,1,.25);m.position.set(v.x,groundHeight(this.map,v.x,v.y)+.075,v.y);m.renderOrder=21;this.scene.add(m);this.groupMarkers.push(m)}
+ }
  async measureModel(pack,id,assets){
   // Works even with the 2D editor open; never requires a WebGL context.
   const T=this.T||await import(THREE),library=this.models||new ModelLibrary(T);
@@ -111,7 +116,7 @@ export class StudioViewport{
    if(node?.userData.cell){return {cell:[...node.userData.cell],x:hit.point.x,y:hit.point.z,placement:node.userData.placement}}
   }
  }
- pick(e,groundOnly=false){const hit=this.hitAt(e,groundOnly);if(hit)this.onCell(hit.cell,hit)}
+ pick(e,groundOnly=false){const hit=this.hitAt(e,groundOnly);if(hit)this.onCell(hit.cell,{...hit,additive:e.ctrlKey||e.metaKey})}
 
  clearRoot(){this.epoch++;this.extras?.dispose();this.extras=null;if(this.root){this.root.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.userData.studioLine)o.geometry.dispose()});this.root.removeFromParent()}this.root=null;for(const m of this.markMaterials||[])m.dispose();this.markMaterials=[]}
  async sync(project,raw,identity,cell){
@@ -140,8 +145,8 @@ export class StudioViewport{
    else if(p.group==='props'){model={locker:'school-locker',desk:'school-desk',sign:'chalkboard'}[obj.type];pack='school';scale=obj.type==='locker'?.8:.5}
    else if(p.group==='chests'){model='treasure-chest';pack='dungeon';scale=.65}
    const color={spawn:0xd1fa64,exit:0xffcf5b,enemies:0xe97579,items:0x69c7ff,props:0xbb9ee7,chests:0xf3aa70,triggers:0x63e1cd}[p.group]||0xffffff;
-   const mark=marker(c,color,p.group==='enemies'?.35:.2);
-   if(model){const holder=new T.Group();holder.position.set(c[0]+.5+(obj.offset?.[0]||0),groundHeight(this.map,c[0]+.5,c[1]+.5)+(obj.visual?.lift||0),c[1]+.5+(obj.offset?.[1]||0));holder.rotation.y=(obj.rotation||Math.PI/2-(obj.angle||0))+(obj.visual?.yaw||0)*Math.PI/180;holder.userData.cell=c;this.root.add(holder);this.pickables.push(holder);this.models.create(pack,model,assets).then(root=>{if(this.epoch!==epoch)return;holder.add(fitDecoration(T,root,scale));mark.visible=false}).catch(()=>{})}
+   const mark=marker(c,color,p.group==='enemies'?.35:.2);mark.userData.placement={group:p.group,index:p.index};
+   if(model){const holder=new T.Group();holder.position.set(c[0]+.5+(obj.offset?.[0]||0),groundHeight(this.map,c[0]+.5,c[1]+.5)+(obj.visual?.lift||0),c[1]+.5+(obj.offset?.[1]||0));holder.rotation.y=(obj.rotation||Math.PI/2-(obj.angle||0))+(obj.visual?.yaw||0)*Math.PI/180;holder.userData.cell=c;holder.userData.placement={group:p.group,index:p.index};this.root.add(holder);this.pickables.push(holder);this.models.create(pack,model,assets).then(root=>{if(this.epoch!==epoch)return;holder.add(fitDecoration(T,root,scale));mark.visible=false}).catch(()=>{})}
   }
   let extras={};try{extras=compileStudio({...raw,decorations:undefined,triggers:undefined},this.map,assets,game)}catch{};
   // Keep furniture visible while editing an invalid draft (validation still blocks playtest).
@@ -160,9 +165,9 @@ export class StudioViewport{
    const lineMat=new T.LineBasicMaterial({color:0x63e1cd});this.markMaterials.push(lineMat);
    for(const e of raw.triggers||[])for(const a of eventActions(e))if(a.target){const points=[e.cell,a.target].map(c=>new T.Vector3(c[0]+.5,groundHeight(this.map,c[0]+.5,c[1]+.5)+.6,c[1]+.5));const line=new T.Line(new T.BufferGeometry().setFromPoints(points),lineMat);line.userData.studioLine=true;this.root.add(line)}
   }
-  this.pickables.push(this.extras.group);for(const l of extras.lights||[])marker(l.cell,parseInt(l.color.slice(1),16),l.height,.65);
+  this.pickables.push(this.extras.group);for(const [index,l] of (extras.lights||[]).entries()){const m=marker(l.cell,parseInt(l.color.slice(1),16),l.height,.65);m.userData.placement={group:'lights',index};m.position.x=l.x;m.position.z=l.y}
   if(changed||!this.center)this.resetCamera();this.select(cell);this.setLighting(this.lightMode);this.resize();this.cameraAt();
  }
  hide(){this.active=false;this.keys.clear();this.cancelDrag()}
- dispose(){this.hide();cancelAnimationFrame(this.raf);this.observer?.disconnect();this.clearRoot();this.models?.dispose();this.materials?.dispose();this.materials=null;this.box?.dispose();this.markerGeo?.dispose();this.selectedMesh?.geometry.dispose();this.selectedMesh?.material.dispose();this.renderer?.dispose();this.renderer?.forceContextLoss();this.renderer=null;this.signature='';this.host.replaceChildren()}
+ dispose(){this.hide();cancelAnimationFrame(this.raf);this.observer?.disconnect();this.clearRoot();this.models?.dispose();this.materials?.dispose();this.materials=null;this.box?.dispose();this.markerGeo?.dispose();for(const m of this.groupMarkers||[])m.removeFromParent();this.groupMarkers=[];this.selectedMesh?.geometry.dispose();this.selectedMesh?.material.dispose();this.renderer?.dispose();this.renderer?.forceContextLoss();this.renderer=null;this.signature='';this.host.replaceChildren()}
 }

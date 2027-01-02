@@ -57,7 +57,7 @@ export function duplicateObject(f,s,cell){
  if(!'.123RW'.includes(f.map[cell[1]]?.[cell[0]]||'?')||f.doors.some(c=>equal(c,cell)))throw Error('Choose a clear floor cell.');
  const limit={decorations:MAX_DECOR,lights:MAX_LIGHTS,triggers:MAX_TRIGGERS}[s.group]??100;
  if(f[s.group].length>=limit)throw Error('Object limit reached.');
- const copy={...clone(getPlacement(f,s)),cell:[...cell]};if(copy.name)copy.name=(copy.name.slice(0,59)+' copy');f[s.group].push(copy);return {group:s.group,index:f[s.group].length-1};
+ const copy={...clone(getPlacement(f,s)),cell:[...cell]};delete copy.studioGroup;delete copy.studioGroupName;if(copy.name)copy.name=(copy.name.slice(0,59)+' copy');f[s.group].push(copy);return {group:s.group,index:f[s.group].length-1};
 }
 export function resize(f,w,h){
  if(!Number.isInteger(w)||!Number.isInteger(h)||Math.min(w,h)<5||Math.max(w,h)>80)throw Error('Use 5–80 cells in each direction.');
@@ -93,7 +93,7 @@ export function applyPrefab(project,f,prefab,cell,position){
  const group=prefab.group,limit={decorations:MAX_DECOR,lights:MAX_LIGHTS,chests:100}[group];
  f[group]??=[];if(f[group].length>=limit)throw Error('Object limit reached.');
  for(const [id,asset] of Object.entries(prefab.assets||{})){project.campaign.assetLibrary??={};const current=project.campaign.assetLibrary[id];if(current&&JSON.stringify(current)!==JSON.stringify(asset))throw Error('Prefab asset ID conflict');project.campaign.assetLibrary[id]=clone(asset)}
- f[group].push({...clone(prefab.object),cell:[...cell]});
+ const object={...clone(prefab.object),cell:[...cell]};delete object.studioGroup;delete object.studioGroupName;f[group].push(object);
  if(group==='decorations'&&position)moveDecoration(f,f[group].at(-1),position.x,position.y,position.snap);
  compileProject(project);return {group,index:f[group].length-1};
 }

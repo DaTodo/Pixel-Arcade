@@ -360,3 +360,38 @@ The ratios above are illustrative; Fit collision to model calculates the
 actual asset's proportions. Old JSON with only `solid: true` still uses the
 full legacy tile; convert it in the Inspector when desired. No database
 migration or changes to the Studio authorization gate are required.
+
+## Duplicate cells and furniture groups
+
+- Select a cell in either workspace view and click **Duplicate cell furniture**.
+  Click a destination cell. All decorations, point lights and non-objective
+  school props anchored in the source cell are copied with their original
+  offsets, scale, rotation, lift, collision and other settings. **Repeat
+  placement / duplicate** stamps the same source repeatedly, without drift.
+  This deliberately does not duplicate terrain, player spawn, enemies, quest
+  objects, chests, doors, or event triggers.
+- **Select cell furniture** selects all eligible objects in a cell. To select
+  objects across multiple cells, hold Ctrl (Cmd on Mac) and click the 3D models
+  or Scene hierarchy entries; on touch enable **Multi-select**. The Inspector
+  lists individual members. Click **Group / rename** (or Ctrl+G) to save group
+  membership to the draft; ordinary selection of a member reselects the group.
+- **Duplicate group** (Ctrl+D) stamps the entire selection at once. **Move
+  group** uses the clicked destination as the group's center with the current
+  placement snap, preserving the relative offsets. The Inspector also accepts
+  exact group center coordinates and relative rotation in degrees, including
+  +/-90 degree buttons. Rotation is about the average member position.
+- **Save group prefab** stores the assembly on the existing private,
+  browser-local prefab shelf. Open it using **Prefab shelf → Place prefab**
+  in any level. Imported model references are reused rather than duplicating
+  their binaries; cross-game placement of native school props is restricted.
+  Click a member in the group Inspector to edit it separately; **Ungroup**
+  removes grouping metadata without removing the objects.
+- Copies receive distinct group IDs. Group moves and stamps are a single
+  undo step; out-of-bounds, invalid gameplay conflicts and object limits
+  reject the whole edit. Furniture collision overlaps remain warnings.
+  Native school props retain their existing engine collision behavior.
+
+Group metadata (`studioGroup` and `studioGroupName`) is editor-only, stored
+with raw objects in the draft/export. Both game compilers continue to ignore
+it and receive the usual individually positioned objects, so no runtime or
+database migration is needed.
