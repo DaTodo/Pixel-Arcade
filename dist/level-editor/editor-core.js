@@ -1,3 +1,4 @@
+import {MAX_DECOR,MAX_LIGHTS} from '../studio-data.js';
 // Pure level-editing operations. The games' own compilers validate the result.
 import {compileDungeonData} from '../dungeon-schema.js';
 import {compileBellData} from '../after-bell-schema.js';
@@ -28,7 +29,7 @@ export function paint(f,game,cell,tile){
  return true;
 }
 export function placements(f){
- return [{group:'spawn',index:0,name:'Player spawn',cell:f.spawn.cell},{group:'exit',index:0,name:'Exit',cell:f.exit},...['doors','enemies','items','props','chests'].flatMap(group=>(f[group]||[]).map((v,index)=>({group,index,name:group==='doors'?'Door':group==='chests'?'Chest':v.type,cell:group==='doors'?v:v.cell})))];
+ return [{group:'spawn',index:0,name:'Player spawn',cell:f.spawn.cell},{group:'exit',index:0,name:'Exit',cell:f.exit},...['doors','enemies','items','props','chests','decorations','lights'].flatMap(group=>(f[group]||[]).map((v,index)=>({group,index,name:group==='doors'?'Door':group==='chests'?'Chest':group==='decorations'?v.model:group==='lights'?'Point light':v.type,cell:group==='doors'?v:v.cell})))];
 }
 export function getPlacement(f,s){if(!s)return null;if(s.group==='spawn')return f.spawn;if(s.group==='exit')return {cell:f.exit,offset:f.exitOffset};if(s.group==='doors')return {cell:f.doors[s.index]};return f[s.group]?.[s.index]}
 export function place(f,game,tool,cell,type){
@@ -36,6 +37,8 @@ export function place(f,game,tool,cell,type){
  if(tool==='spawn'){f.spawn.cell=cell;return {group:'spawn',index:0}}
  if(tool==='exit'){f.exit=cell;return {group:'exit',index:0}}
  const group=tool;
+ if(group==='decorations'){const [pack,model]=String(type).split(':');if(!pack||!model)throw Error('Select a model first.');f.decorations??=[];if(f.decorations.length>=MAX_DECOR)throw Error('Decoration limit reached.');f.decorations.push({cell,pack,model,scale:.8,rotation:0,lift:0,offset:[0,0]});return {group,index:f.decorations.length-1}}
+ if(group==='lights'){f.lights??=[];if(f.lights.length>=MAX_LIGHTS)throw Error('Light limit reached.');f.lights.push({cell,color:'#ffb66a',intensity:18,range:4,height:.8,flicker:0,offset:[0,0]});return {group,index:f.lights.length-1}}
  f[group]??=[];
  if(group==='enemies'&&game==='bell'&&f.enemies.length){f.enemies[0].cell=cell;f.enemies[0].type=type;return {group,index:0}}
  if(group==='items'&&game==='bell'){const existing=f.items.findIndex(i=>i.type===type);if(existing>=0){f.items[existing].cell=cell;return {group,index:existing}}}

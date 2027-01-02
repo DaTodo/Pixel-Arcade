@@ -1,3 +1,4 @@
+import {buildStudioExtras} from './studio-extras.js';
 import {surfaceId} from './level-assets.js';
 import {MaterialLibrary} from './assets/3d/material-library.js';
 // Real-time Three.js environment for Dungeon Depths. The existing RPG model
@@ -97,7 +98,7 @@ export class DungeonWorld{
   const holder=new this.T.Group();holder.position.set(x,y,z);this.level.add(holder);this.cube(holder,fallback,0,h/2,0,w,h,d);this.useAsset(holder,'dungeon',id,w,h,d,uniform);return holder;
  }
  loadFloor(game){
-  this.epoch++;this.floorMap=game.map;this.assetLibrary=game.floor?.assetLibrary;this.surfaceLibrary?.dispose();this.surfaceLibrary=null;
+  this.epoch++;this.studioExtras?.dispose();this.studioExtras=null;this.floorMap=game.map;this.assetLibrary=game.floor?.assetLibrary;this.surfaceLibrary?.dispose();this.surfaceLibrary=null;
   const surf=(key,x,y,fallback)=>{const id=surfaceId(game.floor,key,x,y);if(!id)return fallback;this.surfaceLibrary??=new MaterialLibrary(this.T,4,this.assetLibrary);return this.surfaceLibrary.material(id)};
   if(this.level)this.scene.remove(this.level);this.level=new this.T.Group();this.scene.add(this.level);this.objects.clear();this.enemies.clear();this.doors=[];this.pending=[];this.batches.clear();
   const map=game.map,open=(x,y)=>walkableTile(map[y]?.[x])||[2,10].includes(map[y]?.[x]);
@@ -138,6 +139,7 @@ export class DungeonWorld{
   for(let i=-3;i<=3;i++)this.cube(this.exitGate,this.iron,i*.10*U,.41*U,0,.033*U,.82*U,.04*U);this.cube(this.exitGate,this.gold,0,.52*U,.07*U,.68*U,.048*U,.05*U);
   this.exitGlow=this.ball(this.exitRoot,this.green,0,.35*U,.04*U,.11*U,.11*U,.11*U);this.exitGlow.visible=false;
   for(const e of game.enemies)this.makeEnemy(e);
+  if(game.floor?.decorations?.length||game.floor?.lights?.length)this.studioExtras=buildStudioExtras(this.T,this.level,game.floor,this.models,U,(x,y)=>groundHeight(game.map,x,y));
  }
  makeChest(chest){
   const holder=new this.T.Group();holder.position.set(chest.x*U,groundHeight(this.floorMap,chest.x,chest.y)*U,chest.y*U);this.level.add(holder);if(chest.visual){holder.scale.setScalar(chest.visual.scale);holder.rotation.y=chest.visual.yaw*Math.PI/180;holder.position.y+=chest.visual.lift*U}
@@ -171,7 +173,7 @@ export class DungeonWorld{
  }
  update(game){
   if(this.disposed)return false;if(game.map!==this.floorMap)this.loadFloor(game);
-  const p=game.p,t=game.t,dt=clamp(t-(this.lastTime??t),0,.1);this.lastTime=t;
+  const p=game.p,t=game.t,dt=clamp(t-(this.lastTime??t),0,.1);this.lastTime=t;this.studioExtras?.update(t);
   this.camera.position.set(p.x*U,((p.eyeHeight??.5)+(p.elevation??groundHeight(game.map,p.x,p.y)))*U,p.y*U);this.camera.rotation.set(0,-p.angle-Math.PI/2,0);
   const profile=game.light,flicker=lightFlicker(t,profile),radius=profile.radius*U;
   this.scene.fog.near=radius*.52;this.scene.fog.far=radius;this.light.distance=radius;this.light.color.set(profile.color);this.light.intensity=(profile===lightProfiles.orb?37:32)*flicker;
@@ -187,7 +189,7 @@ export class DungeonWorld{
   return true;
  }
  dispose(){
-  if(this.disposed)return;this.disposed=true;this.epoch++;this.models.dispose();this.surfaceLibrary?.dispose();for(const m of this.materials)m.dispose();for(const g of this.geometries)g.dispose();for(const t of this.textures)t.dispose();this.scene.clear();this.objects.clear();this.enemies.clear();
+  if(this.disposed)return;this.disposed=true;this.epoch++;this.studioExtras?.dispose();this.models.dispose();this.surfaceLibrary?.dispose();for(const m of this.materials)m.dispose();for(const g of this.geometries)g.dispose();for(const t of this.textures)t.dispose();this.scene.clear();this.objects.clear();this.enemies.clear();
  }
 }
 // Own the WebGL canvas and its lifetime. The 640×384 HUD stays on its original

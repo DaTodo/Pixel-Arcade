@@ -1,0 +1,20 @@
+// Shared 3D decorations and lights used by Studio and the two game renderers.
+// Collision and AI remain in each game's simulation.
+export function lightStrengthAt(light,t,index=0){
+ return light.intensity*(1-light.flicker*(.25+.25*Math.sin(t*13.1+index*2.4)+.17*Math.sin(t*23.7+index)));
+}
+export function fitDecoration(T,root,extent){
+ const box=new T.Box3().setFromObject(root),size=box.getSize(new T.Vector3()),center=box.getCenter(new T.Vector3());
+ const longest=Math.max(size.x,size.y,size.z);if(!Number.isFinite(longest)||longest<=0)throw Error('Empty decoration mesh');
+ const k=extent/longest,holder=new T.Group();root.scale.multiplyScalar(k);root.position.multiplyScalar(k);root.position.sub(new T.Vector3(center.x*k,box.min.y*k,center.z*k));holder.add(root);return holder;
+}
+export function buildStudioExtras(T,parent,f,models,unit,ground=()=>0,{onFallback,onReady}={}){
+ const group=new T.Group();parent.add(group);let disposed=false;
+ const lights=(f?.lights||[]).map((l,i)=>{const light=new T.PointLight(l.color,l.intensity*unit*unit/6,l.range*unit,2);light.position.set(l.x*unit,(ground(l.x,l.y)+l.height)*unit,l.y*unit);group.add(light);return {light,settings:l,index:i}});
+ for(const d of f?.decorations||[]){
+  const node=new T.Group();node.position.set(d.x*unit,(ground(d.x,d.y)+d.lift)*unit,d.y*unit);node.rotation.y=d.rotation*Math.PI/180;node.userData.cell=d.cell;group.add(node);
+  const fallback=onFallback?.(node,d);
+  models.create(d.pack,d.model,f.assetLibrary).then(root=>{if(disposed)return;const fit=fitDecoration(T,root,d.scale*unit);if(fallback)node.remove(fallback);node.add(fit);onReady?.(node,d)}).catch(()=>{});
+ }
+ return {group,update(t){for(const {light,settings,index} of lights)light.intensity=lightStrengthAt(settings,t,index)*unit*unit/6},dispose(){disposed=true;group.removeFromParent();group.clear()}};
+}

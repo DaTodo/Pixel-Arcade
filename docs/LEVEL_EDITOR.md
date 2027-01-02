@@ -128,3 +128,35 @@ Visual scale/yaw/height also apply to collectible items and dungeon chests.
 Position offsets for enemies, pickups and chests are constrained to their
 selected map cell. The school furniture continues to use its existing position
 and rotation controls; its physical dimensions are unchanged.
+
+## RetroPlayForge Game Studio
+
+Open **/studio/** (the original **/level-editor/** still works). The Studio
+uses the same campaign/enemies JSON, browser drafts and unranked playtest mode.
+
+- **2D map / 3D scene / Split** switches the workspace view. Drag to orbit,
+  scroll to zoom, click a tile in either view to select or apply the current
+  editing tool. Use Walk and WASD/arrows (or the on-screen arrow buttons)
+  to inspect the level from near player eye height. Home view resets the
+  camera to the level's spawn and overview. The Walk camera is for editing,
+  not gameplay; it does not run enemies, objectives or dynamic door collision.
+- **Decoration** places a GLB model from any built-in asset pack, or a
+  previously imported static GLB. Select the asset in the tool's dropdown
+  and click a walkable cell. Alternatively, select an asset in the 3D asset
+  preview and click or drag Place model on map onto either viewport.
+  Change position/offset, rotation, size and height in the inspector. Scene
+  decorations are cosmetic and do not change gameplay collision. Use existing
+  terrain and fixture tools for actual barriers.
+- **Point light** creates an individual light. Select it to edit color,
+  brightness, radius, height, position and flicker. Turn on Light preview to
+  reduce the editor's fill light and inspect the custom lighting. Both games
+  load these point lights in their WebGL renderers; existing game lights are
+  preserved. Custom lights are visual only, not AI visibility modifiers.
+- Imported and catalog models can be combined in the same project;
+  existing furniture and enemy definitions remain independent.
+- Each floor supports up to 100 decorative models and 8 custom point lights.
+  Scene rendering is an approximate editing view, with simplified versions
+  of base terrain, pickups, fixtures and doors; playtest remains the final
+  check of the actual gameplay, lighting, animations and collision.
+- A published game still requires validated JSON exports to be committed
+  to GitHub. The public Studio cannot upload to production by itself.
