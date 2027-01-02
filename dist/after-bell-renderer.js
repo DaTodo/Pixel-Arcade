@@ -16,7 +16,7 @@ export class BellRenderer{
  constructor(T,host,model){
   this.T=T;this.host=host;this.model=model;this.scene=new T.Scene();this.scene.background=new T.Color(0x080d11);this.scene.fog=new T.Fog(0x090e12,10,34);
   this.camera=new T.PerspectiveCamera(68,5/3,.045,65);this.camera.rotation.order='YXZ';
-  this.renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});this.renderer.domElement.id='bellScene';this.renderer.domElement.setAttribute('aria-hidden','true');this.renderer.outputColorSpace=T.SRGBColorSpace;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.2;
+  this.renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});this.renderer.domElement.id='bellScene';this.renderer.domElement.dataset.monitorModel='fallback';this.renderer.domElement.setAttribute('aria-hidden','true');this.renderer.outputColorSpace=T.SRGBColorSpace;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.2;
   this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFSoftShadowMap;
   host.prepend(this.renderer.domElement);this.materials=[];this.textures=[];this.geometries=[];this.batches=new Map();this.unitGeometry=new T.BoxGeometry(1,1,1);this.geometries.push(this.unitGeometry);
   this.assets=new MaterialLibrary(T,this.renderer.capabilities.getMaxAnisotropy());
@@ -114,10 +114,13 @@ export class BellRenderer{
    const root=await this.models.create('characters','hall-monitor-night');
    if(this.disposed)return;
    const rig=monitorRig(root);
-   if(!rig)return;
+   if(!rig)throw new Error('Hall monitor is missing animation pivots');
    root.position.copy(this.enemy.position);root.rotation.copy(this.enemy.rotation);root.rotation.x=0;
-   this.scene.remove(this.enemy);this.scene.add(root);this.enemy=root;this.monitorRig=rig;this.head=rig.head;this.arms=rig.arms;this.legs=rig.legs;
-  }catch{/* The original procedural hall monitor remains active if loading fails. */}
+   this.scene.remove(this.enemy);this.scene.add(root);this.enemy=root;this.monitorRig=rig;this.head=rig.head;this.arms=rig.arms;this.legs=rig.legs;this.renderer.domElement.dataset.monitorModel=root.name;
+  }catch(error){
+   // Preserve gameplay, but expose restoration failures to browser diagnostics.
+   if(!this.disposed){this.renderer.domElement.dataset.monitorModel='fallback-error';console.warn('After the Bell: 3D hall monitor failed to load',error)}
+  }
  }
  // ===== PICKUPS =====
  // Each collectible has its own 3D mesh group keyed by item ID.

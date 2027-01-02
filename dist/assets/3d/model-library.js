@@ -5,7 +5,12 @@
 // Three.js's full GLTFLoader instead.
 const BASE=new URL('./models/',import.meta.url);
 const PACKS=new Set(['dungeon','school','outdoor','characters']);
-export async function getModelCatalog(fetcher=fetch){
+// WebKit's Window.fetch requires its Window receiver. Storing the native
+// function directly and calling it as this.fetcher(...) binds it to ModelLibrary.
+// Look it up and call it on globalThis instead; this works in Safari and Chrome.
+const browserFetch=(...args)=>globalThis.fetch(...args);
+
+export async function getModelCatalog(fetcher=browserFetch){
  const response=await fetcher(new URL('catalog.json',BASE));if(!response.ok)throw new Error('Model catalog unavailable');return response.json();
 }
 export function decodePack(buffer,T){
@@ -55,12 +60,12 @@ export function decodePack(buffer,T){
  }catch(error){disposed=true;for(const g of geometries)g.dispose();for(const m of materials)m.dispose();for(const t of textures)t.dispose();throw error}
 }
 export class ModelLibrary{
- constructor(T,fetcher=fetch){this.T=T;this.fetcher=fetcher;this.packs=new Map();this.loaded=new Set();this.disposed=false}
+ constructor(T,fetcher=browserFetch){this.T=T;this.fetcher=fetcher;this.packs=new Map();this.loaded=new Set();this.disposed=false}
  async loadPack(pack){
   if(this.disposed)throw new Error('Model library disposed');
   if(!PACKS.has(pack))throw new Error('Unknown model pack: '+pack);
   if(!this.packs.has(pack)){
-   const pending=(async()=>{const res=await this.fetcher(new URL(pack+'.glb',BASE));if(!res.ok)throw new Error('Asset pack unavailable: '+pack);
+   const pending=(async()=>{const url=new URL(pack+'.glb',BASE);if(pack==='characters')url.searchParams.set('v','2');const res=await this.fetcher(url);if(!res.ok)throw new Error('Asset pack unavailable: '+pack);
     const bytes=await res.arrayBuffer();if(this.disposed)throw new Error('Model library disposed');const decoded=decodePack(bytes,this.T);this.loaded.add(decoded);return decoded;
    })();
    this.packs.set(pack,pending);pending.catch(()=>{if(this.packs.get(pack)===pending)this.packs.delete(pack)});
