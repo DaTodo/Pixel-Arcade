@@ -158,7 +158,7 @@ export class StudioViewport{
     const x=c[0]+.5+(obj.offset?.[0]||0),y=c[1]+.5+(obj.offset?.[1]||0);
     styled(p,obj,{exit:'exit',props:'prop',items:'item',chests:'chest'}[p.group],[x,groundHeight(this.map,x,y)+(game==='bell'&&p.group==='items'?.14:0),y],p.group==='props'?(obj.rotation||0)*180/Math.PI:0);mark.visible=false;continue;
    }
-   if(model){const holder=new T.Group();holder.position.set(c[0]+.5+(obj.offset?.[0]||0),groundHeight(this.map,c[0]+.5,c[1]+.5)+(obj.visual?.lift||0),c[1]+.5+(obj.offset?.[1]||0));holder.rotation.y=(obj.rotation||Math.PI/2-(obj.angle||0))+(obj.visual?.yaw||0)*Math.PI/180;holder.userData.cell=c;holder.userData.placement={group:p.group,index:p.index};this.root.add(holder);this.pickables.push(holder);this.models.create(pack,model,assets).then(root=>{if(this.epoch!==epoch)return;holder.add(fitDecoration(T,root,scale));mark.visible=false}).catch(()=>{})}
+   if(model){const holder=new T.Group();holder.position.set(c[0]+.5+(obj.offset?.[0]||0),groundHeight(this.map,c[0]+.5,c[1]+.5)+(obj.visual?.lift||0),c[1]+.5+(obj.offset?.[1]||0));holder.rotation.y=(obj.rotation||Math.PI/2-(obj.angle||0))+(obj.visual?.yaw||0)*Math.PI/180;holder.userData.cell=c;holder.userData.placement={group:p.group,index:p.index};this.root.add(holder);this.pickables.push(holder);(p.group==='enemies'?this.models.createCharacter(pack,model,assets):this.models.create(pack,model,assets)).then(root=>{if(this.epoch!==epoch)return;holder.add(fitDecoration(T,root,scale));mark.visible=false}).catch(()=>{})}
   }
   let extras={};try{extras=compileStudio({...raw,decorations:undefined,triggers:undefined},this.map,assets,game)}catch{};
   // Keep furniture visible while editing an invalid draft (validation still blocks playtest).

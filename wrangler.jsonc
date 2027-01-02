@@ -6,6 +6,8 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "run_worker_first": [
+      "/api/studio-games",
+      "/api/studio-games/*",
       "/studio",
       "/studio/*",
       "/studio-projects.js",

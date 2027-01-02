@@ -1,3 +1,4 @@
+import {presetProfile} from './engine/game-profile.js';
 // Browser-local project library and portable, unranked published games.
 // Projects and prefabs stay on the owner’s device. Exports are reviewed before release.
 import {compileProject,clone,blankFloor} from './level-editor/editor-core.js';
@@ -28,6 +29,19 @@ export function newTemplate(source,name,template){
   f.chests=[{cell:[5,4],gold:10,heal:5}];f.items=[{type:'sigil',cell:[9,7]}];f.required=['sigil'];f.goal='Recover the sigil and reach the exit';
  }
  return checkProject(p);
+}
+// New independent games use the common adventure runtime, without required
+// school-specific items, monsters, or dungeon quest flags.
+export function createGameProject(source,name,preset='exploration'){
+ if(source.game!=='depths')throw Error('Choose a common 3D source');
+ const p=newProject(source,name,true);p.gameSettings=presetProfile(preset);p.template=preset;
+ p.campaign.chapters[0].floors[0]=newGameFloor(p);
+ return checkProject(p);
+}
+export function newGameFloor(project){
+ const f=blankFloor(project.game);if(project.game==='bell'&&!project.enemies['hall-monitor'])f.enemies[0].type=Object.keys(project.enemies)[0];
+ if(project.gameSettings){f.sceneSettings={ambientIntensity:project.gameSettings.light==='daylight'?1.4:.15,autoTorches:false};f.story='Your adventure begins.';f.goal='Reach the exit';f.lockedMessage='Complete the objective first.'}
+ return f
 }
 export function playableProject(project,chapter=0,floor=0){
  checkProject(project);const p=clone(project),c=p.campaign.chapters[chapter];if(!c||!c.floors[floor])throw Error('Choose a valid chapter and floor.');

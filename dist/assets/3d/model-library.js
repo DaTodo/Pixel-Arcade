@@ -75,10 +75,17 @@ export class ModelLibrary{
   }
   return this.packs.get(pack);
  }
+ async createCharacter(preferred,id,custom){
+  // The common adventure editor can reuse characters from either curated pack.
+  try{return await this.create(preferred,id,custom)}catch(error){
+   if(custom?.[id]||this.disposed||!['characters','monsters'].includes(preferred))throw error;
+   return this.create(preferred==='characters'?'monsters':'characters',id,custom)
+  }
+ }
  async create(pack,id,custom){
   if(custom?.[id]?.kind==='character'){
    if(this.disposed)throw Error('Model library disposed');
-   const key='custom:'+id;if(!this.packs.has(key)){const promise=(async()=>{const data=custom[id].data;let bytes;if(data.startsWith('data:'))bytes=Uint8Array.from(atob(data.split(',')[1]),c=>c.charCodeAt(0)).buffer;else{if(!/^\/(?:studio\/api\/blob|assets\/studio-releases)\/[a-f0-9]{64}\.glb$/.test(data))throw Error('Invalid model URL');const r=await this.fetcher(data);if(!r.ok)throw Error('Model asset unavailable: '+id);bytes=await r.arrayBuffer()}if(this.disposed)throw Error('Model library disposed');const decoded=decodePack(bytes,this.T,{staticOnly:true});this.loaded.add(decoded);return decoded})();this.packs.set(key,promise);promise.catch(()=>{if(this.packs.get(key)===promise)this.packs.delete(key)})}return (await this.packs.get(key)).root.clone(true);
+   const key='custom:'+id;if(!this.packs.has(key)){const promise=(async()=>{const data=custom[id].data;let bytes;if(data.startsWith('data:'))bytes=Uint8Array.from(atob(data.split(',')[1]),c=>c.charCodeAt(0)).buffer;else{if(!/^\/(?:studio\/api\/blob|assets\/studio-releases|api\/studio-games\/[a-z0-9-]{3,60}\/asset)\/[a-f0-9]{64}\.glb$/.test(data))throw Error('Invalid model URL');const r=await this.fetcher(data);if(!r.ok)throw Error('Model asset unavailable: '+id);bytes=await r.arrayBuffer()}if(this.disposed)throw Error('Model library disposed');const decoded=decodePack(bytes,this.T,{staticOnly:true});this.loaded.add(decoded);return decoded})();this.packs.set(key,promise);promise.catch(()=>{if(this.packs.get(key)===promise)this.packs.delete(key)})}return (await this.packs.get(key)).root.clone(true);
   }
   const {root}=await this.loadPack(pack);if(this.disposed)throw new Error('Model library disposed');
   const model=root.children.find(n=>n.name===id);if(!model)throw new Error('Unknown model: '+id);

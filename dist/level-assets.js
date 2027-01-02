@@ -10,6 +10,7 @@ export const MAX_EMBEDDED=1800000;
 export const ASSET_SLOTS={material:['color','normal','roughness','metalness'],character:['data'],sound:['data']};
 export const cloudRef=v=>typeof v==='string'&&/^\/studio\/api\/blob\/[a-f0-9]{64}\.(webp|png|jpg|glb|ogg|wav|mp3)$/.test(v);
 export const releaseRef=v=>typeof v==='string'&&/^\/assets\/studio-releases\/[a-f0-9]{64}\.(webp|png|jpg|glb|ogg|wav|mp3)$/.test(v);
+export const publishedRef=v=>typeof v==='string'&&/^\/api\/studio-games\/[a-z0-9-]{3,60}\/asset\/[a-f0-9]{64}\.(webp|png|jpg|glb|ogg|wav|mp3)$/.test(v);
 function refKind(v,kind){const ext=v.split('.').pop();return kind==='material'?['webp','png','jpg'].includes(ext):kind==='character'?ext==='glb':['ogg','wav','mp3'].includes(ext)}
 export const hasPrivateAssets=assets=>Object.values(assets||{}).some(a=>(ASSET_SLOTS[a.kind]||[]).some(k=>cloudRef(a[k])));
 const assert=(ok,msg)=>{if(!ok)throw Error('Level assets: '+msg)};
@@ -21,7 +22,7 @@ export function validateAssetLibrary(assets={}){
   assert(Object.hasOwn(MAX_ASSET_BYTES,a.kind),'unknown asset kind');
   const files=a.kind==='material'?[a.color,...[a.normal,a.roughness,a.metalness].filter(Boolean)]:[a.data];
   const pattern=a.kind==='material'?/^data:image\/(png|jpeg|webp);base64,/:a.kind==='sound'?/^data:audio\/(wav|x-wav|mpeg|mp3|ogg|webm|mp4|aac|flac);base64,/:/^data:model\/gltf-binary;base64,/;
-  for(const file of files){if(cloudRef(file)||releaseRef(file)){assert(refKind(file,a.kind),'incorrect asset reference type');continue}assert(typeof file==='string'&&pattern.test(file),'unsupported file for '+id);const b=file.split(',')[1];assert(b&&/^[A-Za-z0-9+/]+={0,2}$/.test(b)&&b.length%4===0&&b.length*.75<=MAX_ASSET_BYTES[a.kind]+2,'invalid/oversized file for '+id);size+=file.length}
+  for(const file of files){if(cloudRef(file)||releaseRef(file)||publishedRef(file)){assert(refKind(file,a.kind),'incorrect asset reference type');continue}assert(typeof file==='string'&&pattern.test(file),'unsupported file for '+id);const b=file.split(',')[1];assert(b&&/^[A-Za-z0-9+/]+={0,2}$/.test(b)&&b.length%4===0&&b.length*.75<=MAX_ASSET_BYTES[a.kind]+2,'invalid/oversized file for '+id);size+=file.length}
  }
  assert(size<=MAX_EMBEDDED,'embedded library is full (export and reduce file sizes)');return assets;
 }

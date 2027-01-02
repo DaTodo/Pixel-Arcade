@@ -3,10 +3,8 @@ import {MarshAudio} from './marsh-audio.js';
 // ===== MODULE IMPORTS =====
 // The arcade shell connects the HTML, input, models, graphics, audio and account system.
 import {BellAudio} from './after-bell-audio.js';
-import {loadThree,BellRenderer} from './after-bell-renderer.js';
-import {DungeonRenderer} from './dungeon-renderer.js';
-import {loadDungeonData} from './dungeon-data.js';
-import {loadBellData} from './after-bell-data.js';
+import {arcade3D} from './engine/arcade-games.js';
+import {start3DGame} from './engine/game-loader.js';
 import {readPlaytest} from './level-editor/editor-core.js';
 import {W,H,games,drawArt} from './games.js';
 import {characterClasses,getClass,describeCharacter,attributes,attributeNames} from './dungeon-characters.js';
@@ -307,7 +305,8 @@ function renderCharacterSheet(){
  const c=model.characterSheet(),bag=c.inventory,combat=!!model.encounter;
  $('sheetTitle').textContent=c.name+' · Level '+c.level;
  const equipped=Object.entries(bag.equipped).map(([slot,id])=>'<div class="gearSlot"><small>'+slot.toUpperCase()+'</small><strong>'+(bag.items.find(item=>item.id===id)?.name||'Empty')+'</strong>'+(slot==='trinket'&&id?'<button type="button" data-unequip="trinket" '+(combat?'disabled':'')+'>Remove</button>':'')+'</div>').join('');
- const items=bag.items.map(item=>{const worn=bag.equipped[item.slot]===item.id;return '<div class="inventoryItem"><div><strong>'+item.name+(item.count>1?' ×'+item.count:'')+'</strong><small>'+item.description+'</small></div>'+(item.slot==='consumable'?'<button type="button" data-drink="1" '+((c.hp>=c.maxHp||combat&&!model.canAct())?'disabled':'')+'>Drink</button>':worn?'<span class="equippedLabel">Equipped</span>':'<button type="button" data-equip="'+item.id+'" '+(combat?'disabled':'')+'>Equip</button>')+'</div>'}).join('');
+ const safe=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+ const items=bag.items.map(item=>{const worn=bag.equipped[item.slot]===item.id;return '<div class="inventoryItem"><div><strong>'+safe(item.name)+(item.count>1?' ×'+item.count:'')+'</strong><small>'+safe(item.description)+'</small></div>'+(item.slot==='quest'?'<span class="equippedLabel">Quest item</span>':item.slot==='consumable'?'<button type="button" data-drink="1" '+((c.hp>=c.maxHp||combat&&!model.canAct())?'disabled':'')+'>Drink</button>':worn?'<span class="equippedLabel">Equipped</span>':'<button type="button" data-equip="'+item.id+'" '+(combat?'disabled':'')+'>Equip</button>')+'</div>'}).join('');
  $('sheetContent').innerHTML='<div class="sheetBody">'+statGrid(c)+metrics(c,true)+'<p><strong>'+c.weapon+'</strong> · d'+c.sides+' '+signed(c.damage)+' damage · '+getClass(c.id).primary+' attack</p><p><strong>'+c.skill.name+'</strong> · '+c.skillUses+'/'+c.skill.uses+' uses. '+c.skill.description+'</p><p>XP '+c.xp+' · Noise '+Math.round(c.noise*100)+'% base · Healing bonus '+signed(c.healingBonus)+' HP</p><h3>Equipment</h3><div class="gearSlots">'+equipped+'</div><h3>Inventory</h3><p>'+(combat?'Gear is locked during combat. A potion uses your action; movement remains available.':'Equip gear to change your combat stats. Chests contain equipment and draughts.')+'</p><div class="inventoryList">'+items+'</div></div>';
 }
 function openCharacterSheet(){
@@ -344,23 +343,24 @@ async function start(confirmed=false){
  const game=active,epoch=++runEpoch,client=cloud,owner=client?.user?.id;
  if(editorPlaytest){try{readPlaytest(game.id,sessionStorage)}catch(error){mode='ready';overlay('EDITOR PLAYTEST','Unable to load draft',error.message,'Return to editor',()=>location.assign('/level-editor/?game='+game.id));return}}
  input.clear();upgradePending=false;cloudRun=null;model?.dispose?.();model=null;releaseMouse();
- // After the Bell lazily loads WebGL; failure falls back to a retry overlay.
- if(game.id==='bell'){
-  bellAudio.stop();if(sound)bellAudio.prime(audio);
-  mode='starting';overlay('3D HORROR','Loading school…','Initializing the 3D renderer.',null);
-  try{const [T,data]=await Promise.all([loadThree(),editorData(game.id,loadBellData)]);if(runEpoch!==epoch||active!==game||mode!=='starting')return;if(data.source==='fallback')console.warn('After the Bell: using validated backup map',data.error);model=new game.Game(api(),Math.random,{data});model.quality=bellQuality;model.mount(new BellRenderer(T,$('screen'),model));localRunNotice=editorPlaytest?'Editor playtest · no saved scores':'Local adventure · no ranked score'+(data.source==='fallback'?' · Backup map':'');mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncLandscape()}
-  catch(e){if(runEpoch!==epoch||active!==game)return;model?.dispose?.();model=null;$('bellScene')?.remove();canvas.width=W;canvas.height=H;drawArt(ctx,'bell',W,H);mode='ready';overlay('3D UNAVAILABLE','Unable to start 3D','Check that WebGL and the network are available. Other arcade games still work.','Try again',start);console.warn('After the Bell:',e)}
+ // Registered 3D titles share validated loading, engine startup and renderer lifecycle.
+ const profile=arcade3D.get(game.id);
+ if(profile){
+  if(game.id==='bell'){bellAudio.stop();if(sound)bellAudio.prime(audio)}
+  mode='starting';overlay(profile.loadingTitle,profile.loadingMessage,profile.loadingDetail,null);
+  const isCurrent=()=>runEpoch===epoch&&active===game&&mode==='starting';
+  try{
+   const result=await start3DGame(profile,{api:api(),host:$('screen'),options:{classId:selectedClass},quality:bellQuality,loadData:()=>editorData(game.id,profile.loadData),isCurrent,onGraphicsError:error=>console.warn(game.title+': WebGL unavailable',error)});
+   if(!result)return;if(!isCurrent()){result.model.dispose();return}
+   const {model:started,data}=result;model=started;
+   if(data.source==='fallback')console.warn(game.title+': using validated backup map',data.error);
+   localRunNotice=editorPlaytest?'Editor playtest · no saved scores':profile.notice(model)+(data.source==='fallback'?' · Backup map':'');
+   mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncDepthControls();syncLandscape();
+  }catch(e){
+   if(runEpoch!==epoch||active!==game)return;model?.dispose?.();model=null;$('bellScene')?.remove();$('depthsScene')?.remove();$('screen').classList.remove('depthsWebGL');canvas.width=W;canvas.height=H;drawArt(ctx,game.id,W,H);mode='ready';
+   overlay('3D UNAVAILABLE','Unable to start 3D','Check that WebGL and the network are available. Other arcade games still work.','Try again',()=>start());console.warn(game.title+':',e);
+  }
   return;
- }
- // The dungeon uses the same simulation in WebGL and raycast mode.
- if(game.id==='depths'){
-  mode='starting';overlay('DUNGEON DEPTHS','Entering the dungeon…','Loading the real-time 3D environment.',null);
-  const [T,data]=await Promise.all([loadThree().catch(error=>{console.warn('Dungeon Depths: Three.js unavailable',error);return null}),editorData(game.id,loadDungeonData)]);
-  if(data.source==='fallback')console.warn('Dungeon Depths: using validated backup map',data.error);
-  if(runEpoch!==epoch||active!==game||mode!=='starting')return;
-  model=new game.Game(api(),Math.random,{classId:selectedClass,data});model.quality=bellQuality;
-  if(T){try{model.mount(new DungeonRenderer(T,$('screen'),model))}catch(error){console.warn('Dungeon Depths: WebGL unavailable',error)}}
-  localRunNotice=editorPlaytest?'Editor playtest · no saved scores':(model.renderer?'Local adventure · 3D':'Local adventure · compatibility mode')+(data.source==='fallback'?' · Backup map':'');mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncDepthControls();syncLandscape();return;
  }
  // Local adventures never start a ranked server run.
  if(game.ranked===false){playRun(null,'Local adventure · no ranked score');return}

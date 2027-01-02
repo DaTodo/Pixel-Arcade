@@ -33,3 +33,8 @@ See [chapter and engine documentation](docs/DUNGEON_DEPTHS.md). Chapter I is an 
 
 ## Marsh Hunter
 See the [Marsh Hunter code guide](docs/MARSH_HUNTER.md) for the endless flock-based arcade game, controls, tuning, and tests. Signed-in players can submit completed hunts to the global leaderboard. Guests retain local scores.
+
+### Create independent games
+See [Create a game from scratch](docs/CREATE_A_GAME.md) for the Studio wizard,
+gameplay presets, custom objectives, multi-chapter playtests and release workflow.
+The local demo includes a temporary, loopback-only release catalog.

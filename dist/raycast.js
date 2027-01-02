@@ -1,13 +1,11 @@
-import {studioSightBlocked} from './studio-collision.js';
-import {studioBlocked,studioRouteBlocked,studioPathBlocked} from './studio-runtime.js';
+import {hasSceneSight} from './engine/perception.js';
+import {studioPathBlocked} from './studio-runtime.js';
+import {clamp,walkableTile,tileHeight,groundHeight,stepAllowed,circleOnGrid,moveAxes,gridPath,segmentDistance,hingedLeaf} from './engine/grid.js';
+export {clamp,walkableTile,tileHeight,groundHeight,stepAllowed} from './engine/grid.js';
 // Small reusable grid raycaster: perpendicular distance, collision and projection.
 export const FOV_PLANE=.70;
-export const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 // 0 flat floor, 1 stone wall, 2 door, 3 pillar, 4 stacked crates,
  // 5/6/7 walkable stone steps and landings.
-export const walkableTile=tile=>[0,5,6,7,8,9].includes(tile);
-export const tileHeight=tile=>tile===5?.14:tile===6?.28:tile===7?.42:0;
-export const groundHeight=(map,x,y)=>tileHeight(map[Math.floor(y)]?.[Math.floor(x)]);
 // Tile 8 rubble, 9 shallow water, 10 waist-high barricade.
 export const terrainCost=(map,x,y)=>{const tile=map[Math.floor(y)]?.[Math.floor(x)];return tile===8?2:tile===9?1.5:1};
 export const surfaceHeight=(map,x,y)=>map[Math.floor(y)]?.[Math.floor(x)]===10?.42:groundHeight(map,x,y);
@@ -22,14 +20,12 @@ export function coverBonus(map,a,b){
  const d=Math.hypot(b.x-a.x,b.y-a.y);for(let t=.05;t<d;t+=.05){if(d-t>1.3)continue;const f=t/d;if(map[Math.floor(a.y+(b.y-a.y)*f)]?.[Math.floor(a.x+(b.x-a.x)*f)]===10)return 2;}return 0;
 }
 export const wallAt=(map,x,y)=>!walkableTile(map[Math.floor(y)]?.[Math.floor(x)]);
-export const stepAllowed=(map,x,y,nx,ny)=>Math.abs(groundHeight(map,x,y)-groundHeight(map,nx,ny))<=.145;
 // A doorway is an independent piece of geometry. The two stone jambs and
 // lintel never move; the wooden slab rotates around its hinge.
 export function doorSegments(door){
  const axis=door.axis||'x',nx=axis==='x'?1:0,ny=axis==='y'?1:0,tx=ny,ty=nx;
  const point=u=>({x:door.x+tx*u,y:door.y+ty*u});
- const hinge=point(-.32),end=point(.32),angle=(door.progress||0)*Math.PI/2,sign=door.swing||1;
- const tip={x:hinge.x+.64*(tx*Math.cos(angle)+nx*sign*Math.sin(angle)),y:hinge.y+.64*(ty*Math.cos(angle)+ny*sign*Math.sin(angle))};
+ const [hinge,tip]=hingedLeaf({...door,axis},door.progress||0,door.swing||1,.32),end=point(.32);
  return [
   {a:point(-.5),b:hinge,kind:'jamb',door},
   {a:end,b:point(.5),kind:'jamb',door},
@@ -48,21 +44,15 @@ export function doorHits(doors,x,y,rx,ry){
  }
  return hits.sort((a,b)=>a.distance-b.distance);
 }
-function segmentDistance(x,y,{a,b}){
- const dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy,t=clamp(((x-a.x)*dx+(y-a.y)*dy)/(len||1),0,1);
- return Math.hypot(x-a.x-t*dx,y-a.y-t*dy);
-}
 // Check body radius against walls, uneven terrain and door geometry.
 export function canOccupy(map,x,y,r=.19,doors=[]){
- if(studioBlocked(map,x,y,r))return false;
- if(wallAt(map,x-r,y-r)||wallAt(map,x-r,y+r)||wallAt(map,x+r,y-r)||wallAt(map,x+r,y+r))return false;
+ if(!circleOnGrid(map,x,y,r))return false;
  for(const d of doors)for(const seg of doorSegments(d))if(seg.kind!=='lintel'&&segmentDistance(x,y,seg)<r+.017)return false;
  return true;
 }
 // Move along each axis independently; prevents clipping when moving diagonally.
 export function moveBody(map,p,dx,dy,r=.19,doors=[]){
- if(stepAllowed(map,p.x,p.y,p.x+dx,p.y)&&canOccupy(map,p.x+dx,p.y,r,doors))p.x+=dx;
- if(stepAllowed(map,p.x,p.y,p.x,p.y+dy)&&canOccupy(map,p.x,p.y+dy,r,doors))p.y+=dy;
+ moveAxes(p,dx,dy,(x,y,px,py)=>stepAllowed(map,px,py,x,y)&&canOccupy(map,x,y,r,doors));
 }
 // With a door list, grid tile 2 is metadata rather than a wall. Rays hit
 // the actual rotated slab/jambs, so visibility follows the swinging door.
@@ -86,8 +76,7 @@ export function castRay(map,x,y,rx,ry,visit=null,doors=null,backgroundOnly=false
 export function lineOfSight(map,a,b,doors=null,ignoreIndex=-1){
  const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);
  if(d<.01)return true;
- if(studioSightBlocked(map,a,b,false,ignoreIndex))return false;
- if(castRay(map,a.x,a.y,dx/d,dy/d,null,doors).distance<=d-.03)return false;
+ if(!hasSceneSight(map,a,b,{ignoreIndex,geometryClear:()=>castRay(map,a.x,a.y,dx/d,dy/d,null,doors).distance>d-.03}))return false;
  // Raised ground can screen a low, crouching target behind a riser.
  const az=groundHeight(map,a.x,a.y)+(a.crouched?.34:.5),bz=groundHeight(map,b.x,b.y)+(b.crouched?.34:.5);
  for(let t=.10;t<d-.05;t+=.10){const f=t/d;if(surfaceHeight(map,a.x+dx*f,a.y+dy*f)>az+(bz-az)*f-.015)return false}
@@ -97,18 +86,7 @@ export function lineOfSight(map,a,b,doors=null,ignoreIndex=-1){
 export function nextStep(map,start,target){
  const sx=Math.floor(start.x),sy=Math.floor(start.y),tx=Math.floor(target.x),ty=Math.floor(target.y);
  if(sx===tx&&sy===ty)return target;
- const queue=[[sx,sy,null]],seen=new Set([sx+','+sy]);
- for(let i=0;i<queue.length;i++){
-  const [x,y,first]=queue[i];
-  for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
-   const nx=x+dx,ny=y+dy,k=nx+','+ny;
-   if(seen.has(k)||wallAt(map,nx,ny)||studioRouteBlocked(map,nx,ny)||!stepAllowed(map,x,y,nx,ny)||studioPathBlocked(map,{x:x+.5,y:y+.5},{x:nx+.5,y:ny+.5}))continue;
-   const initial=first||{x:nx+.5,y:ny+.5};
-   if(nx===tx&&ny===ty)return initial;
-   seen.add(k);queue.push([nx,ny,initial]);
-  }
- }
- return null;
+ return gridPath(map,start,target,{step:stepAllowed})[0]||null;
 }
 // Project a world point onto the screen using current camera direction and field of view.
 export function cameraPoint(player,x,y,width,height){

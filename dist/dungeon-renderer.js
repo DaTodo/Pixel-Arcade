@@ -1,13 +1,12 @@
-import {objectVisualSpec,buildObjectVisual,updateStyledExit,exitLabel} from './studio-object-visual.js';
+import {updateStyledExit} from './studio-object-visual.js';
+import {Scene3D,createViewport,viewportSize,resizeViewport,disposeViewport} from './engine/scene.js';
 import {studioPose} from './assets/3d/studio-animation.js';
-import {buildStudioExtras} from './studio-extras.js';
 import {surfaceId} from './level-assets.js';
 import {MaterialLibrary} from './assets/3d/material-library.js';
 // Real-time Three.js environment for Dungeon Depths. The existing RPG model
 // remains authoritative for collisions, doors, elevation, stealth and combat.
 import {FOV_PLANE,groundHeight,walkableTile,surfaceHeight,doorSegments,clamp} from './raycast.js';
 import {lightFlicker,lightStrength,lightProfiles} from './dungeon-lighting.js';
-import {ModelLibrary} from './assets/3d/model-library.js';
 import {monsterRig,poseMonster} from './assets/3d/monster-animation.js';
 export const DUNGEON_UNIT=2.4,VIEW_W=640,VIEW_H=300,HUD_H=384;
 const U=DUNGEON_UNIT;
@@ -46,12 +45,11 @@ function texture(T,kind){
 }
 // Scene-only component: testable outside WebGL. Static boxes are instanced by
 // material, while imported GLB meshes and moving doors are independent groups.
-export class DungeonWorld{
+export class DungeonWorld extends Scene3D{
  constructor(T,game,{library=null}={}){
-  this.T=T;this.scene=new T.Scene();this.scene.background=new T.Color(0x050508);this.scene.fog=new T.Fog(0x050508,1,10);
-  this.camera=new T.PerspectiveCamera(53.13,VIEW_W/VIEW_H,.035,Math.max(12,10*U));this.scene.add(this.camera);configureDungeonCamera(this.camera);
-  this.models=library||new ModelLibrary(T);this.disposed=false;this.epoch=0;this.materials=[];this.geometries=[];this.textures=[];this.floorMap=null;this.objects=new Map();this.doors=[];this.enemies=new Map();this.pending=[];this.batches=new Map();
-  this.box=new T.BoxGeometry(1,1,1);this.geometries.push(this.box);
+  super(T,{background:0x050508,fog:[0x050508,1,10],camera:[53.13,VIEW_W/VIEW_H,.035,Math.max(12,10*U)],library});
+  this.scene.add(this.camera);configureDungeonCamera(this.camera);
+  this.floorMap=null;this.objects=new Map();this.doors=[];this.enemies=new Map();this.pending=[];
   this.sphere=new T.SphereGeometry(1,12,8);this.geometries.push(this.sphere);
   this.cylinder=new T.CylinderGeometry(1,1,1,9);this.geometries.push(this.cylinder);
   this.stone=this.mat(0xb2a79a,{texture:'stone'});this.floorMat=this.mat(0xb4abab,{texture:'floor'});this.ceiling=this.mat(0x5e5d60,{texture:'stone'});this.wood=this.mat(0xd1b49b,{texture:'wood'});this.rubble=this.mat(0x6e6b64);this.water=this.mat(0x385b62,{roughness:.3,metalness:.2});this.iron=this.mat(0x37363a,{roughness:.48,metalness:.65});this.gold=this.mat(0xc89951,{roughness:.3,metalness:.65});this.pale=this.mat(0xcfd5d2);this.red=this.mat(0xc34658,{emissive:0x3a0e0c});this.green=this.mat(0x4cca9b,{emissive:0x2d8360,emissiveIntensity:.65});this.fire=this.mat(0xffb442,{emissive:0xff7020,emissiveIntensity:1.7});this.orb=this.mat(0x96d9ff,{emissive:0x57a9ff,emissiveIntensity:1.5});this.dark=this.mat(0x262b32);
@@ -63,7 +61,7 @@ export class DungeonWorld{
  }
  mat(color,{texture:kind,...options}={}){
   const T=this.T,map=kind?texture(T,kind):null;if(map)this.textures.push(map);
-  const m=new T.MeshStandardMaterial({color,roughness:.83,map,...options});this.materials.push(m);return m;
+  return this.material(color,{map,...options});
  }
  cube(parent,mat,x,y,z,w,h,d,yaw=0,cast=true){
   const m=new this.T.Mesh(this.box,mat);m.position.set(x,y,z);m.scale.set(w,h,d);m.rotation.y=yaw;m.castShadow=cast;m.receiveShadow=true;parent.add(m);return m;
@@ -71,14 +69,9 @@ export class DungeonWorld{
  ball(parent,mat,x,y,z,w,h,d){const m=new this.T.Mesh(this.sphere,mat);m.position.set(x,y,z);m.scale.set(w,h,d);parent.add(m);return m}
  rod(parent,mat,x,y,z,r,h){const m=new this.T.Mesh(this.cylinder,mat);m.position.set(x,y,z);m.scale.set(r,h,r);m.castShadow=true;parent.add(m);return m}
  batch(mat,x,y,z,w,h,d,cast=true){
-  const key=mat.uuid+cast;if(!this.batches.has(key))this.batches.set(key,{mat,cast,items:[]});this.batches.get(key).items.push([x,y,z,w,h,d]);
+  this.batchBox(mat,x,y,z,w,h,d,0,cast);
  }
- flush(){
-  const T=this.T,o=new T.Object3D();for(const {mat,cast,items} of this.batches.values()){
-   const mesh=new T.InstancedMesh(this.box,mat,items.length);
-   items.forEach(([x,y,z,w,h,d],i)=>{o.position.set(x,y,z);o.scale.set(w,h,d);o.updateMatrix();mesh.setMatrixAt(i,o.matrix)});mesh.castShadow=cast;mesh.receiveShadow=true;this.level.add(mesh);
-  }this.batches.clear();
- }
+ flush(){this.flushBoxes(this.level)}
  // Fit GLB props into the EXACT visual grid footprint. Do not move their
  // gameplay anchors, and do not unload a shared model while clones use it.
  fit(model,w,h,d,uniform=false){
@@ -91,7 +84,7 @@ export class DungeonWorld{
  }
  useAsset(holder,pack,id,w,h,d,uniform=false,onReady=null){
   const epoch=this.epoch;
-  const job=this.models.create(pack,id,this.assetLibrary).then(root=>{
+  const job=(pack==='monsters'?this.models.createCharacter(pack,id,this.assetLibrary):this.models.create(pack,id,this.assetLibrary)).then(root=>{
    if(this.disposed||epoch!==this.epoch)return false;
    const fitted=this.fit(root,w,h,d,uniform);holder.clear();holder.add(fitted);if(onReady)onReady(root);return true;
   }).catch(()=>false);this.pending.push(job);
@@ -100,8 +93,7 @@ export class DungeonWorld{
   const holder=new this.T.Group();holder.position.set(x,y,z);this.level.add(holder);this.cube(holder,fallback,0,h/2,0,w,h,d);this.useAsset(holder,'dungeon',id,w,h,d,uniform);return holder;
  }
  styled(parent,style,kind,anchor,material,exact=false,type){
-  const epoch=this.epoch,spec=objectVisualSpec('depths',kind,type);
-  const entry=buildObjectVisual(this.T,parent,{style,...spec,anchor,baseOffset:spec.offset,baseLift:spec.lift,unit:U,geometry:this.box,material,models:this.models,assets:this.assetLibrary,materialFor:id=>{this.surfaceLibrary??=new MaterialLibrary(this.T,4,this.assetLibrary);return this.surfaceLibrary.material(id)},alive:()=>!this.disposed&&this.epoch===epoch,exact,addLabel:(...args)=>exitLabel(this.T,...args,this)});
+  const entry=this.styledObject({game:'depths',parent,style,kind,type,anchor,material,unit:U,assets:this.assetLibrary,materialFor:id=>{this.surfaceLibrary??=new MaterialLibrary(this.T,4,this.assetLibrary);return this.surfaceLibrary.material(id)},exact});
   this.pending.push(entry.ready);return entry;
  }
  loadFloor(game){
@@ -149,7 +141,7 @@ export class DungeonWorld{
   for(let i=-3;i<=3;i++)this.cube(this.exitGate,this.iron,i*.10*U,.41*U,0,.033*U,.82*U,.04*U);this.cube(this.exitGate,this.gold,0,.52*U,.07*U,.68*U,.048*U,.05*U);
   this.exitGlow=this.ball(this.exitRoot,this.green,0,.35*U,.04*U,.11*U,.11*U,.11*U);this.exitGlow.visible=false}
   for(const e of game.enemies)this.makeEnemy(e);
-  if(game.floor?.decorations?.length||game.floor?.lights?.length)this.studioExtras=buildStudioExtras(this.T,this.level,game.floor,this.models,U,(x,y)=>groundHeight(game.map,x,y));
+  this.attachExtras(game,this.level,U,(x,y)=>groundHeight(game.map,x,y));
  }
  makeChest(chest){
   const holder=new this.T.Group();holder.position.set(chest.x*U,groundHeight(this.floorMap,chest.x,chest.y)*U,chest.y*U);this.level.add(holder);if(chest.visual&&!chest.style){holder.scale.setScalar(chest.visual.scale);holder.rotation.y=chest.visual.yaw*Math.PI/180;holder.position.y+=chest.visual.lift*U}
@@ -178,15 +170,15 @@ export class DungeonWorld{
   // Physical torch or arcane orb in camera space; the original class-specific
   // weapon/dice overlays remain on the HUD in this engine pass.
   const g=this.held;g.position.set(-.39,-.31,-.85);
-  if(game.light===lightProfiles.orb){this.ball(g,this.orb,0,.14,0,.105,.105,.105)}
+  if(game.light===lightProfiles.orb||game.gameProfile?.light==='orb'){this.ball(g,this.orb,0,.14,0,.105,.105,.105)}
   else {this.rod(g,this.wood,0,-.04,0,.038,.49);this.rod(g,this.iron,0,.19,0,.064,.12);this.flame=this.ball(g,this.fire,0,.33,0,.063,.14,.06)}
  }
  update(game){
   if(this.disposed)return false;if(game.map!==this.floorMap)this.loadFloor(game);
-  const p=game.p,t=game.t,dt=clamp(t-(this.lastTime??t),0,.1);this.lastTime=t;this.studioExtras?.update(t,game.map.studioLightStates,game.map.studioConsumed);
-  this.camera.position.set(p.x*U,((p.eyeHeight??.5)+(p.elevation??groundHeight(game.map,p.x,p.y)))*U,p.y*U);this.camera.rotation.set(0,-p.angle-Math.PI/2,0);
+  const p=game.p,t=game.t,dt=clamp(t-(this.lastTime??t),0,.1);this.lastTime=t;this.updateExtras(game,t);
+  this.cameraPose(p,U,((p.eyeHeight??.5)+(p.elevation??groundHeight(game.map,p.x,p.y)))*U);
   const profile=game.light,flicker=lightFlicker(t,profile),radius=profile.radius*U;
-  this.scene.fog.near=radius*.52;this.scene.fog.far=radius;this.light.distance=radius;this.light.color.set(profile.color);this.light.intensity=(profile===lightProfiles.orb?37:32)*flicker;
+  if(game.gameProfile&&this.camera.far<radius+2){this.camera.far=radius+2;configureDungeonCamera(this.camera)}this.scene.fog.near=radius*.52;this.scene.fog.far=radius;this.light.distance=radius;this.light.color.set(profile.color);this.light.intensity=(profile===lightProfiles.orb||game.gameProfile?.light==='orb'?37:32)*flicker;this.held.visible=game.gameProfile?.light!=='daylight';
   this.light.position.copy(this.camera.position);this.light.position.y-=.08;this.held.rotation.z=.05*Math.sin(t*3);if(this.flame)this.flame.scale.y=.14*(.88+.12*Math.sin(t*16));
   for(const {model,segments} of this.doors)for(const [index,s] of doorVisual(model).entries()){const m=segments[index];m.position.set(s.x,s.y,s.z);m.rotation.y=s.yaw}
   for(const [obj,entry] of this.objects){if(entry.item){entry.holder.visible=game.items.includes(obj)&&!obj.taken;entry.holder.rotation.y=t*.75+(obj.style?0:obj.visual?.yaw||0)*Math.PI/180}else if(!entry.customChest){entry.body.visible=!obj.opened;entry.opened.visible=!!obj.opened}}
@@ -200,28 +192,26 @@ export class DungeonWorld{
   return true;
  }
  dispose(){
-  if(this.disposed)return;this.disposed=true;this.epoch++;this.studioExtras?.dispose();this.models.dispose();this.surfaceLibrary?.dispose();for(const m of this.materials)m.dispose();for(const g of this.geometries)g.dispose();for(const t of this.textures)t.dispose();this.scene.clear();this.objects.clear();this.enemies.clear();
+  if(this.disposeScene()){this.objects.clear();this.enemies.clear()}
  }
 }
 // Own the WebGL canvas and its lifetime. The 640×384 HUD stays on its original
 // canvas, and the world is drawn into the top 640×300 viewport only.
 export class DungeonRenderer{
  constructor(T,host,game){
-  this.host=host;this.world=null;this.renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+  this.host=host;this.world=null;
   try{
-   this.world=new DungeonWorld(T,game);this.renderer.outputColorSpace=T.SRGBColorSpace;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.3;
-   this.renderer.shadowMap.type=T.PCFSoftShadowMap;this.renderer.domElement.id='depthsScene';this.renderer.domElement.dataset.engine='webgl';this.renderer.domElement.setAttribute('aria-hidden','true');this.renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();this.failed=true});
-   host.classList.add('depthsWebGL');host.prepend(this.renderer.domElement);
-  }catch(e){this.world?.dispose();this.renderer.dispose();this.renderer.domElement.remove();host.classList.remove('depthsWebGL');throw e}
+   this.renderer=createViewport(T,host,{id:'depthsScene',exposure:1.3,dataset:{engine:'webgl'},onLost:()=>{this.failed=true}});
+   this.world=new DungeonWorld(T,game);host.classList.add('depthsWebGL');
+  }catch(e){this.world?.dispose();disposeViewport(this.renderer);host.classList.remove('depthsWebGL');throw e}
  }
  render(game){
-  if(this.failed||this.disposed)return false;const r=this.host.getBoundingClientRect(),w=Math.max(1,Math.floor(Math.min(r.width,r.height*5/3))),h=Math.max(1,Math.round(w*3/5));
-  const quality=game.quality||'medium',dpr=Math.min(globalThis.devicePixelRatio||1,quality==='high'?2:quality==='low'?1:1.35,(quality==='high'?1600:quality==='low'?800:1100)/w);
-  const key=w+','+h+','+dpr+','+quality;
-  if(key!==this.size){this.size=key;this.renderer.setPixelRatio(dpr);this.renderer.setSize(w,h,false);this.renderer.shadowMap.enabled=quality==='high';this.world.light.castShadow=quality==='high'}
+  if(this.failed||this.disposed)return false;
+  const quality=game.quality||'medium',size=viewportSize(this.host,quality,{high:[2,1600],medium:[1.35,1100],low:[1,800]}),{w,h,key}=size;
+  if(key!==this.size){this.size=key;resizeViewport(this.renderer,size);this.renderer.shadowMap.enabled=quality==='high';this.world.light.castShadow=quality==='high'}
   this.world.update(game);
   this.renderer.setScissorTest(false);this.renderer.setViewport(0,0,w,h);this.renderer.clear();
   const viewHeight=Math.round(h*VIEW_H/HUD_H);this.renderer.setViewport(0,h-viewHeight,w,viewHeight);this.renderer.setScissor(0,h-viewHeight,w,viewHeight);this.renderer.setScissorTest(true);this.renderer.render(this.world.scene,this.world.camera);this.renderer.setScissorTest(false);return true;
  }
- dispose(){if(this.disposed)return;this.disposed=true;this.world?.dispose();this.renderer.dispose();this.renderer.domElement.remove();this.host.classList.remove('depthsWebGL')}
+ dispose(){if(this.disposed)return;this.disposed=true;this.world?.dispose();disposeViewport(this.renderer);this.host.classList.remove('depthsWebGL')}
 }
