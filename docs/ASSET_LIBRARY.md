@@ -130,3 +130,7 @@ Regenerate the models and atlas:
 Gallery: /asset-gallery/?collection=monsters. Editable model designs:
 `scripts/dungeon_monster_models.py`. Animation preview adapter:
 `dist/assets/3d/monster-animation.js`. Tests: `tests/monster-sprites.mjs`.
+
+## Dungeon 3D engine
+
+See [DUNGEON_3D.md](DUNGEON_3D.md) for the rendering architecture, model assets, lighting and gameplay boundaries.

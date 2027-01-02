@@ -727,13 +727,31 @@ export class DungeonDepths {
   }
   this.api.hud('HP '+this.hp+'/'+this.maxHp,'LV '+this.level+' · GOLD '+this.gold,'SCORE '+this.score);
  }
+ // Attach an optional renderer; all gameplay remains available without WebGL.
+ mount(renderer){this.renderer=renderer}
+ dispose(){this.renderer?.dispose();this.renderer=null}
+ // Draw enemy HP/suspicion markers above the actual 3D model, preserving the
+ // original projection and visibility rules used by targeting.
+ drawEnemyMarkers(g){
+  for(const e of this.enemies){
+   if(e.hp<=0||lightStrength(distance(e,this.p),this.light)<.26||!inSight(this.map,this.p,e,this.light.radius,this.doors))continue;
+   const p=cameraPoint(this.p,e.x,e.y,W,VH),spec=sprites[e.sprite];if(!p||!spec||p.x<0||p.x>W||p.depth>=3.4)continue;
+   const bottom=VH/2+p.scale*((this.p.eyeHeight??.5)+(this.p.elevation??0)-groundHeight(this.map,e.x,e.y)),top=bottom-spec.h*p.scale;
+   const y=Math.max(44,top-9),bar=Math.min(spec.w*p.scale*.72,90);
+   rect(g,p.x-bar*.5,y,bar,5,'#17141e');rect(g,p.x-bar*.5,y,bar*clamp(e.hp/e.maxHp,0,1),5,e.windup>0?'#ffd16d':e.type==='warden'?'#ffb563':'#ed7e84');
+   if(e.windup>0||e.awake)label(g,'!',p.x-4,y-4,'#f58a70',15);else if(e.suspicion>=stealthRules.suspicious)label(g,'?',p.x-5,y-4,'#ffce75',15);
+  }
+ }
  // ===== GAMEPLAY DRAW =====
  // Compose world view, lighting, carried weapon, minimap and combat HUD.
  draw(g){
   const entities=[...this.torches,...this.items,...this.chests,...this.enemies.filter(e=>e.hp>0),{...this.exit,sprite:this.unlocked()?'openGate':'gate'}];
-  renderWorld(g,this.map,this.p,entities,this.floor.theme,W,VH,this.light,this.t,this.doors);
+  let rendered=false;
+  if(this.renderer){try{rendered=this.renderer.render(this)}catch(error){console.warn('Dungeon Depths: 3D renderer failed; using raycaster',error)}if(!rendered)this.dispose()}
+  if(rendered){g.clearRect(0,0,W,H);this.drawEnemyMarkers(g)}
+  else{renderWorld(g,this.map,this.p,entities,this.floor.theme,W,VH,this.light,this.t,this.doors);carriedLight(g,this.light,this.t)}
   drawCombatEffects(g,this);
-  carriedLight(g,this.light,this.t);heldWeapon(g,this.template,this.swing,this.t,this.guard);attackMotion(g,this.template,this.swing);
+  heldWeapon(g,this.template,this.swing,this.t,this.guard);attackMotion(g,this.template,this.swing);
   const attackable=this.encounter?this.canStrike(this.encounter.target):!!this.attackTarget();
   const sneak=!this.encounter&&this.sneakTarget();
   const cross=sneak?'#addcb0':attackable?'#ffcf82':'#f6dfb9';rect(g,W/2-8,VH/2,16,1,cross);rect(g,W/2,VH/2-8,1,16,cross);miniMap(g,this);
