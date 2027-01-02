@@ -1,0 +1,236 @@
+[
+  {
+    "id": "stone-wall",
+    "name": "Stone wall",
+    "description": "Modular masonry wall with offset blocks",
+    "pack": "dungeon"
+  },
+  {
+    "id": "stone-arch",
+    "name": "Stone arch",
+    "description": "Walk-through masonry arch, open center",
+    "pack": "dungeon"
+  },
+  {
+    "id": "stone-pillar",
+    "name": "Stone pillar",
+    "description": "Stacked stone column with capital and base",
+    "pack": "dungeon"
+  },
+  {
+    "id": "stone-stairs",
+    "name": "Stone stairs",
+    "description": "Six ascending stone treads",
+    "pack": "dungeon"
+  },
+  {
+    "id": "iron-gate",
+    "name": "Iron gate",
+    "description": "Framed vertical bars",
+    "pack": "dungeon"
+  },
+  {
+    "id": "dungeon-door",
+    "name": "Reinforced door",
+    "description": "Wood plank door with iron bracing",
+    "pack": "dungeon"
+  },
+  {
+    "id": "treasure-chest",
+    "name": "Treasure chest",
+    "description": "Gold-trimmed wooden loot chest",
+    "pack": "dungeon"
+  },
+  {
+    "id": "barrel",
+    "name": "Oak barrel",
+    "description": "Staved wood barrel with iron hoops",
+    "pack": "dungeon"
+  },
+  {
+    "id": "wall-torch",
+    "name": "Wall torch",
+    "description": "Iron bracket, timber shaft and sculpted flame",
+    "pack": "dungeon"
+  },
+  {
+    "id": "dungeon-crate",
+    "name": "Supply crate",
+    "description": "Heavy wooden crate and cross braces",
+    "pack": "dungeon"
+  },
+  {
+    "id": "altar",
+    "name": "Stone altar",
+    "description": "Carved plinth with dark cloth and candle",
+    "pack": "dungeon"
+  },
+  {
+    "id": "stone-rubble",
+    "name": "Stone rubble",
+    "description": "Small cover pile of broken rocks",
+    "pack": "dungeon"
+  },
+  {
+    "id": "school-locker",
+    "name": "School locker",
+    "description": "Vented steel locker with handle",
+    "pack": "school"
+  },
+  {
+    "id": "school-desk",
+    "name": "Student desk",
+    "description": "Laminate top, metal legs, notebook",
+    "pack": "school"
+  },
+  {
+    "id": "school-chair",
+    "name": "Classroom chair",
+    "description": "Molded seat and steel frame",
+    "pack": "school"
+  },
+  {
+    "id": "teacher-desk",
+    "name": "Teacher desk",
+    "description": "Wood desk with drawer stack and cup",
+    "pack": "school"
+  },
+  {
+    "id": "chalkboard",
+    "name": "Chalkboard",
+    "description": "Wall board with chalk ledge",
+    "pack": "school"
+  },
+  {
+    "id": "bookshelf",
+    "name": "Classroom bookshelf",
+    "description": "Five shelves with colorful books",
+    "pack": "school"
+  },
+  {
+    "id": "file-cabinet",
+    "name": "File cabinet",
+    "description": "Steel three-drawer storage cabinet",
+    "pack": "school"
+  },
+  {
+    "id": "water-fountain",
+    "name": "Water fountain",
+    "description": "Wall-mounted metal drinking fountain",
+    "pack": "school"
+  },
+  {
+    "id": "school-clock",
+    "name": "Wall clock",
+    "description": "Round analog clock with markers",
+    "pack": "school"
+  },
+  {
+    "id": "school-bench",
+    "name": "Hall bench",
+    "description": "Wooden bench with metal frame",
+    "pack": "school"
+  },
+  {
+    "id": "trash-can",
+    "name": "Waste bin",
+    "description": "Round metal bin with dark lid",
+    "pack": "school"
+  },
+  {
+    "id": "school-cart",
+    "name": "Janitor cart",
+    "description": "Utility cart with wheels, handle, and bucket",
+    "pack": "school"
+  },
+  {
+    "id": "pine-tree",
+    "name": "Pine tree",
+    "description": "Layered evergreen with sturdy trunk",
+    "pack": "outdoor"
+  },
+  {
+    "id": "oak-tree",
+    "name": "Oak tree",
+    "description": "Rounded broadleaf canopy and branching trunk",
+    "pack": "outdoor"
+  },
+  {
+    "id": "birch-tree",
+    "name": "Birch tree",
+    "description": "Pale trunk and airy green crown",
+    "pack": "outdoor"
+  },
+  {
+    "id": "boulder",
+    "name": "Boulder",
+    "description": "Large faceted rock cover",
+    "pack": "outdoor"
+  },
+  {
+    "id": "bush",
+    "name": "Shrub",
+    "description": "Dense low three-lobed foliage",
+    "pack": "outdoor"
+  },
+  {
+    "id": "grass-clump",
+    "name": "Grass clump",
+    "description": "Splayed blades for meadow edges",
+    "pack": "outdoor"
+  },
+  {
+    "id": "reeds",
+    "name": "Pond reeds",
+    "description": "Stalks and cattails for water edges",
+    "pack": "outdoor"
+  },
+  {
+    "id": "fallen-log",
+    "name": "Fallen log",
+    "description": "Timber obstacle with exposed end grain",
+    "pack": "outdoor"
+  },
+  {
+    "id": "wood-fence",
+    "name": "Wood fence",
+    "description": "Modular two-rail fence section",
+    "pack": "outdoor"
+  },
+  {
+    "id": "campfire",
+    "name": "Campfire",
+    "description": "Stone ring, crossed logs, and flame",
+    "pack": "outdoor"
+  },
+  {
+    "id": "trail-sign",
+    "name": "Trail sign",
+    "description": "Wooden post with two direction boards",
+    "pack": "outdoor"
+  },
+  {
+    "id": "outdoor-bridge",
+    "name": "Footbridge",
+    "description": "Small raised plank crossing with rails",
+    "pack": "outdoor"
+  },
+  {
+    "id": "hall-monitor-night",
+    "name": "Night Monitor",
+    "description": "Dark uniform, brass badge, and stern expression",
+    "pack": "characters"
+  },
+  {
+    "id": "hall-monitor-janitor",
+    "name": "Custodian",
+    "description": "Olive work jacket, cap, and heavy boots",
+    "pack": "characters"
+  },
+  {
+    "id": "hall-monitor-prefect",
+    "name": "The Prefect",
+    "description": "Long maroon coat, glasses, and ID lanyard",
+    "pack": "characters"
+  }
+]
