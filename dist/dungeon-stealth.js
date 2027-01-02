@@ -1,6 +1,9 @@
 // Perception and sound are independent of combat RNG. Distances are in map tiles.
 import {clamp,lineOfSight,walkableTile} from './raycast.js';
 import {lightProfiles,lightStrength} from './dungeon-lighting.js';
+import {distance} from './engine/grid.js';
+import {viewingAngle} from './engine/perception.js';
+export {signedAngle} from './engine/grid.js';
 export const stealthRules=Object.freeze({
  range:3.6,halfAngle:Math.PI*50/180,peripheralAngle:Math.PI*77/180,
  close:1.08,crouchClose:.76,reach:1.6,search:4.2,
@@ -8,12 +11,10 @@ export const stealthRules=Object.freeze({
  walkStep:.38,crouchStep:.42,doorNoise:4.2,crouchDoorNoise:2.6,
  chestNoise:2.4,crouchChestNoise:1.5,suspicious:.24,investigate:.44,sneakLimit:.24
 });
-const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-export const signedAngle=a=>Math.atan2(Math.sin(a),Math.cos(a));
+
 // Sample visibility using facing, cover, lighting and line of sight.
 export function visionSample(map,enemy,player,doors=null,profile=lightProfiles.torch,torches=[]){
- const dx=player.x-enemy.x,dy=player.y-enemy.y,d=Math.hypot(dx,dy);
- const angle=Math.abs(signedAngle(Math.atan2(dy,dx)-(enemy.angle||0)));
+ const d=distance(enemy,player),angle=viewingAngle(enemy,player);
  const stealth=player.stealthFactor??1,close=d<=(player.crouched?Math.max(.64,stealthRules.crouchClose*clamp(stealth,.85,1.12)):stealthRules.close);
  if(d>stealthRules.range||!lineOfSight(map,enemy,player,doors))return {direct:false,close:false,signal:0,exposure:0,visible:false};
  // The flame itself is visible even in a dark room; nearby fixed torches

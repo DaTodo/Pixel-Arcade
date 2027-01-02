@@ -3,10 +3,8 @@ import {MarshAudio} from './marsh-audio.js';
 // ===== MODULE IMPORTS =====
 // The arcade shell connects the HTML, input, models, graphics, audio and account system.
 import {BellAudio} from './after-bell-audio.js';
-import {loadThree,BellRenderer} from './after-bell-renderer.js';
-import {DungeonRenderer} from './dungeon-renderer.js';
-import {loadDungeonData} from './dungeon-data.js';
-import {loadBellData} from './after-bell-data.js';
+import {arcade3D} from './engine/arcade-games.js';
+import {start3DGame} from './engine/game-loader.js';
 import {readPlaytest} from './level-editor/editor-core.js';
 import {W,H,games,drawArt} from './games.js';
 import {characterClasses,getClass,describeCharacter,attributes,attributeNames} from './dungeon-characters.js';
@@ -344,23 +342,24 @@ async function start(confirmed=false){
  const game=active,epoch=++runEpoch,client=cloud,owner=client?.user?.id;
  if(editorPlaytest){try{readPlaytest(game.id,sessionStorage)}catch(error){mode='ready';overlay('EDITOR PLAYTEST','Unable to load draft',error.message,'Return to editor',()=>location.assign('/level-editor/?game='+game.id));return}}
  input.clear();upgradePending=false;cloudRun=null;model?.dispose?.();model=null;releaseMouse();
- // After the Bell lazily loads WebGL; failure falls back to a retry overlay.
- if(game.id==='bell'){
-  bellAudio.stop();if(sound)bellAudio.prime(audio);
-  mode='starting';overlay('3D HORROR','Loading school…','Initializing the 3D renderer.',null);
-  try{const [T,data]=await Promise.all([loadThree(),editorData(game.id,loadBellData)]);if(runEpoch!==epoch||active!==game||mode!=='starting')return;if(data.source==='fallback')console.warn('After the Bell: using validated backup map',data.error);model=new game.Game(api(),Math.random,{data});model.quality=bellQuality;model.mount(new BellRenderer(T,$('screen'),model));localRunNotice=editorPlaytest?'Editor playtest · no saved scores':'Local adventure · no ranked score'+(data.source==='fallback'?' · Backup map':'');mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncLandscape()}
-  catch(e){if(runEpoch!==epoch||active!==game)return;model?.dispose?.();model=null;$('bellScene')?.remove();canvas.width=W;canvas.height=H;drawArt(ctx,'bell',W,H);mode='ready';overlay('3D UNAVAILABLE','Unable to start 3D','Check that WebGL and the network are available. Other arcade games still work.','Try again',start);console.warn('After the Bell:',e)}
+ // Registered 3D titles share validated loading, engine startup and renderer lifecycle.
+ const profile=arcade3D.get(game.id);
+ if(profile){
+  if(game.id==='bell'){bellAudio.stop();if(sound)bellAudio.prime(audio)}
+  mode='starting';overlay(profile.loadingTitle,profile.loadingMessage,profile.loadingDetail,null);
+  const isCurrent=()=>runEpoch===epoch&&active===game&&mode==='starting';
+  try{
+   const result=await start3DGame(profile,{api:api(),host:$('screen'),options:{classId:selectedClass},quality:bellQuality,loadData:()=>editorData(game.id,profile.loadData),isCurrent,onGraphicsError:error=>console.warn(game.title+': WebGL unavailable',error)});
+   if(!result)return;if(!isCurrent()){result.model.dispose();return}
+   const {model:started,data}=result;model=started;
+   if(data.source==='fallback')console.warn(game.title+': using validated backup map',data.error);
+   localRunNotice=editorPlaytest?'Editor playtest · no saved scores':profile.notice(model)+(data.source==='fallback'?' · Backup map':'');
+   mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncDepthControls();syncLandscape();
+  }catch(e){
+   if(runEpoch!==epoch||active!==game)return;model?.dispose?.();model=null;$('bellScene')?.remove();$('depthsScene')?.remove();$('screen').classList.remove('depthsWebGL');canvas.width=W;canvas.height=H;drawArt(ctx,game.id,W,H);mode='ready';
+   overlay('3D UNAVAILABLE','Unable to start 3D','Check that WebGL and the network are available. Other arcade games still work.','Try again',()=>start());console.warn(game.title+':',e);
+  }
   return;
- }
- // The dungeon uses the same simulation in WebGL and raycast mode.
- if(game.id==='depths'){
-  mode='starting';overlay('DUNGEON DEPTHS','Entering the dungeon…','Loading the real-time 3D environment.',null);
-  const [T,data]=await Promise.all([loadThree().catch(error=>{console.warn('Dungeon Depths: Three.js unavailable',error);return null}),editorData(game.id,loadDungeonData)]);
-  if(data.source==='fallback')console.warn('Dungeon Depths: using validated backup map',data.error);
-  if(runEpoch!==epoch||active!==game||mode!=='starting')return;
-  model=new game.Game(api(),Math.random,{classId:selectedClass,data});model.quality=bellQuality;
-  if(T){try{model.mount(new DungeonRenderer(T,$('screen'),model))}catch(error){console.warn('Dungeon Depths: WebGL unavailable',error)}}
-  localRunNotice=editorPlaytest?'Editor playtest · no saved scores':(model.renderer?'Local adventure · 3D':'Local adventure · compatibility mode')+(data.source==='fallback'?' · Backup map':'');mode='running';setPauseLabel('Pause');hideOverlay();model.update(0);model.draw(ctx,0);syncDepthControls();syncLandscape();return;
  }
  // Local adventures never start a ranked server run.
  if(game.ranked===false){playRun(null,'Local adventure · no ranked score');return}

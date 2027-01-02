@@ -1,35 +1,33 @@
-import {objectVisualSpec,buildObjectVisual,updateStyledExit,exitLabel} from './studio-object-visual.js';
+import {updateStyledExit} from './studio-object-visual.js';
+import {Scene3D,createViewport,viewportSize,resizeViewport,disposeViewport} from './engine/scene.js';
+export {THREE_URL,loadThree} from './engine/scene.js';
 import {studioPose} from './assets/3d/studio-animation.js';
-import {buildStudioExtras} from './studio-extras.js';
 import {surfaceId} from './level-assets.js';
 // Three.js is loaded only when this optional 3D game is started.
 // Pinned MIT-licensed release; no other arcade game requires this CDN.
 import {UNIT,doorLeaf} from './after-bell.js';
 import {monitorRig,poseMonitor} from './assets/3d/monitor-animation.js';
-import {ModelLibrary} from './assets/3d/model-library.js';
 import {MaterialLibrary} from './assets/3d/material-library.js';
 import {placeSchoolProp} from './assets/3d/prefabs/school-props.js';
 // Pinned dependency; loaded only when someone starts After the Bell.
-export const THREE_URL='https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js';
-export async function loadThree(){return import(THREE_URL)}
 const rand=(seed)=>()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
 // ===== THREE.JS SCENE =====
 // Rendering reads the model; it does not decide gameplay, movement or collisions.
 const surface=(renderer,key,x,y,fallback)=>{const id=surfaceId(renderer.model.floor,key,x,y);return id?renderer.assets.material(id):fallback};
-export class BellRenderer{
+export class BellRenderer extends Scene3D{
  // Create camera, GPU renderer, lighting, materials, scene and reusable meshes.
  constructor(T,host,model){
-  this.T=T;this.host=host;this.model=model;this.scene=new T.Scene();this.scene.background=new T.Color(0x080d11);this.scene.fog=new T.Fog(0x090e12,10,34);
-  this.camera=new T.PerspectiveCamera(68,5/3,.045,65);this.camera.rotation.order='YXZ';
-  this.renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});this.renderer.domElement.id='bellScene';this.renderer.domElement.dataset.monitorModel='fallback';this.renderer.domElement.setAttribute('aria-hidden','true');this.renderer.outputColorSpace=T.SRGBColorSpace;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.2;
-  this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFSoftShadowMap;
-  host.prepend(this.renderer.domElement);this.materials=[];this.textures=[];this.geometries=[];this.batches=new Map();this.unitGeometry=new T.BoxGeometry(1,1,1);this.geometries.push(this.unitGeometry);
+  super(T,{background:0x080d11,fog:[0x090e12,10,34],camera:[68,5/3,.045,65]});
+  this.host=host;this.model=model;this.camera.rotation.order='YXZ';
+  try{
+  this.renderer=createViewport(T,host,{id:'bellScene',exposure:1.2,shadows:true,dataset:{monitorModel:'fallback'},onLost:()=>{this.failed=true}});
+  this.unitGeometry=this.box;
   this.assets=new MaterialLibrary(T,this.renderer.capabilities.getMaxAnisotropy(),model.floor?.assetLibrary);
-  this.models=new ModelLibrary(T);this.disposed=false;
   const scene=model.floor.sceneSettings||{};if(scene.background)this.scene.background.set(scene.background);if(scene.fogColor)this.scene.fog.color.set(scene.fogColor);this.scene.add(new T.HemisphereLight(scene.ambientColor??0x7999ac,0x453c32,scene.ambientIntensity??.46));
   this.flashlight=new T.SpotLight(0xffefd3,125,20,.50,.72,2);this.flashlight.castShadow=true;this.flashlight.shadow.mapSize.set(512,512);this.flashlight.shadow.bias=-.00045;this.flashlight.shadow.normalBias=.025;this.scene.add(this.flashlight,this.flashlight.target);
   this.ambient=new T.PointLight(0x9bb7cd,2.8,4,2);this.scene.add(this.ambient);
-  this.lights=[];this.build(model.map);this.makeDoors(model);this.makeEnemy();if(model.enemy.visual)this.enemy.scale.setScalar(model.enemy.visual.scale);this.monitorRig=monitorRig(this.enemy,{head:this.head,arms:this.arms,legs:this.legs});this.lastMonitorTime=0;this.loadMonitorModel();this.makeItems(model);this.makeFlashlight();this.scene.add(this.camera);this.quality='medium';this.size='';if(model.floor?.decorations?.length||model.floor?.lights?.length)this.studioExtras=buildStudioExtras(T,this.scene,model.floor,this.models,UNIT);
+  this.lights=[];this.build(model.map);this.makeDoors(model);this.makeEnemy();if(model.enemy.visual)this.enemy.scale.setScalar(model.enemy.visual.scale);this.monitorRig=monitorRig(this.enemy,{head:this.head,arms:this.arms,legs:this.legs});this.lastMonitorTime=0;this.loadMonitorModel();this.makeItems(model);this.makeFlashlight();this.scene.add(this.camera);this.quality='medium';this.size='';this.attachExtras(model,this.scene,UNIT);
+  }catch(error){this.dispose();throw error}
  }
  // ===== FALLBACK PROCEDURAL TEXTURES =====
  // Keep the original generated texture available until the shared PBR maps load.
@@ -43,23 +41,19 @@ export class BellRenderer{
   const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=Math.min(8,this.renderer.capabilities.getMaxAnisotropy());this.textures.push(t);return t;
  }
  // Register materials so dispose() can release them.
- mat(color,opt={}){const m=new this.T.MeshStandardMaterial({color,roughness:.83,...opt});this.materials.push(m);return m}
+ mat(color,opt={}){return this.material(color,opt)}
  // Queue repeated box geometry into batches grouped by material and shadow behavior.
  put(m,x,y,z,sx,sy,sz,ry=0,cast=true){
-  const key=m.uuid+(cast?'s':'n');if(!this.batches.has(key))this.batches.set(key,{mat:m,cast,items:[]});this.batches.get(key).items.push([x,y,z,sx,sy,sz,ry])
+  this.batchBox(m,x,y,z,sx,sy,sz,ry,cast);
  }
- // Convert each batch to an InstancedMesh to reduce GPU draw calls.
- flush(){
-  const T=this.T,d=new T.Object3D();for(const {mat,cast,items} of this.batches.values()){const mesh=new T.InstancedMesh(this.unitGeometry,mat,items.length);items.forEach((p,i)=>{d.position.set(...p.slice(0,3));d.scale.set(...p.slice(3,6));d.rotation.set(0,p[6],0);d.updateMatrix();mesh.setMatrixAt(i,d.matrix)});mesh.castShadow=cast;mesh.receiveShadow=true;this.scene.add(mesh)}this.batches.clear()
- }
+ flush(){this.flushBoxes()}
  // Draw a label on a canvas texture and attach it to a flat plane.
  sign(text,x,y,z,ry=0,color='#b9cfc1'){
   const T=this.T,c=document.createElement('canvas');c.width=512;c.height=128;const g=c.getContext('2d');g.fillStyle='#1d292b';g.fillRect(0,0,512,128);g.strokeStyle='#637677';g.lineWidth=7;g.strokeRect(5,5,502,118);g.fillStyle=color;g.font='bold 48px Arial';g.textAlign='center';g.textBaseline='middle';g.fillText(text,256,64);
   const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;this.textures.push(tex);const mat=new T.MeshBasicMaterial({map:tex});this.materials.push(mat);const geo=new T.PlaneGeometry(1.65,.42);this.geometries.push(geo);const mesh=new T.Mesh(geo,mat);mesh.position.set(x,y,z);mesh.rotation.y=ry;this.scene.add(mesh);
  }
  styled(parent,style,kind,type,anchor,material,exact=false){
-  const spec=objectVisualSpec('bell',kind,type);
-  return buildObjectVisual(this.T,parent,{style,...spec,anchor,baseOffset:spec.offset,baseLift:spec.lift,unit:UNIT,geometry:this.unitGeometry,material,models:this.models,assets:this.model.floor.assetLibrary,materialFor:id=>this.assets.material(id),alive:()=>!this.disposed,exact,addLabel:(...args)=>exitLabel(this.T,...args,this)});
+  return this.styledObject({game:'bell',parent,style,kind,type,anchor,material,unit:UNIT,assets:this.model.floor.assetLibrary,materialFor:id=>this.assets.material(id),exact});
  }
  // ===== SCHOOL GEOMETRY =====
  // For each open cell, create floor/ceiling and only walls adjacent to solid cells.
@@ -148,25 +142,25 @@ export class BellRenderer{
  // ===== GRAPHICS QUALITY AND RESOLUTION =====
  // Cap the render buffer by quality; keep the HUD resolution in sync with WebGL.
  resize(quality){
-  const r=this.host.getBoundingClientRect();if(r.width<=0||r.height<=0)return;const w=Math.max(1,Math.floor(Math.min(r.width,r.height*5/3))),h=Math.max(1,Math.round(w*3/5));const dpr=Math.min(window.devicePixelRatio||1,quality==='high'?2:quality==='medium'?1.5:1,quality==='high'?1920/w:quality==='medium'?1400/w:900/w);
-  const key=w+','+h+','+dpr+','+quality;if(key===this.size)return;this.size=key;this.renderer.setPixelRatio(dpr);this.renderer.setSize(w,h,false);this.renderer.shadowMap.enabled=quality!=='low';this.flashlight.castShadow=quality!=='low';this.camera.aspect=5/3;this.camera.updateProjectionMatrix();
+  const size=viewportSize(this.host,quality,{high:[2,1920],medium:[1.5,1400],low:[1,900]}),{w,h,dpr,key}=size;
+  if(!size.visible||key===this.size)return;this.size=key;resizeViewport(this.renderer,size);this.renderer.shadowMap.enabled=quality!=='low';this.flashlight.castShadow=quality!=='low';this.camera.aspect=5/3;this.camera.updateProjectionMatrix();
   const c=this.host.querySelector('#playfield'),cw=Math.round(w*dpr),ch=Math.round(h*dpr);if(c.width!==cw||c.height!==ch){c.width=cw;c.height=ch}
  }
  // ===== PER-FRAME RENDER =====
  // Update the camera, shadows/lights, door transformations, animated enemy and pickups.
  render(model){
-  this.resize(model.quality);const T=this.T,p=model.p,t=model.elapsed,U=UNIT;const bob=!model.hidden&&Math.hypot(Number(model.keys.has('KeyW'))-Number(model.keys.has('KeyS')),Number(model.keys.has('KeyD'))-Number(model.keys.has('KeyA')))?Math.sin(t*(model.running?15:10))*(model.running?.075:.035):0;
+  if(this.failed||this.disposed)return false;this.resize(model.quality);const T=this.T,p=model.p,t=model.elapsed,U=UNIT;const bob=!model.hidden&&Math.hypot(Number(model.keys.has('KeyW'))-Number(model.keys.has('KeyS')),Number(model.keys.has('KeyD'))-Number(model.keys.has('KeyA')))?Math.sin(t*(model.running?15:10))*(model.running?.075:.035):0;
   // Convert 2D map coordinates to world X/Z; eye height and bob simulate walking/crouching.
-  this.camera.position.set(p.x*U,(model.crouched?1.13:1.68)+bob,p.y*U);this.camera.rotation.set(p.pitch,-p.angle-Math.PI/2,0,'YXZ');const dir=new T.Vector3();this.camera.getWorldDirection(dir);
+  this.cameraPose(p,U,(model.crouched?1.13:1.68)+bob,p.pitch,'YXZ');const dir=new T.Vector3();this.camera.getWorldDirection(dir);
   // Aim the light using the camera direction; power/battery affect brightness.
   this.flashlight.position.copy(this.camera.position);this.flashlight.target.position.copy(this.camera.position).addScaledVector(dir,10);this.flashlight.intensity=model.flashlight&&!model.hidden?125*(model.battery<15?.75+.25*Math.sin(t*17):1):0;this.ambient.position.copy(this.camera.position);this.ambient.intensity=model.hidden?0:2.0;
   // Environment light and flicker respond to restored power and threat level.
   this.lights.forEach((l,i)=>{l.intensity=(model.power?40:i%3===0?10:3.5)*(i%4===0?.76+.24*Math.sin(t*2+i):1)*(model.tension>.65&&i%3===0?.65+.35*Math.sin(t*4+i)**2:1)});
-  if(this.styledExit)updateStyledExit(this.styledExit,(!model.floor.requireStudioGoal||model.studio.goal)&&model.floor.required.every(k=>model[k]===true),Math.max(0,Math.min(.1,t-(this.lastExitTime??t))));this.lastExitTime=t;
+  if(this.styledExit)updateStyledExit(this.styledExit,model.unlocked(),Math.max(0,Math.min(.1,t-(this.lastExitTime??t))));this.lastExitTime=t;
   for(const d of model.doors){const [a,b]=doorLeaf(d);this.doorMeshes[d.index].rotation.y=-Math.atan2(b.y-a.y,b.x-a.x);}
   // Distance-driven stride plus eased articulated poses. Navigation, collisions
   // and enemy state are still calculated entirely by AfterBell.enemyStep().
-  const e=model.enemy,dt=Math.max(0,Math.min(.1,t-this.lastMonitorTime));this.lastMonitorTime=t;this.studioExtras?.update(t,model.map.studioLightStates,model.map.studioConsumed);
+  const e=model.enemy,dt=Math.max(0,Math.min(.1,t-this.lastMonitorTime));this.lastMonitorTime=t;this.updateExtras(model,t);
   const heading=Math.PI/2-e.angle+(e.visual?.yaw||0)*Math.PI/180;
   if(!this.monitorRig)this.enemy.rotation.y=heading;
   const height=poseMonitor(this.monitorRig,studioPose({time:t,distance:e.walk,moving:e.moving,state:e.state,look:e.look,caught:!!model.caught,heading},e.visual),dt);
@@ -176,5 +170,5 @@ export class BellRenderer{
  }
  // ===== GPU CLEANUP =====
  // Dispose materials, textures, geometry and DOM canvas, preventing leaks on restart.
- dispose(){this.disposed=true;this.studioExtras?.dispose();this.models.dispose();this.assets.dispose();for(const m of this.materials)m.dispose();for(const t of this.textures)t.dispose();for(const g of this.geometries)g.dispose();this.renderer.dispose();this.renderer.domElement.remove()}
+ dispose(){if(this.disposeScene())disposeViewport(this.renderer)}
 }

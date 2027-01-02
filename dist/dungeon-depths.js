@@ -1,4 +1,5 @@
-import {StudioRuntime} from './studio-runtime.js';
+import {Engine3D} from './engine/session.js';
+import {distance,signedAngle,approach} from './engine/grid.js';
 import {monsterFrame} from './assets/3d/monster-sprites.js';
 import {chapters,enemyStats} from './dungeon-chapters.js';
 import {FOV_PLANE,clamp,castRay,moveBody,lineOfSight,nextStep,cameraPoint,visibleCells,inSight,cellKey,doorHits,doorSegments,groundHeight,tileHeight,walkableTile,terrainCost,movementCost,surfaceHeight,coverBonus,pathBlockedByCover} from './raycast.js';
@@ -30,8 +31,6 @@ const sprites={
 };
 const rect=(g,x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(Math.floor(x),Math.floor(y),Math.ceil(w),Math.ceil(h))};
 const label=(g,s,x,y,color='#e9e5db',size=14)=>{g.fillStyle=color;g.font='bold '+size+'px monospace';g.fillText(s,x,y)};
-const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-const signedAngle=a=>Math.atan2(Math.sin(a),Math.cos(a));
 // Project a world-space entity into the first-person view and hide it behind nearer walls.
 function drawSprite(g,s,player,depth,w,h,profile,flicker,t,masks=[],map){
  const spec=sprites[s.sprite];if(!spec)return;
@@ -294,18 +293,19 @@ function hudLine(s,max){return s.length>max?s.slice(0,max-1)+'…':s}
 
 // ===== RPG GAME MODEL =====
 // Single source of truth for character, map, encounters, inventory and progression.
-export class DungeonDepths {
+export class DungeonDepths extends Engine3D {
  // Initialize character/class and load the first floor.
  constructor(api,rng=Math.random,options={}){
-  this.api=api;this.keys=api.keys;this.rng=rng;this.template=getClass(options?.classId);this.stats={...this.template.stats};this.inventory=new Inventory(this.template);this.derived=withEquipment(deriveCharacter(this.template,this.stats,1),this.inventory);this.light=lightProfiles[typeof options==='string'?options:this.template.light]||lightProfiles.torch;this.enemyStats=options?.data?.enemyStats||enemyStats;this.chapter=(options?.data?.chapters||chapters)[0];this.floorIndex=0;this.score=0;
+  super(api,rng);this.template=getClass(options?.classId);this.stats={...this.template.stats};this.inventory=new Inventory(this.template);this.derived=withEquipment(deriveCharacter(this.template,this.stats,1),this.inventory);this.light=lightProfiles[typeof options==='string'?options:this.template.light]||lightProfiles.torch;this.enemyStats=options?.data?.enemyStats||enemyStats;this.chapter=(options?.data?.chapters||chapters)[0];this.floorIndex=0;this.score=0;
   this.level=1;this.xp=0;this.gold=0;this.maxHp=this.derived.startingHP;this.hp=this.maxHp;this.skillUses=this.template.skill.uses;this.t=0;this.swing=0;this.cool=0;this.hitFlash=0;this.over=false;this.guard=false;this.encounter=null;this.actionHeld={};this.combatEffects=[];
   this.enterFloor(0);this.message=this.floor.goal+'. Explore by '+(this.light===lightProfiles.orb?'orb light.':'torchlight.');
  }
  // Load chapter map, enemies, lighting, doors, treasure and floor objectives from campaign data.
  enterFloor(index){
-  this.floorIndex=index;const f=this.chapter.floors[index];this.floor=f;this.map=f.map.map(row=>row.slice());this.p={...f.spawn,crouched:false,eyeHeight:.5,elevation:groundHeight(this.map,f.spawn.x,f.spawn.y),stealthFactor:this.derived.noise};this.skillUses=this.template.skill.uses;this.api.stance?.(false);this.noises=[];this.stepTravel=0;this.noiseLevel=0;
-  this.doors=f.doors.map(d=>{const x=Math.floor(d.x),y=Math.floor(d.y);return {...d,axis:!f.map[y][x-1]&&!f.map[y][x+1]?'x':'y',swing:1,progress:0,opening:false,open:false}});for(const d of this.doors)this.map[Math.floor(d.y)][Math.floor(d.x)]=2;
-  this.studio=new StudioRuntime(f,this.map,this.doors);
+  this.floorIndex=index;const f=this.chapter.floors[index];
+  this.loadWorld(f,{player:{crouched:false,eyeHeight:.5,elevation:groundHeight(f.map,f.spawn.x,f.spawn.y),stealthFactor:this.derived.noise},markDoorTiles:true,
+   makeDoors:floor=>floor.doors.map(d=>{const x=Math.floor(d.x),y=Math.floor(d.y);return {...d,axis:!floor.map[y][x-1]&&!floor.map[y][x+1]?'x':'y',swing:1,progress:0,opening:false,open:false}})});
+  this.skillUses=this.template.skill.uses;this.api.stance?.(false);this.noises=[];this.stepTravel=0;this.noiseLevel=0;
   this.chests=f.chests.map(o=>({...o,sprite:'chest',opened:false}));
   this.encounter=null;this.swing=0;this.guard=false;this.combatEffects=[];
   this.dormantEnemies=f.enemies.filter(e=>e.dormant);this.enemies=f.enemies.filter(e=>!e.dormant).map((e,index)=>this.createEnemy(e,index));
@@ -353,7 +353,7 @@ export class DungeonDepths {
    const h=castRay(this.map,this.p.x,this.p.y,dx/l,dy/l,null,this.doors);return h.door===o;
   });
   const chest=this.chests.filter(o=>!o.opened&&distance(o,this.p)<(this.floor.playerSettings?.interactionRange??1.5)&&face(o)&&lineOfSight(this.map,this.p,o,this.doors)).sort((a,b)=>distance(a,this.p)-distance(b,this.p))[0];
-  const entity=this.studio.target(this.p,d=>face(d)&&lineOfSight(this.map,this.p,d,this.doors,this.floor.decorations.indexOf(d)),this.floor.playerSettings?.interactionRange??3);
+  const entity=this.studioTarget(d=>face(d)&&lineOfSight(this.map,this.p,d,this.doors,this.floor.decorations.indexOf(d)));
   if(entity&&(!door||distance(entity.d,this.p)<distance(door,this.p))&&(!chest||distance(entity.d,this.p)<distance(chest,this.p)))return {kind:'studio',object:entity};
   if(door&&chest)return distance(door,this.p)<distance(chest,this.p)?{kind:'door',object:door}:{kind:'chest',object:chest};
   return door?{kind:'door',object:door}:chest?{kind:'chest',object:chest}:null;
@@ -518,10 +518,10 @@ export class DungeonDepths {
  playerCombatMove(dt){
   const c=this.encounter;if(!c||c.phase!=='player')return;
   this.look((+this.down('ArrowRight')-+this.down('ArrowLeft'))*2.2*dt);
-  const forward=+this.down('ArrowUp','KeyW')-+this.down('ArrowDown','KeyS'),strafe=+this.down('KeyD')-+this.down('KeyA');
+  const {forward,strafe}=this.movementInput();
   if((!forward&&!strafe)||c.moveLeft<=1e-7)return;
-  const cos=Math.cos(this.p.angle),sin=Math.sin(this.p.angle),speed=Math.min(c.moveLeft,(this.floor.playerSettings?.walkSpeed??stealthRules.walkSpeed)*dt)/(Math.hypot(forward,strafe)||1);
-  const old={...this.p};const moved=this.combatMove(this.p,(cos*forward-sin*strafe)*speed,(sin*forward+cos*strafe)*speed,this.enemies.filter(e=>e.hp>0),c.moveLeft);
+  const {dx,dy}=this.displacement(forward,strafe,Math.min(c.moveLeft,(this.floor.playerSettings?.walkSpeed??stealthRules.walkSpeed)*dt));
+  const old={...this.p};const moved=this.combatMove(this.p,dx,dy,this.enemies.filter(e=>e.hp>0),c.moveLeft);
   c.moveLeft=Math.max(0,c.moveLeft-movementCost(this.map,old,this.p));if(moved<=1e-8)return;
   this.opportunityAgainstPlayer(old);if(this.over)return;this.stepTravel+=moved;if(this.stepTravel>=stealthRules.walkStep){this.stepTravel-=stealthRules.walkStep;this.emitNoise(this.p,stealthRules.walkNoise);this.api.levelFx?.('footstep',this.p)}
   this.explore();for(const e of this.livingFoes(c))if(lineOfSight(this.map,e,this.p,this.doors))e.lastSeen={x:this.p.x,y:this.p.y};
@@ -579,7 +579,6 @@ export class DungeonDepths {
   }
   this.strike(c.enemy,(c.focus?2:0)+(skill.attack||0),!!skill.advantage,skill);c.focus=false;
  }
- down(...codes){return codes.some(c=>this.keys.has(c))}
  look(delta){if(!this.over&&(!this.encounter||this.encounter.phase==="player")&&Number.isFinite(delta))this.p.angle=signedAngle(this.p.angle+clamp(delta,-.6,.6))}
  // Initialize enemy turn movement and action.
  startEnemyTurn(){
@@ -655,7 +654,6 @@ export class DungeonDepths {
    case 'retreatResult':this.encounter=null;this.guard=false;break;
   }
  }
- unlocked(){return (!this.floor.requireStudioGoal||this.studio.goal)&&this.studio.objectiveReady()&&this.floor.required.every(flag=>this[flag]===true)}
  // Award experience and calculate level progression.
  awardXP(n){
   this.xp+=n;
@@ -678,13 +676,12 @@ export class DungeonDepths {
  }
  // Studio events activate on entry (and may require an objective item).
  studioCallbacks(){return {message:text=>{this.message=text},openDoor:d=>{if(!d.open&&!d.opening){d.swing=1;d.opening=true;this.api.levelFx?.('door',d)}},playSound:(a,e)=>this.api.studioSound?.(a,e),spawnEnemy:cell=>this.spawnStudioEnemy(cell),healPlayer:amount=>{this.hp=Math.min(this.maxHp,this.hp+amount);this.notifyCharacter()}}}
- updateStudio(dt=0){if(!this.over)this.studio.update(this.p,this,this.studioCallbacks(),dt)}
  // ===== GAMEPLAY TICK =====
  // Update timing, input, stealth, interactions, exploration or combat as appropriate.
- update(dt){
-  if(this.over)return;dt=clamp(dt,0,.05);this.t+=dt;this.cool-=dt;this.noiseLevel=Math.max(0,this.noiseLevel-dt*1.35);this.p.eyeHeight+=( (this.p.crouched?.34:.5)-this.p.eyeHeight )*Math.min(1,dt*10);this.p.elevation+=(groundHeight(this.map,this.p.x,this.p.y)-this.p.elevation)*Math.min(1,dt*10);this.swing=Math.max(0,this.swing-dt);this.hitFlash=Math.max(0,this.hitFlash-dt);
+ stepFrame(dt){
+  this.cool-=dt;this.noiseLevel=Math.max(0,this.noiseLevel-dt*1.35);this.p.eyeHeight+=( (this.p.crouched?.34:.5)-this.p.eyeHeight )*Math.min(1,dt*10);this.p.elevation+=(groundHeight(this.map,this.p.x,this.p.y)-this.p.elevation)*Math.min(1,dt*10);this.swing=Math.max(0,this.swing-dt);this.hitFlash=Math.max(0,this.hitFlash-dt);
   this.combatEffects=this.combatEffects.filter(e=>this.t-e.at<1.05);
-  for(const door of this.doors)if(door.opening){door.progress=Math.min(1,door.progress+dt*1.35);this.lastExplored=null;if(door.progress>=1){door.opening=false;door.open=true;this.map[Math.floor(door.y)][Math.floor(door.x)]=0;this.lastExplored=null}}
+  for(const door of this.doors)if(door.opening){door.progress=approach(door.progress,1,dt*1.35);this.lastExplored=null;if(door.progress>=1){door.opening=false;door.open=true;this.map[Math.floor(door.y)][Math.floor(door.x)]=0;this.lastExplored=null}}
   const held={strike:this.down('Space','KeyZ'),guard:this.down('KeyQ'),skill:this.down('KeyF'),target:this.down('KeyT'),potion:this.down('KeyH'),retreat:this.down('KeyG'),end:this.down('KeyR'),dash:this.down('KeyV'),bonus:this.down('KeyB'),withdraw:this.down('KeyX')};
   const pressed=Object.fromEntries(Object.keys(held).map(k=>[k,held[k]&&!this.actionHeld[k]]));this.actionHeld=held;
   for(const e of this.enemies){e.hurt=Math.max(0,e.hurt-dt);e.lunge=Math.max(0,e.lunge-dt);e.moving=false}
@@ -692,10 +689,9 @@ export class DungeonDepths {
    this.updateOutsideCombatants(dt);this.updateEncounter(dt,pressed);this.updateStudio(dt);this.api.hud('HP '+Math.max(0,this.hp)+'/'+this.maxHp,'LV '+this.level+' · GOLD '+this.gold,'SCORE '+this.score);return;
   }
   if(pressed.potion)this.usePotion();
-  const turn=+this.down('ArrowRight')-+this.down('ArrowLeft');this.look(turn*2.2*dt);
-  const forward=+this.down('ArrowUp','KeyW')-+this.down('ArrowDown','KeyS'),strafe=+this.down('KeyD')-+this.down('KeyA'),l=Math.hypot(forward,strafe)||1;
-  const cos=Math.cos(this.p.angle),sin=Math.sin(this.p.angle),speed=(this.p.crouched?(this.floor.playerSettings?.crouchSpeed??this.derived.crouchSpeed):(this.floor.playerSettings?.walkSpeed??stealthRules.walkSpeed))*dt/l/terrainCost(this.map,this.p.x,this.p.y),old={x:this.p.x,y:this.p.y};
-  moveBody(this.map,this.p,(cos*forward-sin*strafe)*speed,(sin*forward+cos*strafe)*speed,.19,this.doors);
+  const {turn,forward,strafe}=this.movementInput();this.look(turn*2.2*dt);
+  const speed=(this.p.crouched?(this.floor.playerSettings?.crouchSpeed??this.derived.crouchSpeed):(this.floor.playerSettings?.walkSpeed??stealthRules.walkSpeed))*dt/terrainCost(this.map,this.p.x,this.p.y),old={x:this.p.x,y:this.p.y};
+  const {dx,dy}=this.displacement(forward,strafe,speed);moveBody(this.map,this.p,dx,dy,.19,this.doors);
   const moved=distance(old,this.p);this.stepTravel+=moved;
   const stepSize=this.p.crouched?stealthRules.crouchStep:stealthRules.walkStep;
   if(this.stepTravel>=stepSize){this.stepTravel-=stepSize;this.emitNoise(this.p,this.p.crouched?stealthRules.crouchNoise:stealthRules.walkNoise);this.api.levelFx?.('footstep',this.p)}
@@ -733,8 +729,6 @@ export class DungeonDepths {
   this.api.hud('HP '+this.hp+'/'+this.maxHp,'LV '+this.level+' · GOLD '+this.gold,'SCORE '+this.score);
  }
  // Attach an optional renderer; all gameplay remains available without WebGL.
- mount(renderer){this.renderer=renderer}
- dispose(){this.renderer?.dispose();this.renderer=null}
  // Draw enemy HP/suspicion markers above the actual 3D model, preserving the
  // original projection and visibility rules used by targeting.
  drawEnemyMarkers(g){
