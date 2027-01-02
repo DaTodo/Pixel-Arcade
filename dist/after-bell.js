@@ -85,8 +85,8 @@ export class AfterBell{
  say(msg){this.message=msg;this.notice=2.7}
  // ===== STEALTH AND LINE OF SIGHT =====
  // Sample along a ray; walls, door leaves and furniture can hide a player.
- sight(a,b,crouched=false,ignore=null){
-  if(!clearLine(this.map,a,b)||studioSightBlocked(this.map,a,b,crouched))return false;
+ sight(a,b,crouched=false,ignore=null,ignoreIndex=-1){
+  if(!clearLine(this.map,a,b)||studioSightBlocked(this.map,a,b,crouched,ignoreIndex))return false;
   const n=Math.max(1,Math.ceil(dist(a,b)/.025));
   for(let i=1;i<n;i++){const f=i/n,x=a.x+(b.x-a.x)*f,y=a.y+(b.y-a.y)*f;
    if(this.doors.some(d=>d!==ignore&&doorBlocked(d,x,y,.005)))return false;
@@ -115,16 +115,17 @@ export class AfterBell{
  }
  // ===== INTERACTION AND QUEST PROGRESSION =====
  // Find an object within reach; players cannot use objects through walls or closed doors.
- nearest(){if(this.hidden)return {id:'unhide',...this.p};const targets=[...this.doors,...this.items.filter(i=>!i.taken),...this.lockers.map(l=>({id:'hide',...l})),{id:'breaker',...this.breaker},{id:'exit',...this.exit}];return targets.filter(t=>dist(this.p,t)<.93&&this.sight(this.p,t,false,t.id==='door'||t.id==='hide'?t:null)).sort((a,b)=>dist(this.p,a)-dist(this.p,b))[0]}
- prompt(){const t=this.nearest();return t?(t.id==='door'?(t.target?'Close classroom door':'Open classroom door'):({key:'Pick up office key',fuse:'Pick up fuse',battery:'Pick up battery',hide:'Hide in locker',unhide:'Leave locker',breaker:'Restore power',exit:this.exit.style?.prompt||'Open exit'}[t.id])):''}
+ nearest(){if(this.hidden)return {id:'unhide',...this.p};const targets=[...this.doors,...this.items.filter(i=>!i.taken),...this.lockers.map(l=>({id:'hide',...l})),{id:'breaker',...this.breaker},{id:'exit',...this.exit}];const standard=targets.filter(t=>dist(this.p,t)<(this.floor.playerSettings?.interactionRange??.93)&&this.sight(this.p,t,false,t.id==='door'||t.id==='hide'?t:null)).sort((a,b)=>dist(this.p,a)-dist(this.p,b))[0];const entity=this.studio.target(this.p,d=>this.sight(this.p,d,false,null,this.floor.decorations.indexOf(d)),this.floor.playerSettings?.interactionRange??3);return entity&&(!standard||dist(this.p,entity.d)<dist(this.p,standard))?{id:'studio',entity,...entity.d}:standard}
+ prompt(){const t=this.nearest();return t?(t.id==='studio'?t.entity.d.components.interaction.prompt:t.id==='door'?(t.target?'Close classroom door':'Open classroom door'):({key:'Pick up office key',fuse:'Pick up fuse',battery:'Pick up battery',hide:'Hide in locker',unhide:'Leave locker',breaker:'Restore power',exit:this.exit.style?.prompt||'Open exit'}[t.id])):''}
  // Handle E / USE: collect items, hide, move a door, restore power or exit.
  interact(){
   if(this.over||this.caught)return false;const t=this.nearest();if(!t){this.say('Move closer to an object.');return false}
+  if(t.id==='studio')return this.studio.interact(t.entity,this.studioCallbacks());
   if(t.id==='door'){if(t.studioLocked){this.say('Locked · find the trigger');return false}this.swing(t,1-t.target);this.say(t.target?'Door opening':'Door closing');return true}
   if(t.id==='unhide'){this.hidden=false;this.say('Stay quiet.');return true}
   if(t.id==='hide'){if(this.enemy.state==='CHASE'&&dist(this.p,this.enemy)<2.5&&this.sight(this.enemy,this.p,this.crouched)){this.say('It can see you. Break line of sight first.');return false}this.hidden=true;this.say('Hidden — listen for footsteps.');this.api.fx?.('pop');return true}
   if(t.id==='breaker'){if(this.power){this.say('Power is already restored.');return false}if(!this.fuse){this.say('The breaker needs a fuse.');return false}this.power=true;this.score+=250;this.say('Power restored. Find the exit.');this.api.fx?.('pop');return true}
-  if(t.id==='exit'){if(this.floor.requireStudioGoal&&!this.studio.goal||!this.floor.required.every(flag=>this[flag]===true)){this.say(this.floor.required.includes('key')&&!this.key?'The exit needs the office key.':this.floor.lockedMessage);return false}this.score+=1000+Math.max(0,Math.floor(600-this.elapsed*2));this.over=true;this.api.finish(this.score,{won:true,title:this.chapter.ending,description:'Time: '+Math.floor(this.elapsed/60)+':'+String(Math.floor(this.elapsed%60)).padStart(2,'0')});return true}
+  if(t.id==='exit'){if(this.floor.requireStudioGoal&&!this.studio.goal||!this.studio.objectiveReady()||!this.floor.required.every(flag=>this[flag]===true)){this.say(this.floor.required.includes('key')&&!this.key?'The exit needs the office key.':this.floor.lockedMessage);return false}this.score+=1000+Math.max(0,Math.floor(600-this.elapsed*2));this.over=true;this.api.finish(this.score,{won:true,title:this.chapter.ending,description:'Time: '+Math.floor(this.elapsed/60)+':'+String(Math.floor(this.elapsed%60)).padStart(2,'0')});return true}
   t.taken=true;if(t.id==='key'){this.key=true;this.score+=100;this.say('Office key found.')}else if(t.id==='fuse'){this.fuse=true;this.score+=100;this.say('Fuse found. Find the breaker in the east classroom.')}else{this.battery=Math.min(100,this.battery+55);this.say('Flashlight recharged.')}this.api.fx?.('pop');return true;
  }
  // ===== HALL MONITOR AI =====
@@ -172,6 +173,7 @@ export class AfterBell{
   // A close visible player triggers the brief capture animation, then game over.
   if(!this.hidden&&dist(e,p)<c.captureDistance&&this.sight(e,p,this.crouched)){this.hp=0;this.caught=.01;this.api.bellEvent?.('caught',{x:e.x,y:e.y,audio:e.audio})}
  }
+ studioCallbacks(){return {message:text=>{this.say(text);this.studioNotice=this.elapsed+2.7},openDoor:d=>this.swing(d,1,'trigger'),playSound:(a,e)=>this.api.studioSound?.(a,e)}}
  // ===== PER-FRAME PLAYER UPDATE =====
  // dt is elapsed seconds, capped at 0.05 so lag does not cause large physics jumps.
  update(dt){
@@ -183,7 +185,7 @@ this.notice=Math.max(0,this.notice-dt);this.updateDoors(dt);
   // Flashlight is toggled on the rising edge of the key, not once per held frame.
   const pressed=this.keys.has('Space')||this.keys.has('KeyF');if(pressed&&!this.lastLight&&!this.hidden){if(this.battery>0){this.flashlight=!this.flashlight;this.say(this.flashlight?'Flashlight on':'Flashlight off')}else this.say('Battery empty. Find a spare.')}this.lastLight=pressed;
   // Battery drain per second. A spare battery can recharge it.
-  if(this.flashlight&&!this.hidden){this.battery=Math.max(0,this.battery-dt*.40);if(!this.battery){this.flashlight=false;this.say('Flashlight battery depleted.')}}
+  if(this.flashlight&&!this.hidden){this.battery=Math.max(0,this.battery-dt*(this.floor.playerSettings?.batteryDrain??.40));if(!this.battery){this.flashlight=false;this.say('Flashlight battery depleted.')}}
   // Read forward/back and strafe actions from the shared keyboard/joystick input set.
   const f=Number(this.keys.has('KeyW')||this.keys.has('ArrowUp'))-Number(this.keys.has('KeyS')||this.keys.has('ArrowDown')),s=Number(this.keys.has('KeyD'))-Number(this.keys.has('KeyA'));
   if(!this.hidden)this.look((Number(this.keys.has('ArrowRight'))-Number(this.keys.has('ArrowLeft')))*dt*2);
@@ -191,10 +193,10 @@ this.notice=Math.max(0,this.notice-dt);this.updateDoors(dt);
   const moving=!!(f||s)&&!this.hidden,running=moving&&!this.crouched&&this.stamina>3&&(this.keys.has('ShiftLeft')||this.keys.has('ShiftRight')||this.keys.has('KeyQ'));
   let actualMove=0;this.running=false;
   // Player movement speed (run / crouch / walk) in cells per second. Normalize diagonals.
-  if(moving){const v=running?2.20:this.crouched?.70:1.28,n=Math.hypot(f,s),a=this.p.angle;const dx=(Math.cos(a)*f-Math.sin(a)*s)/n*v*dt,dy=(Math.sin(a)*f+Math.cos(a)*s)/n*v*dt;const old={...this.p};move(this.map,this.p,dx,dy,.20,this.doors,this.fixtures);actualMove=dist(old,this.p);this.running=running&&actualMove>0;if(actualMove>0){this.step+=actualMove;if(this.step>(running?.72:1.0)){this.step=0;if(!this.crouched)this.api.footstep?.(running)}}}
+  if(moving){const v=running?(this.floor.playerSettings?.sprintSpeed??2.20):this.crouched?(this.floor.playerSettings?.crouchSpeed??.70):(this.floor.playerSettings?.walkSpeed??1.28),n=Math.hypot(f,s),a=this.p.angle;const dx=(Math.cos(a)*f-Math.sin(a)*s)/n*v*dt,dy=(Math.sin(a)*f+Math.cos(a)*s)/n*v*dt;const old={...this.p};move(this.map,this.p,dx,dy,.20,this.doors,this.fixtures);actualMove=dist(old,this.p);this.running=running&&actualMove>0;if(actualMove>0){this.step+=actualMove;if(this.step>(running?.72:1.0)){this.step=0;if(!this.crouched)this.api.footstep?.(running)}}}
   // Sprint drains stamina and builds exertion, which controls the heavy breathing effect.
   this.stamina=clamp(this.stamina+(this.running?-20:12)*dt,0,100);this.exertion=clamp(this.exertion+(this.running?.75:-.20)*dt,0,1);this.enemyStep(dt,actualMove>0,this.running);
-  this.studio.update(this.p,this,{message:text=>{this.say(text);this.studioNotice=this.elapsed+2.7},openDoor:d=>this.swing(d,1,'trigger'),playSound:(a,e)=>this.api.studioSound?.(a,e)});
+  this.studio.update(this.p,this,this.studioCallbacks(),dt);
   this.api.hud?.('KEY '+(this.key?'✓':'—')+' · FUSE '+(this.fuse?'✓':'—'),'POWER '+(this.power?'ON':'OFF')+' · '+Math.floor(this.elapsed)+'s','BAT '+Math.ceil(this.battery)+'%');
  }
  mount(renderer){this.renderer=renderer}

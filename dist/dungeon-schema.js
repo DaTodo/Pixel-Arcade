@@ -26,5 +26,6 @@ export function compileDungeonData(campaign,definitions){
    check(['slate','ember'].includes(f.theme),at+' unknown theme');
    return {...compileAppearance(f,map,assets,'depths'),name:str(f.name,at+' name'),story:str(f.story,at+' story'),map,spawn:{...point(f.spawn?.cell,'spawn'),angle:num(f.spawn?.angle??0,at+' spawn angle')},enemies,items,doors:compileDoorStyles(f,doors,assets),chests:list(f.chests??[],at+' chests').map(e=>({...point(e.cell,'chest',false,e.offset??[0,0]),...compileVisual(e.visual),...compileObjectStyle(e.style,assets),gold:num(e.gold??0,at+' chest gold',0),heal:num(e.heal??0,at+' chest heal',0),loot:e.loot??null})),exit:{...point(f.exit,'exit',false,f.exitOffset??[0,0]),...compileObjectStyle(f.exitStyle,assets,'exit')},theme:f.theme,goal:str(f.goal,at+' goal'),required,lockedMessage:f.lockedMessage??'Complete the floor objective to unlock the exit.'};
  });
+ for(const c of chapters)for(const [i,f] of c.floors.entries())if(Number.isInteger(f.exitTarget))check(f.exitTarget>i&&f.exitTarget<c.floors.length,c.title+' exit destination must be a later floor');
  return {chapters,enemyStats};
 }

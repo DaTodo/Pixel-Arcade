@@ -183,7 +183,7 @@ export class DungeonWorld{
  }
  update(game){
   if(this.disposed)return false;if(game.map!==this.floorMap)this.loadFloor(game);
-  const p=game.p,t=game.t,dt=clamp(t-(this.lastTime??t),0,.1);this.lastTime=t;this.studioExtras?.update(t,game.map.studioLightStates);
+  const p=game.p,t=game.t,dt=clamp(t-(this.lastTime??t),0,.1);this.lastTime=t;this.studioExtras?.update(t,game.map.studioLightStates,game.map.studioConsumed);
   this.camera.position.set(p.x*U,((p.eyeHeight??.5)+(p.elevation??groundHeight(game.map,p.x,p.y)))*U,p.y*U);this.camera.rotation.set(0,-p.angle-Math.PI/2,0);
   const profile=game.light,flicker=lightFlicker(t,profile),radius=profile.radius*U;
   this.scene.fog.near=radius*.52;this.scene.fog.far=radius;this.light.distance=radius;this.light.color.set(profile.color);this.light.intensity=(profile===lightProfiles.orb?37:32)*flicker;

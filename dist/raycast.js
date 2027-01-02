@@ -83,10 +83,10 @@ export function castRay(map,x,y,rx,ry,visit=null,doors=null,backgroundOnly=false
  return {distance:64,side:0,u:0,x:ix,y:iy};
 }
 // Check whether a target can be seen without intervening walls or closed door geometry.
-export function lineOfSight(map,a,b,doors=null){
+export function lineOfSight(map,a,b,doors=null,ignoreIndex=-1){
  const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);
  if(d<.01)return true;
- if(studioSightBlocked(map,a,b))return false;
+ if(studioSightBlocked(map,a,b,false,ignoreIndex))return false;
  if(castRay(map,a.x,a.y,dx/d,dy/d,null,doors).distance<=d-.03)return false;
  // Raised ground can screen a low, crouching target behind a riser.
  const az=groundHeight(map,a.x,a.y)+(a.crouched?.34:.5),bz=groundHeight(map,b.x,b.y)+(b.crouched?.34:.5);

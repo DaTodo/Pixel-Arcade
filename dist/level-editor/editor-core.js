@@ -1,6 +1,6 @@
 import {collisionWarnings,snappedPosition} from '../studio-collision.js';
 import {tiles} from '../level-schema.js';
-import {eventActions} from '../studio-runtime.js';
+import {eventActions,floorEvents} from '../studio-runtime.js';
 import {MAX_DECOR,MAX_LIGHTS,MAX_TRIGGERS} from '../studio-data.js';
 // Pure level-editing operations. The games' own compilers validate the result.
 import {compileDungeonData} from '../dungeon-schema.js';
@@ -26,7 +26,7 @@ export function blankFloor(game,w=15,h=13){
 }
 export function paint(f,game,cell,tile){
  const [x,y]=cell; if(!GAME[game].tiles.includes(tile)||x<=0||y<=0||y>=f.map.length-1||x>=f.map[0].length-1)return false;
- const old=f.map[y][x];const door=f.doors.some(c=>equal(c,cell));if(door&&tile!=='D'&&(f.triggers||[]).some(e=>eventActions(e).some(a=>a.action==='open-door'&&equal(a.target,cell))))return false;if(old===(tile==='D'?'.':tile)&&door===(tile==='D'))return false;
+ const old=f.map[y][x];const door=f.doors.some(c=>equal(c,cell));if(door&&tile!=='D'&&floorEvents(f).some(e=>eventActions(e).some(a=>a.action==='open-door'&&equal(a.target,cell))))return false;if(old===(tile==='D'?'.':tile)&&door===(tile==='D'))return false;
  if(f.terrainStyles&&old!==tile)delete f.terrainStyles[cell.join(',')];
  f.map[y]=f.map[y].slice(0,x)+(tile==='D'?'.':tile)+f.map[y].slice(x+1);
  if(tile==='D'){if(!door)f.doors.push(cell)}else {f.doors=f.doors.filter(c=>!equal(c,cell));if(f.doorStyles)delete f.doorStyles[cell.join(',')]}
@@ -51,8 +51,8 @@ export function place(f,game,tool,cell,type){
  const item={cell,...(group==='chests'?{gold:25,heal:10,loot:'field-armor'}:{type}),...(group==='enemies'?{angle:0,patrol:[]}:{}),...(group==='items'&&game==='bell'?{alternates:[]}:{}),...(group==='props'&&type==='sign'?{text:'ROOM'}:{})};
  f[group].push(item);return {group,index:f[group].length-1};
 }
-export function moveDoor(f,index,cell){const old=f.doors[index];if(f.doorStyles?.[old.join(',')]){f.doorStyles[cell.join(',')]=f.doorStyles[old.join(',')];if(!equal(old,cell))delete f.doorStyles[old.join(',')]}f.doors[index]=cell;for(const event of f.triggers||[])for(const a of eventActions(event))if(a.action==='open-door'&&equal(a.target,old))a.target=[...cell]}
-export function remove(f,s){if(!s||['spawn','exit'].includes(s.group))return false;if(s.group==='doors'&&(f.triggers||[]).some(e=>eventActions(e).some(a=>a.action==='open-door'&&equal(a.target,f.doors[s.index]))))throw Error('Change the trigger target before deleting this door.');if(s.group==='doors'&&f.doorStyles)delete f.doorStyles[f.doors[s.index].join(',')];f[s.group].splice(s.index,1);return true}
+export function moveDoor(f,index,cell){const old=f.doors[index];if(f.doorStyles?.[old.join(',')]){f.doorStyles[cell.join(',')]=f.doorStyles[old.join(',')];if(!equal(old,cell))delete f.doorStyles[old.join(',')]}f.doors[index]=cell;for(const event of floorEvents(f))for(const a of eventActions(event))if(a.action==='open-door'&&equal(a.target,old))a.target=[...cell]}
+export function remove(f,s){if(!s||['spawn','exit'].includes(s.group))return false;if(s.group==='doors'&&floorEvents(f).some(e=>eventActions(e).some(a=>a.action==='open-door'&&equal(a.target,f.doors[s.index]))))throw Error('Change the trigger target before deleting this door.');if(s.group==='doors'&&f.doorStyles)delete f.doorStyles[f.doors[s.index].join(',')];f[s.group].splice(s.index,1);return true}
 export function duplicateObject(f,s,cell){
  if(!['decorations','lights','triggers','chests'].includes(s?.group))throw Error('This object cannot be duplicated.');
  if(!'.123RW'.includes(f.map[cell[1]]?.[cell[0]]||'?')||f.doors.some(c=>equal(c,cell)))throw Error('Choose a clear floor cell.');
@@ -76,7 +76,7 @@ export function validate(p){
  try{compileProject(p);const warnings=p.campaign.chapters.flatMap(c=>c.floors.flatMap(f=>collisionWarnings(f.decorations||[],f.map.map(row=>[...row].map(t=>tiles[t]??1))).map(w=>f.name+': '+w.message)));return {ok:true,warnings,message:warnings.length?'Format valid · '+warnings.length+' furniture overlap warning(s): '+warnings.slice(0,3).join('; ')+(warnings.length>3?' …':'')+'. Playtest before publishing.':'Format valid. Playtest to verify paths and objectives.'}}catch(e){return {ok:false,message:e.message}}
 }
 export function previewProject(p,c,f){
- const project=clone(p);const chapter=project.campaign.chapters[c];project.campaign.chapters=[{...chapter,floors:[chapter.floors[f]]}];compileProject(project);return project;
+ const project=clone(p);const chapter=project.campaign.chapters[c];project.campaign.chapters=[{...chapter,floors:[chapter.floors[f]]}];if(project.game==='depths')delete project.campaign.chapters[0].floors[0].exitTarget;compileProject(project);return project;
 }
 export const storageKey=game=>'rpf-level-draft-v1:'+game;
 export const playtestKey='rpf-level-playtest-v1';
